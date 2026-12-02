@@ -1,0 +1,29 @@
+# Maze of the Minotaur — Inventory Autobattler Roadmap
+
+Diese Roadmap folgt dem [GDD v0.1](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md). Zahlen und Content-Beispiele bleiben Tuning-Hypothesen. Jede Wave bekommt einen eigenen Feature-Branch und PR; keine Wave wird selbstständig gemergt.
+
+| Wave | Lieferumfang | Gate / Abgrenzung | Status |
+| --- | --- | --- | --- |
+| AB-R0 | Repo-Audit, Übernahme des GDD, Architekturentscheidungen, Wiederverwendungs- und Migrationsplan, AB-R1A-Vertrag | Nur Dokumentation; kein Runtime-, Save-, Asset- oder Dependency-Change | In Review |
+| AB-R1A | Headless Polyomino Inventory Engine und validierter Geometrie-/Instanzvertrag | Geometry- und Transaktionstests; kein UI, Shop, Kampf oder Synergieauswertung | Nächster Schritt |
+| AB-R1B | Headless deterministischer Battle-Core mit kleinem Fixture-Katalog | Reproduzierbarer Event-Log, gleiche Regeln für beide Seiten, definierter Fehlerstatus | Geplant |
+| AB-R1C | Internes Item Studio / Build Sandbox | Verwendet echte R1A-/R1B-Domänenmodule; kein öffentlicher Spielmodus | Geplant |
+| AB-R2 | Affinitäten, Marker-Synergien, generische Trigger und Extreme-Build-Tests | Gleiche Resolver-Quelle für Tooltip, Highlight und Battle-Snapshot | Geplant |
+| AB-R3 | Drachmas, Loot, Charon-Markt, Fusion, Rezepte und Bag-Erweiterung | Atomare Transaktionen; keine Gratis-Rerolls oder Gewinnschleifen | Geplant |
+| AB-R4 | Tile-Exploration und Encounter-State-Integration | Erster vollständiger Single-Floor-Loop; Erreichbarkeit, Kollision, Save/Resume und keine doppelten Encounter | Geplant |
+| AB-R5 | Drei MVP-Klassen und erstes integriertes Content-Set | Stormcaller, Hoplite und Pyromancer; Umfang nach Playtest statt Content-Quote erzwingen | Geplant |
+| AB-R6 | Divine Influences, adaptierte Thread Anchors und Drei-Floor-Slice | Normale Sieg- und Verlustpfade, Guardian-Gate, Run-Fortsetzung und Acceptance-Aufnahmen | Geplant |
+| AB-R7 | Asynchrones PvP mit Snapshot-Validierung und Matching | Erst nach belegtem Offline-Spielspaß; Backend-Anbieter noch offen; PvE bleibt offline spielbar | Geplant |
+| AB-R8 | Expeditionsergebnis und dauerhafte Meta-Progression | Erst nach der Offline-Slice; Meta-Währung und Unlock-Regeln separat entscheiden | Geplant |
+| AB-R9 | Minotaur, vererbte Einflüsse und finale Guardian-Folge | Endgame-Progression gegen tatsächliche Build-Diversität prüfen | Geplant |
+| AB-R10 | Inhaltsausbau, Balance, Produktionsgrafik, Audio, Onboarding und Release-QA | Keine Release-Aussage ohne integrierte Akzeptanz- und Performance-Daten | Geplant |
+
+## Sequenz und Leitplanken
+
+- AB-R1A bleibt ein headless Domain-Paket. Die FPS-App und ihre v8-Saves werden nicht an das neue Inventory gekoppelt.
+- AB-R1B simuliert mit validierten Snapshots und demselben Simulator für Monster, Offline-Echoes und spätere PvP-Verifikation. Keine zweite Kampf-Engine für einen Gegnertyp.
+- AB-R1C muss echte R1A-/R1B-Commands ausführen, bevor Contentumfang oder Balance ausgebaut wird.
+- AB-R4 liefert bereits einen vollständigen einzelnen Floor. Spielbarkeit wird nicht bis AB-R6 aufgeschoben.
+- Offline-Echo-Fixtures dürfen in R4/R5 auftauchen und werden klar als Simulation angezeigt. Online-PvP beginnt nicht vor AB-R7.
+- Kein neuer Dependency-, Framework- oder Engine-Wechsel ohne eigenen belegten Bedarf und PR.
+- Die alte FPS-Entwicklung bleibt im Repository dokumentiert und erhalten. Sie wird nicht durch diese Roadmap gelöscht oder automatisch migriert.
