@@ -4,8 +4,8 @@ Diese Roadmap folgt dem [GDD v0.1](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md). Zahl
 
 | Wave | Lieferumfang | Gate / Abgrenzung | Status |
 | --- | --- | --- | --- |
-| AB-R0 | Repo-Audit, Übernahme des GDD, Architekturentscheidungen, Wiederverwendungs- und Migrationsplan, AB-R1A-Vertrag | Nur Dokumentation; kein Runtime-, Save-, Asset- oder Dependency-Change | In Review |
-| AB-R1A | Headless Polyomino Inventory Engine und validierter Geometrie-/Instanzvertrag | Geometry- und Transaktionstests; kein UI, Shop, Kampf oder Synergieauswertung | Nächster Schritt |
+| AB-R0 | Repo-Audit, Übernahme des GDD, Architekturentscheidungen, Wiederverwendungs- und Migrationsplan, AB-R1A-Vertrag | Nur Dokumentation; kein Runtime-, Save-, Asset- oder Dependency-Change | Gemergt (#36) |
+| AB-R1A | Headless Polyomino Inventory Engine und validierter Geometrie-/Instanzvertrag | Geometry- und Transaktionstests; kein UI, Shop, Kampf oder Synergieauswertung | Implementiert, zur Prüfung |
 | AB-R1B | Headless deterministischer Battle-Core mit kleinem Fixture-Katalog | Reproduzierbarer Event-Log, gleiche Regeln für beide Seiten, definierter Fehlerstatus | Geplant |
 | AB-R1C | Internes Item Studio / Build Sandbox | Verwendet echte R1A-/R1B-Domänenmodule; kein öffentlicher Spielmodus | Geplant |
 | AB-R2 | Affinitäten, Marker-Synergien, generische Trigger und Extreme-Build-Tests | Gleiche Resolver-Quelle für Tooltip, Highlight und Battle-Snapshot | Geplant |
