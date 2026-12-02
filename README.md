@@ -5,9 +5,11 @@ A dark Greek-mythic first-person action RPG set in the Labyrinth beneath Knossos
 ## Play
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
+
+Local development uses Node.js 22.12 or 24 LTS and npm 10 or 11. `npm ci` installs the exact dependency tree recorded in `package-lock.json`; `npm run build` creates the production build and `npm run preview` serves it locally.
 
 Choose one of eight classes: Myrmidon, Hoplite, Oracle, Trickster, Hunter, Asclepiad, Pankratiast, or Shadebinder. Explore each generated floor, defeat its required Guardian to unlock the descent, and press **E** at the exit when ready. Floors 2–5 also hold prepared Thread Anchors where a limited Thread Charge can open or seal a safe passage. The Minotaur remains the unique long-term goal deeper in the Maze.
 
@@ -37,7 +39,7 @@ npm test
 npm run build
 ```
 
-`npm run test:run` runs the Playwright WebGL 2 smoke runners for class entry, save/continue, mobile controls, and the deterministic R6F1 visibility fixture. Install Playwright Chromium first or set `CHROMIUM_PATH`; when Chromium is unavailable, the command records an explicit browser-QA skip. R6F1 captures are written to `artifacts/r6f1-browser-smoke/`.
+`npm run test:run` exercises the current WebGL 2 runtime through class entry, inventory, versioned save/continue, display-setting persistence, and the deterministic R6F1 visibility/fallback fixture. Install Playwright Chromium first or set `CHROMIUM_PATH`; when Chromium is unavailable, the command records an explicit browser-QA skip. Browser captures are written to `artifacts/r6f6-browser-smoke/` and `artifacts/r6f1-browser-smoke/`.
 
 ## Project notes
 
@@ -49,6 +51,7 @@ npm run build
 - [R6E visual production notes](docs/R6E_IMPLEMENTATION.md) document the Palace Foundations pilot, directional character atlas, equipment viewmodels, material pass, and generated QA sheets.
 - [R6F1 render visibility and browser QA](docs/R6F1_IMPLEMENTATION.md) documents the camera scene-graph fix, visible hand fallbacks, render-quality setting, deterministic WebGL fixture, and exact browser capture paths.
 - [R6F5 readability and viewmodel notes](docs/R6F5_IMPLEMENTATION.md) document the higher render presets, larger first-person assets, grounded corpse transition, Palace exit arch, and open browser visual acceptance.
+- [R6F6 repository cleanup and compatibility notes](docs/R6F6_REPOSITORY_CLEANUP.md) record the unrelated project-file removal, npm lockfile, build diagnostics, asset audit, and verification limits.
 - [Art direction](docs/ART_DIRECTION.md) and [asset pipeline](docs/ASSET_PIPELINE.md) document the local static pixel art.
 - [Roadmap](docs/ROADMAP.md) tracks the next waves.
 - [Class skill kits, passives, and R5B integration](docs/CLASS_SKILLS_R5B.md) records the eight class builds, effect formulas, save compatibility, and validation status.

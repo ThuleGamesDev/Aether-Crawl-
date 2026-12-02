@@ -118,8 +118,8 @@ async function verifyPixelEvidence(page, resolution) {
   await fixtureCall(page, 'setWallOcclusion', false);
   await fixtureCall(page, 'setEnemy', null);
   const baseline = await fixtureCall(page, 'captureBaseline');
-  assert.equal(baseline.width, resolution.width === 1280 ? 870 : 1306, 'Balanced canvas width at requested viewport');
-  assert.equal(baseline.height, Math.round(resolution.height * 0.68), 'Balanced canvas height at requested viewport');
+  assert.equal(baseline.width, Math.round(resolution.width * 0.9), 'Balanced canvas width at requested desktop viewport');
+  assert.equal(baseline.height, Math.round(resolution.height * 0.9), 'Balanced canvas height at requested desktop viewport');
   await fixtureCall(page, 'setEnemy', 'cretan_cave_rat', 4.5, 'IDLE');
   const near = await fixtureCall(page, 'compareToBaseline');
   assert.ok(near.changedPixels > 0, 'A visible rat must change actual WebGL framebuffer pixels.');
@@ -153,8 +153,8 @@ async function captureResolution(page, resolution) {
     const canvas = document.querySelector('canvas');
     return canvas?.width === expectedWidth && canvas?.height === expectedHeight;
   }, {
-    expectedWidth: Math.round(width * 0.68),
-    expectedHeight: Math.round(height * 0.68),
+    expectedWidth: Math.round(width * 0.9),
+    expectedHeight: Math.round(height * 0.9),
   });
   await verifyPixelEvidence(page, resolution);
   await fixtureCall(page, 'setEnemy', 'cretan_cave_rat');
@@ -166,8 +166,8 @@ async function captureResolution(page, resolution) {
         && Object.values(diagnostics.atlas.localTextures).every(state => state === 'ready');
     }, undefined, { timeout: 20000 });
     const diagnostics = await assertViewmodelsAndEnemy(page, `${prefix} ${loadout}`);
-    assert.equal(diagnostics.drawingBuffer.width, Math.round(width * 0.68), `${prefix} balanced drawing buffer width`);
-    assert.equal(diagnostics.drawingBuffer.height, Math.round(height * 0.68), `${prefix} balanced drawing buffer height`);
+    assert.equal(diagnostics.drawingBuffer.width, Math.round(width * 0.9), `${prefix} balanced drawing buffer width`);
+    assert.equal(diagnostics.drawingBuffer.height, Math.round(height * 0.9), `${prefix} balanced drawing buffer height`);
     assert.equal(diagnostics.viewmodels.mainHandVisible, true);
     assert.equal(diagnostics.viewmodels.offHandVisible, true);
     if (loadout === 'xiphos-aspis') assert.equal(diagnostics.viewmodels.offHandVisualId, 'shield');

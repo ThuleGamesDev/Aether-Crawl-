@@ -50,7 +50,7 @@ function player(mainVisual: WeaponVisualType | null, offHand: Record<string, unk
   } as unknown as PlayerCharacter;
 }
 
-function readPngRgba(path: string): { width: number; height: number; rgba: Buffer } {
+function readPngAlpha(path: string): { width: number; height: number; alpha: Uint8Array } {
   const png = readFileSync(path);
   expect(png.subarray(1, 4).toString()).toBe('PNG');
   let offset = 8;
@@ -73,17 +73,18 @@ function readPngRgba(path: string): { width: number; height: number; rgba: Buffe
   expect(colorType).toBe(6);
   const packed = inflateSync(Buffer.concat(idat));
   const stride = width * 4;
-  const rgba = Buffer.alloc(stride * height);
+  const alpha = new Uint8Array(width * height);
   let packedOffset = 0;
   for (let y = 0; y < height; y += 1) {
     const filter = packed[packedOffset++];
-    const row = y * stride;
-    const previous = row - stride;
-    for (let x = 0; x < stride; x += 1) {
-      const value = packed[packedOffset++];
-      const left = x >= 4 ? rgba[row + x - 4] : 0;
-      const above = y > 0 ? rgba[previous + x] : 0;
-      const upperLeft = y > 0 && x >= 4 ? rgba[previous + x - 4] : 0;
+    const rowOffset = packedOffset;
+    const row = y * width;
+    const previous = row - width;
+    for (let x = 0; x < width; x += 1) {
+      const value = packed[rowOffset + x * 4 + 3];
+      const left = x > 0 ? alpha[row + x - 1] : 0;
+      const above = y > 0 ? alpha[previous + x] : 0;
+      const upperLeft = y > 0 && x > 0 ? alpha[previous + x - 1] : 0;
       let predictor = 0;
       if (filter === 1) predictor = left;
       else if (filter === 2) predictor = above;
@@ -93,24 +94,25 @@ function readPngRgba(path: string): { width: number; height: number; rgba: Buffe
         const a = Math.abs(p - left), b = Math.abs(p - above), c = Math.abs(p - upperLeft);
         predictor = a <= b && a <= c ? left : b <= c ? above : upperLeft;
       } else expect(filter).toBe(0);
-      rgba[row + x] = (value + predictor) & 255;
+      alpha[row + x] = (value + predictor) & 255;
     }
+    packedOffset += stride;
   }
-  return { width, height, rgba };
+  return { width, height, alpha };
 }
 
-function hasCellAlpha(image: ReturnType<typeof readPngRgba>, cell: [number, number]): boolean {
+function hasCellAlpha(image: ReturnType<typeof readPngAlpha>, cell: [number, number]): boolean {
   const { cellSize } = CHARACTER_RIG_MANIFEST;
   for (let y = cell[1]; y < cell[1] + cellSize; y += 1) {
     for (let x = cell[0]; x < cell[0] + cellSize; x += 1) {
-      if (image.rgba[(y * image.width + x) * 4 + 3] > 8) return true;
+      if (image.alpha[y * image.width + x] > 8) return true;
     }
   }
   return false;
 }
 
-function hasVisibleAlpha(image: ReturnType<typeof readPngRgba>): boolean {
-  for (let index = 3; index < image.rgba.length; index += 4) if (image.rgba[index] > 8) return true;
+function hasVisibleAlpha(image: ReturnType<typeof readPngAlpha>): boolean {
+  for (let index = 0; index < image.alpha.length; index += 1) if (image.alpha[index] > 8) return true;
   return false;
 }
 
@@ -165,14 +167,14 @@ describe('R6F1 render visibility recovery', () => {
   it('renders authored atlas alpha for each pilot ID and available view, with valid UV manifests', () => {
     expect(validateCharacterRigManifest()).toEqual([]);
     const path = resolve(process.cwd(), 'public', CHARACTER_RIG_MANIFEST.atlasPath.replace(/^\//, ''));
-    const image = readPngRgba(path);
+    const image = readPngAlpha(path);
     expect(image.width).toBe(CHARACTER_RIG_MANIFEST.atlasWidth);
     expect(image.height).toBe(CHARACTER_RIG_MANIFEST.atlasHeight);
     for (const visualId of pilotIds) {
       const rig = CHARACTER_RIG_MANIFEST.rigs[visualId];
       expect(rig).toBeDefined();
       const fallbackPath = resolve(process.cwd(), 'public', rig.fallbackSprite.replace(/^\//, ''));
-      expect(hasVisibleAlpha(readPngRgba(fallbackPath)), `${visualId} local fallback must have visible alpha`).toBe(true);
+      expect(hasVisibleAlpha(readPngAlpha(fallbackPath)), `${visualId} local fallback must have visible alpha`).toBe(true);
       const views = rig.layers.some(layer => layer.viewCells) ? ['front', 'threeQuarter', 'back'] as const : ['default'] as const;
       for (const view of views) {
         const cells = rig.layers.map(layer => view === 'default' ? layer.cell : layer.viewCells?.[view] ?? layer.cell);
@@ -340,16 +342,23 @@ describe('R6F1 render visibility recovery', () => {
     const offHandFallback = manager.offhandTexture('shield').source.data;
     expect(offHandFallback).toMatchObject({ width: 128, height: 160 });
     expect(manager.getDiagnostics().localTextures['/assets/maze/hands/xiphos.png']).toBe('loading');
+    expect(manager.getDiagnostics().localAssetDetails['/assets/maze/hands/xiphos.png']).toMatchObject({
+      requestedUrl: '/assets/maze/hands/xiphos.png',
+      resolvedUrl: '/assets/maze/hands/xiphos.png',
+      state: 'loading',
+      fallbackActivated: true,
+    });
     DeferredImage.instances[0].onerror?.();
     expect(manager.weaponTexture('sword', 'PALADIN')).toBe(texture);
     expect(texture.source.data).toBe(fallback);
     expect(manager.getDiagnostics().localTextures['/assets/maze/hands/xiphos.png']).toBe('error');
+    expect(manager.getDiagnostics().localAssetDetails['/assets/maze/hands/xiphos.png']).toMatchObject({ state: 'error', fallbackActivated: true });
     expect(manager.getDiagnostics().loadErrors.some(error => error.includes('procedural fallback remains active'))).toBe(true);
     manager.dispose();
 
     const rebuilding = new AssetManager();
     rebuilding.weaponTexture('sword', 'PALADIN');
-    const staleImage = DeferredImage.instances.at(-1)!;
+    const staleImage = DeferredImage.instances[DeferredImage.instances.length - 1]!;
     rebuilding.dispose();
     expect(staleImage.onload).toBeNull();
     expect(staleImage.onerror).toBeNull();
@@ -370,7 +379,7 @@ describe('R6F1 render visibility recovery', () => {
 
     const failed = new AssetManager();
     expect(failed.characterRigAtlas()).toBeNull();
-    DeferredImage.instances.at(-1)?.onerror?.();
+    DeferredImage.instances[DeferredImage.instances.length - 1]?.onerror?.();
     expect(failed.characterRigAtlas()).toBeNull();
     expect(failed.getDiagnostics().characterRigAtlas.state).toBe('error');
     expect(failed.getDiagnostics().loadErrors.some(error => error.includes('legacy enemy sprite fallbacks remain active'))).toBe(true);
@@ -378,12 +387,29 @@ describe('R6F1 render visibility recovery', () => {
 
     const wrongDimensions = new AssetManager();
     expect(wrongDimensions.characterRigAtlas()).toBeNull();
-    const wrongSizeImage = DeferredImage.instances.at(-1)!;
+    const wrongSizeImage = DeferredImage.instances[DeferredImage.instances.length - 1]!;
     wrongSizeImage.naturalWidth = 64;
     wrongSizeImage.naturalHeight = 64;
     wrongSizeImage.onload?.();
     expect(wrongDimensions.characterRigAtlas()).toBeNull();
     expect(wrongDimensions.getDiagnostics().characterRigAtlas.state).toBe('error');
     wrongDimensions.dispose();
+  });
+
+  it('reports the VFX atlas request and keeps its procedural fallback on load failure', () => {
+    stubCanvasImageLoading();
+    const manager = new AssetManager();
+    manager.vfxTexture('bronze_slash');
+    const image = DeferredImage.instances[DeferredImage.instances.length - 1]!;
+    expect(manager.getDiagnostics().vfxAtlas).toMatchObject({
+      requestedUrl: '/assets/maze/vfx/mythic_vfx_atlas.png',
+      resolvedUrl: '/assets/maze/vfx/mythic_vfx_atlas.png',
+      state: 'loading',
+      fallbackActivated: true,
+    });
+    image.onerror?.();
+    expect(manager.getDiagnostics().vfxAtlas).toMatchObject({ state: 'error', fallbackActivated: true });
+    expect(manager.getDiagnostics().loadErrors.some(error => error.includes('procedural VFX textures remain active'))).toBe(true);
+    manager.dispose();
   });
 });

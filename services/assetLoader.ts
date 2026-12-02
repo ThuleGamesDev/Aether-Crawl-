@@ -1,4 +1,5 @@
 import { collectAssetPaths } from '../data/assetRegistry';
+import { resolveAssetUrl } from './assetUrl';
 
 const loadedImages = new Map<string, HTMLImageElement>();
 const pendingLoads = new Map<string, Promise<HTMLImageElement>>();
@@ -22,7 +23,7 @@ export const preloadImageAsset = (path: string): Promise<HTMLImageElement> => {
       reject(new Error(`Required game asset failed to load: ${path}`));
     };
     loadedImages.set(path, image);
-    image.src = path;
+    image.src = resolveAssetUrl(path);
   });
 
   pendingLoads.set(path, promise);
