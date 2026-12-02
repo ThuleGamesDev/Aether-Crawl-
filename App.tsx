@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CLASSES } from './constants';
 import { abilityTooltip, getAbility } from './combat/AbilityRegistry';
 import FPSViewport from './components/FPSViewport';
@@ -23,9 +23,10 @@ import type { MazeLawId, MazeLawProgress } from './types';
 import ActionGlyph, { actionGlyphForFamily, actionGlyphForSkill, type ActionGlyphKind } from './components/ActionGlyph';
 import { classPortraits } from './data/assetRegistry';
 import { resolveAssetUrl } from './services/assetUrl';
+import { isAutobattlerPreviewSearch } from './presentation/autobattler/previewRoute';
 
 const CLASS_IDS = Object.keys(CLASSES) as ClassType[];
-const App: React.FC = () => {
+const FPSGameApp: React.FC = () => {
   const runtimeRef = useRef<FPSGameRuntime | null>(null);
   const inputRef = useRef<InputSystem | null>(null);
   const [mode, setMode] = useState<'MENU' | 'CLASS_SELECT' | 'CONTROLS' | 'PLAY'>('MENU');
@@ -657,5 +658,15 @@ function classMark(classId: ClassType): string {
 function biomeName(biome: string): string {
   return LABYRINTH_THEMES[biome as keyof typeof LABYRINTH_THEMES]?.name.toUpperCase() ?? biome.toUpperCase();
 }
+
+const AutobattlerPreviewRoute = React.lazy(() => import('./presentation/autobattler/AutobattlerPreview'));
+
+const App: React.FC = () => {
+  const isAutobattlerPreview = typeof window !== 'undefined' && isAutobattlerPreviewSearch(window.location.search);
+  if (isAutobattlerPreview) {
+    return <Suspense fallback={<main className="ab-shell" aria-live="polite">Preparing fixture preview…</main>}><AutobattlerPreviewRoute /></Suspense>;
+  }
+  return <FPSGameApp />;
+};
 
 export default App;
