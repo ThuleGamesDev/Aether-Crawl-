@@ -1,0 +1,171 @@
+import { validateInventoryState } from '../inventory';
+import {
+  BASIS_POINT_SCALE, canonicalJson, compareStableIds, deepFreeze, hasOnly, isIdentifier, isRecord,
+  isSafeInteger, validationFailure, validationSuccess,
+  type BaseCombatantStats, type BattleSpec, type CombatantBuildInput, type CombatantSnapshot,
+  type BattleRuleset, type ValidationResult,
+} from '../content/model';
+import type { ContentRegistry } from '../content/registry';
+
+const BASE_STAT_KEYS = [
+  'maxHpMilli', 'startingHpMilli', 'maxStaminaMilli', 'startingStaminaMilli',
+  'staminaRegenerationPerSecondMilli', 'startingArmorMilli', 'activationRateBps',
+] as const;
+
+function safeSum(values: readonly number[]): number | undefined {
+  let total = 0n;
+  for (const value of values) total += BigInt(value);
+  if (total > BigInt(Number.MAX_SAFE_INTEGER) || total < BigInt(Number.MIN_SAFE_INTEGER)) return undefined;
+  return Number(total);
+}
+
+function validateBaseStats(value: unknown): ValidationResult<BaseCombatantStats> {
+  if (!isRecord(value) || !hasOnly(value, BASE_STAT_KEYS) || BASE_STAT_KEYS.some(key => !isSafeInteger(value[key]))) {
+    return validationFailure('INVALID_SNAPSHOT', 'Base stats must contain safe integer fixed-point values only.');
+  }
+  const stats = value as unknown as BaseCombatantStats;
+  if (stats.maxHpMilli <= 0 || stats.startingHpMilli <= 0 || stats.startingHpMilli > stats.maxHpMilli ||
+      stats.maxStaminaMilli <= 0 || stats.startingStaminaMilli < 0 || stats.startingStaminaMilli > stats.maxStaminaMilli ||
+      stats.staminaRegenerationPerSecondMilli < 0 || stats.startingArmorMilli < 0 || stats.activationRateBps <= -BASIS_POINT_SCALE) {
+    return validationFailure('INVALID_SNAPSHOT', 'Starting health, stamina, armor and activation rate are outside valid ranges.');
+  }
+  return validationSuccess({
+    maxHpMilli: stats.maxHpMilli,
+    startingHpMilli: stats.startingHpMilli,
+    maxStaminaMilli: stats.maxStaminaMilli,
+    startingStaminaMilli: stats.startingStaminaMilli,
+    staminaRegenerationPerSecondMilli: stats.staminaRegenerationPerSecondMilli,
+    startingArmorMilli: stats.startingArmorMilli,
+    activationRateBps: stats.activationRateBps,
+  });
+}
+
+/** A new combatant starts at the configured defaults; run callers pass persisted current HP explicitly. */
+export function createDefaultBaseCombatantStats(ruleset: BattleRuleset): BaseCombatantStats {
+  return deepFreeze({
+    maxHpMilli: ruleset.maxHpMilli,
+    startingHpMilli: ruleset.maxHpMilli,
+    maxStaminaMilli: ruleset.maxStaminaMilli,
+    startingStaminaMilli: ruleset.maxStaminaMilli,
+    staminaRegenerationPerSecondMilli: ruleset.staminaRegenerationPerSecondMilli,
+    startingArmorMilli: 0,
+    activationRateBps: 0,
+  });
+}
+
+function resolve(input: unknown, content: ContentRegistry): ValidationResult<CombatantSnapshot> {
+  if (!isRecord(input) || !hasOnly(input, ['combatantId', 'baseStats', 'inventory']) || !isIdentifier(input.combatantId)) {
+    return validationFailure('INVALID_SNAPSHOT', 'A build requires a stable combatant ID, base stats and an R1A inventory.');
+  }
+  const baseStats = validateBaseStats(input.baseStats);
+  if (!baseStats.ok) return baseStats;
+  const inventory = validateInventoryState(input.inventory, content.inventoryRegistry, content.inventoryRules);
+  if (!inventory.ok) return validationFailure('INVALID_SNAPSHOT', 'Inventory rejected: ' + inventory.diagnostic);
+
+  const instances = new Map(inventory.value.instances.map(instance => [instance.instanceId, instance]));
+  const activeItems: CombatantSnapshot['activeItems'][number][] = [];
+  const armorBonuses: number[] = [];
+  const rateBonuses: number[] = [];
+  for (const placement of inventory.value.placements) {
+    const instance = instances.get(placement.instanceId);
+    const battleItem = instance && content.getBattleItem(instance.definitionId);
+    if (!instance || !battleItem) {
+      return validationFailure('INVALID_SNAPSHOT', 'Placed inventory item has no battle definition.');
+    }
+    const tier = battleItem.tiers.find(candidate => candidate.tier === instance.tier);
+    if (!tier) {
+      return validationFailure('INVALID_SNAPSHOT', 'No explicit battle tier ' + instance.tier + ' for ' + instance.definitionId + '.');
+    }
+    const passiveBonuses = {
+      activationRateBps: tier.passiveBonuses?.activationRateBps ?? 0,
+      startingArmorMilli: tier.passiveBonuses?.startingArmorMilli ?? 0,
+    };
+    armorBonuses.push(passiveBonuses.startingArmorMilli);
+    rateBonuses.push(passiveBonuses.activationRateBps);
+    activeItems.push({
+      instanceId: instance.instanceId,
+      definitionId: instance.definitionId,
+      tier: instance.tier,
+      placement: { anchor: { x: placement.anchor.x, y: placement.anchor.y }, rotation: placement.rotation },
+      passiveBonuses,
+      ...(tier.cooldownMs !== undefined && { cooldownMs: tier.cooldownMs }),
+      ...(tier.initialDelayMs !== undefined && { initialDelayMs: tier.initialDelayMs }),
+      staminaCostMilli: tier.staminaCostMilli ?? 0,
+      effects: tier.effects.map(effect => ({ id: effect.id, trigger: effect.trigger, action: { ...effect.action } })),
+    });
+  }
+  activeItems.sort((left, right) => compareStableIds(left.instanceId, right.instanceId));
+  const startingArmorMilli = safeSum([baseStats.value.startingArmorMilli, ...armorBonuses]);
+  const activationRateBps = safeSum([baseStats.value.activationRateBps, ...rateBonuses]);
+  if (startingArmorMilli === undefined || activationRateBps === undefined || activationRateBps <= -BASIS_POINT_SCALE) {
+    return validationFailure('INVALID_SNAPSHOT', 'Resolved passive stats exceed safe integer or activation-rate representation.');
+  }
+  const snapshot: CombatantSnapshot = {
+    combatantId: input.combatantId,
+    baseStats: baseStats.value,
+    inventory: inventory.value,
+    activeItems,
+    resolvedStats: {
+      maxHpMilli: baseStats.value.maxHpMilli,
+      startingHpMilli: baseStats.value.startingHpMilli,
+      maxStaminaMilli: baseStats.value.maxStaminaMilli,
+      startingStaminaMilli: baseStats.value.startingStaminaMilli,
+      staminaRegenerationPerSecondMilli: baseStats.value.staminaRegenerationPerSecondMilli,
+      startingArmorMilli,
+      activationRateBps,
+    },
+  };
+  return validationSuccess(deepFreeze(snapshot));
+}
+
+export function resolveCombatantSnapshot(input: CombatantBuildInput | unknown, content: ContentRegistry): ValidationResult<CombatantSnapshot> {
+  return resolve(input, content);
+}
+
+export function validateCombatantSnapshot(input: unknown, content: ContentRegistry): ValidationResult<CombatantSnapshot> {
+  if (!isRecord(input) || !hasOnly(input, ['combatantId', 'baseStats', 'inventory', 'activeItems', 'resolvedStats'])) {
+    return validationFailure('INVALID_SNAPSHOT', 'Snapshot contains unsupported fields or is not an object.');
+  }
+  const recomputed = resolve({ combatantId: input.combatantId, baseStats: input.baseStats, inventory: input.inventory }, content);
+  if (!recomputed.ok) return recomputed;
+  if (canonicalJson(recomputed.value) !== canonicalJson(input)) {
+    return validationFailure('INVALID_SNAPSHOT', 'Resolved snapshot does not match its validated inventory and versioned content.');
+  }
+  return validationSuccess(recomputed.value);
+}
+
+export function validateBattleSpec(input: unknown, content: ContentRegistry): ValidationResult<BattleSpec> {
+  if (!isRecord(input) || !hasOnly(input, ['seed', 'rulesetVersion', 'contentVersion', 'combatants']) ||
+      !isSafeInteger(input.seed) || input.seed < 0 || input.seed > 0xffff_ffff ||
+      input.rulesetVersion !== content.ruleset.version || input.contentVersion !== content.contentVersion ||
+      !Array.isArray(input.combatants) || input.combatants.length !== 2) {
+    return validationFailure('INVALID_BATTLE_SPEC', 'Battle spec requires a uint32 seed, matching versions and two snapshots.');
+  }
+  const first = validateCombatantSnapshot(input.combatants[0], content);
+  if (!first.ok) return first;
+  const second = validateCombatantSnapshot(input.combatants[1], content);
+  if (!second.ok) return second;
+  if (first.value.combatantId === second.value.combatantId) {
+    return validationFailure('INVALID_BATTLE_SPEC', 'Combatant IDs must be different.');
+  }
+  return validationSuccess(deepFreeze({
+    seed: input.seed,
+    rulesetVersion: input.rulesetVersion,
+    contentVersion: input.contentVersion,
+    combatants: [first.value, second.value] as const,
+  }));
+}
+
+export function createBattleSpec(
+  seed: number,
+  first: CombatantSnapshot,
+  second: CombatantSnapshot,
+  content: ContentRegistry,
+): ValidationResult<BattleSpec> {
+  return validateBattleSpec({
+    seed,
+    rulesetVersion: content.ruleset.version,
+    contentVersion: content.contentVersion,
+    combatants: [first, second],
+  }, content);
+}
