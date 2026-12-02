@@ -66,3 +66,12 @@ jobs:
           path: artifacts/ab-r1c0/**/*.png
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Upload AB-R1C1 studio browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ab-r1c1-studio-browser-screenshots
+          path: artifacts/ab-r1c1/**/*.png
+          if-no-files-found: warn
+          retention-days: 14

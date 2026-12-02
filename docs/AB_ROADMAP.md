@@ -7,9 +7,9 @@ Diese Roadmap folgt dem [GDD v0.1](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md). Zahl
 | AB-R0 | Repo-Audit, Übernahme des GDD, Architekturentscheidungen, Wiederverwendungs- und Migrationsplan, AB-R1A-Vertrag | Nur Dokumentation; kein Runtime-, Save-, Asset- oder Dependency-Change | Gemergt (#36) |
 | AB-R1A | Headless Polyomino Inventory Engine und validierter Geometrie-/Instanzvertrag | Geometry- und Transaktionstests; kein UI, Shop, Kampf oder Synergieauswertung | Gemergt (#37) |
 | AB-R1B | Headless deterministischer Battle-Core mit kleinem Fixture-Katalog | Reproduzierbarer Event-Log, gleiche Regeln für beide Seiten, definierter Fehlerstatus | Gemergt (#39) |
-| AB-R1B-HF1 | Statische PNGs im FPS-Renderer, Asset-Lifecycle-Fix, neue Gegnergrafiken und Browser-Regressionen | Sichtbare verzögerte Texturen, sechs Biome, alle 27 statischen Gegner; kein Battle- oder Inventory-Change | Im Review (#40) |
-| AB-R1C0 | UI Layout Foundation mit wiederverwendbaren Produktionskomponenten | Nutzt R1A/R1B-Domänenmodule und bestehende Fixtures; keine parallele Gameplay-Implementierung | Implementiert; PR offen |
-| AB-R1C1 | Internes Item Studio / Build Sandbox | Verwendet echte R1A-/R1B-Domänenmodule; kein öffentlicher Spielmodus | Geplant |
+| AB-R1B-HF1 | Statische PNGs im FPS-Renderer, Asset-Lifecycle-Fix, neue Gegnergrafiken und Browser-Regressionen | Sichtbare verzögerte Texturen, sechs Biome, alle 27 statischen Gegner; kein Battle- oder Inventory-Change | Gemergt (#40) |
+| AB-R1C0 | UI Layout Foundation mit wiederverwendbaren Produktionskomponenten | Nutzt R1A/R1B-Domänenmodule und bestehende Fixtures; keine parallele Gameplay-Implementierung | Gemergt (#41) |
+| AB-R1C1 | Internes Item Studio / Build Sandbox | Zwei R1A-Boards, R1B-konforme Content-Entwürfe, versionierter Austausch, echter Simulator und begrenzte Seed-Sweeps; kein öffentlicher Spielmodus | Implementiert; separater PR offen |
 | AB-R2 | Affinitäten, Marker-Synergien, generische Trigger und Extreme-Build-Tests | Gleiche Resolver-Quelle für Tooltip, Highlight und Battle-Snapshot | Geplant |
 | AB-R3 | Drachmas, Loot, Charon-Markt, Fusion, Rezepte und Bag-Erweiterung | Atomare Transaktionen; keine Gratis-Rerolls oder Gewinnschleifen | Geplant |
 | AB-R4 | Tile-Exploration und Encounter-State-Integration | Erster vollständiger Single-Floor-Loop; Erreichbarkeit, Kollision, Save/Resume und keine doppelten Encounter | Geplant |
@@ -27,7 +27,8 @@ Diese Roadmap folgt dem [GDD v0.1](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md). Zahl
 - AB-R1B ist als reine Domain-Engine implementiert; Fixture-Werte sind keine Balance-Aussage. R1C0/R1C1 nutzen dieselben Inventory-/Build-/Combat-APIs.
 - AB-R1B-HF1 wird vor AB-R1C0 geprüft und gemergt. AB-R1C0 bleibt auf die UI-Struktur beschränkt und startet nicht vor dem Artwork-Hotfix.
 - AB-R1C0 stellt unter `?mode=ab-preview` eine separate Produktions-Preview mit R1A-Inventargeometrie und einem einmal simulierten R1B-Fixture-Replay bereit. Die Preview bleibt vom FPS-Menü und seinen Saves getrennt; volle Item-Studio-Funktionen folgen in AB-R1C1. Siehe [AB-R1C0 Implementation](AB_R1C0_IMPLEMENTATION.md).
-- AB-R1C1 muss echte R1A-/R1B-Commands ausführen, bevor Contentumfang oder Balance ausgebaut wird.
+- AB-R1C1 ergänzt unter `?mode=ab-studio` ein internes Werkzeug. Es bearbeitet zwei R1A-Builds, validiert Test-Content mit R1B, exportiert Build-Envelope v1 und spielt den realen R1B-Simulator ab. Seed-Sweeps laufen im Worker und verwenden einen festen Studio-Workload-Rahmen. Siehe [AB-R1C1 Implementation](AB_R1C1_IMPLEMENTATION.md).
+- Nach AB-R1C1 ist AB-R2 die nächste Wave: Affinitäten, Marker-Synergien, generische Trigger und Extreme-Build-Tests. Diese Implementierung führt keine R2-Boni oder Resolverregeln ein.
 - AB-R4 liefert bereits einen vollständigen einzelnen Floor. Spielbarkeit wird nicht bis AB-R6 aufgeschoben.
 - Offline-Echo-Fixtures dürfen in R4/R5 auftauchen und werden klar als Simulation angezeigt. Online-PvP beginnt nicht vor AB-R7.
 - Kein neuer Dependency-, Framework- oder Engine-Wechsel ohne eigenen belegten Bedarf und PR.
