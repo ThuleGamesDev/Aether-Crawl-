@@ -1,5 +1,7 @@
 # Maze of the Minotaur roadmap
 
+> Historical FPS roadmap. The active product direction is now defined by the Inventory Autobattler GDD v0.1; see [AB-Roadmap](AB_ROADMAP.md). This record is retained to preserve the FPS development history and prior open work.
+
 ## FPS-R1 — Solo real-time foundation
 
 Merged. Established the solo FPS runtime, WebGL 2 renderer, direct attacks, moving world enemies, inventory, progression, and versioned save foundation.
@@ -68,7 +70,7 @@ Implemented in the R6D3 PR. Adds three explicit, bounded Law pairings (Echo-Pack
 
 R6F5 implements the high-resolution pixel readability and viewmodel pass: desktop render presets, larger hand/weapon sheets, a settled non-interactive corpse phase, and a Palace exit arch. Typecheck, unit tests, build, and deterministic asset generation pass. Browser visual acceptance and target-GPU timing remain open because Playwright Chromium is unavailable in the current environment. See [R6F5 implementation notes](R6F5_IMPLEMENTATION.md).
 
-Next: carry out the user's first-person playtest of floors 1–5 across movement, enemy telegraphs, loot, class progression, room events, save/load, Guardian arenas, and Thread Anchors. Include R6F5's real-browser visual and performance capture before marking this pass visually accepted. Keep content expansion bounded until the full progression loop is integrated.
+Historical FPS follow-up: the first-person playtest of floors 1–5 across movement, enemy telegraphs, loot, class progression, room events, save/load, Guardian arenas, and Thread Anchors remains an open acceptance item for the archived FPS direction. Include R6F5's real-browser visual and performance capture before marking that pass visually accepted. This is not the active product roadmap.
 
 ## MOTM R6F6 — Repository cleanup and browser build hardening
 

@@ -1,6 +1,6 @@
 # Maze of the Minotaur
 
-A dark Greek-mythic first-person action RPG set in the Labyrinth beneath Knossos. Its active game uses a Three.js/WebGL 2 world, a single chosen hero, continuous movement and combat, world-space monsters, floor guardians, loot, experience, equipment, and versioned local expedition saves. The browser game requires no runtime AI service or API key.
+The current playable build is a dark Greek-mythic first-person action RPG set in the Labyrinth beneath Knossos. Its active game uses a Three.js/WebGL 2 world, a single chosen hero, continuous movement and combat, world-space monsters, floor guardians, loot, experience, equipment, and versioned local expedition saves. The browser game requires no runtime AI service or API key. The product direction is moving to the Inventory Autobattler defined in the GDD v0.1; AB-R0 is a documentation-only architecture phase, so the existing FPS gameplay and saves remain in place.
 
 ## Play
 
@@ -43,6 +43,9 @@ npm run build
 
 ## Project notes
 
+- [Inventory Autobattler GDD v0.1](docs/MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md) defines the new product direction. [AB-R0 architecture and migration](docs/AB_R0_ARCHITECTURE_AND_MIGRATION.md) records the current repository audit, and the [AB roadmap](docs/AB_ROADMAP.md) tracks its reviewable waves.
+- [AB-R1A specification](docs/AB_R1A_POLYOMINO_INVENTORY_ENGINE.md) defines the next headless implementation step.
+
 - [World Bible](docs/MAZE_OF_THE_MINOTAUR_WORLD_BIBLE.md) defines the setting, visual language, classes, monsters, items, depths, and Guardian hierarchy.
 - [R2A migration notes](docs/MAZE_OF_THE_MINOTAUR_R2A.md) describe the world and save migration.
 - [R2B combat audit](docs/FPS_R2B_COMBAT_AUDIT.md) records the pre-wave gaps, combat architecture, enemy roles, Guardian patterns, save compatibility, and current limits.
@@ -53,7 +56,7 @@ npm run build
 - [R6F5 readability and viewmodel notes](docs/R6F5_IMPLEMENTATION.md) document the higher render presets, larger first-person assets, grounded corpse transition, Palace exit arch, and open browser visual acceptance.
 - [R6F6 repository cleanup and compatibility notes](docs/R6F6_REPOSITORY_CLEANUP.md) record the unrelated project-file removal, npm lockfile, build diagnostics, asset audit, and verification limits.
 - [Art direction](docs/ART_DIRECTION.md) and [asset pipeline](docs/ASSET_PIPELINE.md) document the local static pixel art.
-- [Roadmap](docs/ROADMAP.md) tracks the next waves.
+- [Historical FPS roadmap](docs/ROADMAP.md) preserves the prior FPS development record.
 - [Class skill kits, passives, and R5B integration](docs/CLASS_SKILLS_R5B.md) records the eight class builds, effect formulas, save compatibility, and validation status.
 - [R5C Copilot review resolution](docs/COPILOT_REVIEW_RESOLUTION.md) and [R5C implementation notes](docs/R5C_IMPLEMENTATION.md) record the save, input, tooltip, and rendering hardening findings.
 - [R6A implementation notes](docs/R6A_IMPLEMENTATION.md) describe the new FPS labyrinth topology, room architecture, torch placement, lighting, save compatibility, and technical verification.
