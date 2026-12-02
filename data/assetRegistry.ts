@@ -1,4 +1,4 @@
-import type { BiomeId, BiomeVisualDefinition, EnemyVisualDefinition, VFXType, WeaponVisualType } from '../types';
+import type { BiomeId, BiomeVisualDefinition, ClassType, EnemyVisualDefinition, VFXType, WeaponVisualType } from '../types';
 import { FLOOR_ENEMY_ROSTERS, FLOOR_GUARDIANS, getFloorGuardianDefinition, LABYRINTH_THEMES } from './mazeContent';
 import { biomeBossDefinitions, enemyDefinitions, miniBossDefinitions, normalEnemyDefinitions } from './enemies';
 import { CHARACTER_RIG_MANIFEST } from './characterRigs';
@@ -13,12 +13,19 @@ const themeSlug: Record<BiomeId, string> = {
   obsidian: 'heart_of_the_maze',
 };
 
-const themed = (biomeId: BiomeId, kind: 'wall' | 'floor' | 'ceiling' | 'door' | 'exit') => asset(`maze/tiles/${themeSlug[biomeId]}_${kind}.png`);
-const themedWallVariants = (biomeId: BiomeId): [string, string, string] => [
-  themed(biomeId, 'wall'),
-  asset(`maze/tiles/${themeSlug[biomeId]}_wall_variant_2.png`),
-  asset(`maze/tiles/${themeSlug[biomeId]}_wall_variant_3.png`),
-];
+const staticSurfaces = {
+  wallA: asset('maze/static_art/surfaces/minoan_wall_a.png'),
+  wallB: asset('maze/static_art/surfaces/minoan_wall_b.png'),
+  floor: asset('maze/static_art/surfaces/minoan_floor.png'),
+  ceiling: asset('maze/static_art/surfaces/minoan_ceiling.png'),
+};
+const themed = (biomeId: BiomeId, kind: 'wall' | 'floor' | 'ceiling' | 'door' | 'exit') => {
+  if (kind === 'wall') return staticSurfaces.wallA;
+  if (kind === 'floor') return staticSurfaces.floor;
+  if (kind === 'ceiling') return staticSurfaces.ceiling;
+  return asset(`maze/tiles/${themeSlug[biomeId]}_${kind}.png`);
+};
+const themedWallVariants = (): [string, string, string] => [staticSurfaces.wallA, staticSurfaces.wallB, staticSurfaces.wallA];
 const props = {
   barrel: asset('maze/props/amphora.png'),
   crate: asset('maze/props/broken_amphora.png'),
@@ -27,8 +34,8 @@ const props = {
 
 export const biomeVisuals: Record<BiomeId, BiomeVisualDefinition> = Object.fromEntries(
   (Object.keys(themeSlug) as BiomeId[]).map(biomeId => [biomeId, {
-    wall: themedWallVariants(biomeId)[0],
-    wallVariants: themedWallVariants(biomeId),
+    wall: themed(biomeId, 'wall'),
+    wallVariants: themedWallVariants(),
     floor: themed(biomeId, 'floor'),
     ceiling: themed(biomeId, 'ceiling'),
     door: themed(biomeId, 'door'),
@@ -38,6 +45,17 @@ export const biomeVisuals: Record<BiomeId, BiomeVisualDefinition> = Object.fromE
     ambientColor: LABYRINTH_THEMES[biomeId].accent,
   }])
 ) as Record<BiomeId, BiomeVisualDefinition>;
+
+export const classPortraits: Record<ClassType, string> = {
+  BARBARIAN: asset('maze/characters/classes/myrmidon.png'),
+  PALADIN: asset('maze/characters/classes/hoplite.png'),
+  SORCERER: asset('maze/characters/classes/oracle.png'),
+  ROGUE: asset('maze/characters/classes/trickster.png'),
+  RANGER: asset('maze/characters/classes/hunter.png'),
+  CLERIC: asset('maze/characters/classes/asclepiad.png'),
+  MONK: asset('maze/characters/classes/pankratiast.png'),
+  NECROMANCER: asset('maze/characters/classes/shadebinder.png'),
+};
 
 const visualDefinitions = [
   ...enemyDefinitions.map(enemy => ({ visualId: enemy.fpsVisualId, scale: enemy.category === 'normal' ? 0.92 : 1.12, path: asset(`maze/enemies/${enemy.fpsVisualId}.png`) })),
@@ -158,6 +176,7 @@ export const collectAssetPaths = (): string[] => [...new Set([
   ...Object.keys(biomeVisuals).flatMap(biomeId => getBiomeAssetPaths(biomeId as BiomeId)),
   ...Object.values(enemyVisuals).map(visual => visual.sprite),
   ...Object.values(weaponVisuals), ...Object.values(offhandVisuals), shieldVisual,
+  ...Object.values(classPortraits),
   mythicVfxAtlasPath,
   characterRigAtlasPath,
   ...Object.values(vfxVisuals),

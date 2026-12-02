@@ -52,12 +52,18 @@ export class AssetManager {
 
   texture(kind: 'wall' | 'floor' | 'ceiling' | 'door' | 'exit' | 'loot', biome: BiomeId, variation = 0): THREE.CanvasTexture {
     const wallVariation = kind === 'wall' ? Math.max(0, Math.min(2, Math.floor(variation))) : 0;
-    const key = kind + ':' + biome + (kind === 'wall' ? ':' + wallVariation : '');
+    const path = kind === 'wall' ? biomeVisuals[biome].wallVariants[wallVariation] : kind === 'loot' ? undefined : biomeVisuals[biome][kind];
+    const key = kind + ':' + (path ?? biome);
     let texture = this.textures.get(key);
     if (!texture) {
       texture = createPixelTexture(kind, biome);
       this.textures.set(key, texture);
-      if (kind !== 'loot') this.loadLocal(texture, kind === 'wall' ? biomeVisuals[biome].wallVariants[wallVariation] : biomeVisuals[biome][kind]);
+      if (kind === 'wall') {
+        texture.wrapS = THREE.RepeatWrapping;
+        texture.wrapT = THREE.RepeatWrapping;
+        texture.repeat.set(1, 2.6);
+      }
+      if (path) this.loadLocal(texture, path);
     }
     return texture;
   }

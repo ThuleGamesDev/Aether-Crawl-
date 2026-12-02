@@ -9,6 +9,15 @@ const MAX_LOCAL_LIGHTS = 6;
 export const WALL_TEXTURE_VARIANT_COUNT = 3;
 export const PALACE_FOUNDATIONS_TEXTURE_PATCH_SIZE = 4;
 
+const STATIC_SURFACE_TINTS: Record<BiomeId, { wall: number; floor: number; ceiling: number }> = {
+  dungeon: { wall: 0xffffff, floor: 0xc3b798, ceiling: 0xb7bac0 },
+  moss: { wall: 0xd0ddc4, floor: 0x9ba687, ceiling: 0x98a99c },
+  catacombs: { wall: 0xd0ccc1, floor: 0xb3ada0, ceiling: 0xb3aba0 },
+  frost: { wall: 0xc4d8dc, floor: 0xa2bac3, ceiling: 0x9fb8c1 },
+  gilded: { wall: 0xe2c69d, floor: 0xc5a47f, ceiling: 0xb89c79 },
+  obsidian: { wall: 0xc4a4a0, floor: 0x987877, ceiling: 0x8f767b },
+};
+
 export function wallTextureVariantForCell(x: number, z: number): number {
   // Keep material families in small authored clusters so decorative stones do not form a noisy checkerboard.
   const regionX = Math.floor(x / 2);
@@ -128,8 +137,8 @@ export class WorldGeometry {
     const ceilingTexture = assets.texture('ceiling', biome).clone();
     configureWorldSurfaceTexture(ceilingTexture, columns, rows, biome);
     this.ownedTextures.push(groundTexture, ceilingTexture);
-    const floorMaterial = new THREE.MeshStandardMaterial({ map: groundTexture, color: 0xffffff, roughness: 1, metalness: 0, side: THREE.DoubleSide, flatShading: true });
-    const ceilingMaterial = new THREE.MeshStandardMaterial({ map: ceilingTexture, color: 0xb7bac0, roughness: 1, metalness: 0, side: THREE.DoubleSide, flatShading: true });
+    const floorMaterial = new THREE.MeshStandardMaterial({ map: groundTexture, color: STATIC_SURFACE_TINTS[biome].floor, roughness: 1, metalness: 0, side: THREE.DoubleSide, flatShading: true });
+    const ceilingMaterial = new THREE.MeshStandardMaterial({ map: ceilingTexture, color: STATIC_SURFACE_TINTS[biome].ceiling, roughness: 1, metalness: 0, side: THREE.DoubleSide, flatShading: true });
     const plane = new THREE.PlaneGeometry(columns, rows);
     this.ownedGeometries.push(plane);
     this.ownedMaterials.push(floorMaterial, ceilingMaterial);
@@ -163,9 +172,14 @@ export class WorldGeometry {
     for (const { tile, variant, cells } of grouped.values()) {
       const kind = tile === TileType.DOOR ? 'door' : 'wall';
       const texture = assets.texture(kind, world.biome, variant);
+      const baseColor = tile === TileType.DOOR
+        ? 0xffffff
+        : tile === TileType.LOCKED ? 0x756168
+          : tile === TileType.SECRET ? 0x797d71
+            : STATIC_SURFACE_TINTS[world.biome].wall;
       const material = new THREE.MeshStandardMaterial({
         map: texture,
-        color: tile === TileType.LOCKED ? 0x756168 : tile === TileType.SECRET ? 0x797d71 : 0xffffff,
+        color: baseColor,
         roughness: 1,
         metalness: 0,
         flatShading: true,
