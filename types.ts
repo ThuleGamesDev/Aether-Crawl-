@@ -75,7 +75,7 @@ export type BiomeId = 'dungeon' | 'moss' | 'catacombs' | 'obsidian' | 'frost' | 
 
 export interface BiomeVisualDefinition {
   wall: string;
-  wallVariants: [string, string, string];
+  wallVariants: [string, string];
   floor: string;
   ceiling: string;
   door: string;

@@ -11,20 +11,23 @@ This pass adds authored PNG art to static game visuals while keeping the existin
 
 The six rigged enemy sprites remain unchanged: `cretan_cave_rat`, `arachne_brood`, `bronze_revenant`, `bull_cult_enforcer`, `chthonic_acolyte`, and `guardian_bronze_gatekeeper`. `wall_torch.png` is unchanged. Weapons and hands, character rigs, and VFX remain on their existing paths.
 
-The art was generated as PNG sheets and separated into individual PNGs with ImageMagick. This was an offline asset-preparation step only; no runtime or package dependency was added. The source sheets are not shipped with the game.
+The original art was prepared offline from PNG sheets. During HF1, all 27 non-rigged enemy sprites were regenerated as three 3×3 source sheets, alpha-cleaned, fitted into 418×418 transparent PNGs with a safe crop margin, and re-packed into review atlases with 64 px transparent gutters. The generated source sheets and padded review atlases are retained under [`evidence/AB_R1B_HF1/art-audit/generated-static-enemies/`](evidence/AB_R1B_HF1/art-audit/generated-static-enemies/); the game still loads each enemy as an individual PNG. The slicer writes only to a preview directory by default and needs `--install` to replace game assets. No runtime or package dependency was added.
 
 SHA-256 checksums for all 49 new or replaced PNGs are recorded in [`STATIC_ART_SHA256SUMS.txt`](STATIC_ART_SHA256SUMS.txt).
+
+The audit manifest for those 49 files records logical ID, dimensions, alpha bounds, source path/provenance, and active consumer in [`evidence/AB_R1B_HF1/art-audit/asset-manifest.csv`](evidence/AB_R1B_HF1/art-audit/asset-manifest.csv). Category contact sheets are in [`evidence/AB_R1B_HF1/art-audit/`](evidence/AB_R1B_HF1/art-audit/).
 
 ## Atlas mapping
 
 Class portrait sheet: 4 columns by 3 rows, 1448×1086 source. The first two rows map left-to-right to Myrmidon, Hoplite, Oracle, Trickster, Hunter, Asclepiad, Pankratiast, and Shadebinder. The third row is unused.
 
-Enemy sheets use row-major cells. Rigged entries in the second sheet were discarded. The final set covers every non-rigged FPS enemy and Guardian. The source cell order was:
+The current enemy art uses three generated 3×3 sheets in row-major order. All 27 non-rigged FPS enemies and static Guardians are included; the six rigged enemies remain unchanged.
 
-1. Tomb Plunderer, Labyrinth Raider, Stygian Ooze; Cyclopean Brute, Forge Wraith, Restless Shade; Bronze Automaton, Empusa, Gorgon Seer.
-2. The sheet also contained five rigged pilot concepts in its first five cells, which were discarded; its remaining cells map to Cursed Champion, Bronze Gateward, Stygian Ooze Matriarch, and Vow-Broken Champion.
-3. Tomb-Robber Archon, Labyrinth Maw, Chthonic Hierophant; Serpent Gate Colossus, Restless King, Cistern Titan; Bronze Tyrant, Basalt Lord, Cyclopean Mason.
-4. Cistern Nereid, Chthonic Drake, Serpent Priestess; Lamia of the Cistern, Threadbound Warden. The sixth cell is unused.
+1. `source-atlas-01.png`: Tomb Plunderer, Labyrinth Raider, Stygian Ooze; Cyclopean Brute, Forge Wraith, Restless Shade; Bronze Automaton, Empusa, Gorgon Seer.
+2. `source-atlas-02.png`: Cursed Champion, Bronze Gateward, Stygian Ooze Matriarch; Vow-Broken Champion, Tomb-Robber Archon, Labyrinth Maw; Chthonic Hierophant, Serpent Gate Colossus, Restless King.
+3. `source-atlas-03.png`: Cistern Titan, Bronze Tyrant, Basalt Lord; Cyclopean Mason, Cistern Nereid, Chthonic Drake; Serpent Priestess, Lamia of the Cistern, Threadbound Warden.
+
+Processed alpha bounds, source cells, output paths, and dimensions are listed in [`processed/manifest.csv`](evidence/AB_R1B_HF1/art-audit/generated-static-enemies/processed/manifest.csv). The 27-sprite review sheet is [`processed/enemy-contact-sheet.png`](evidence/AB_R1B_HF1/art-audit/generated-static-enemies/processed/enemy-contact-sheet.png). Rebuild previews and padded atlases without modifying game assets with `python scripts/slice_static_enemy_atlases.py`. Install the curated PNGs with `python scripts/slice_static_enemy_atlases.py --install`.
 
 The static prop sheet was 4 columns by 3 rows, 1448×1086 source. Its first eleven cells map to Amphora, Broken Amphora, Labyrinth Tablet, Offering Altar, Chthonic Altar, Column Fragment, Oil Bowl, Fresco Panel, Bull Relief, Cistern Mirror, and a supply-crate concept. The unused crate concept was not added as a new gameplay decoration.
 
@@ -44,7 +47,7 @@ The first wall and the later floor and alternate wall prompts are retained exact
 
 > Create a seamless, tileable 1024x1024 PNG texture for vertical walls in a Greek Minoan dark-fantasy labyrinth. Close, perfectly front-facing orthographic view of broad pale honey limestone masonry blocks, a distinct alternate block layout from ordinary brickwork: a few massive horizontal slabs alternating with short vertical locking stones, dark charcoal mortar joints, chipped corners, fine age cracks and subtle muted bronze mineral deposits. Original premium high-resolution pixel art with crisp square clusters, restrained palette and detail that reads clearly at distance. Flat material only, no perspective, no lighting gradient, no torches, no props, no relief figures, no characters, no text, no border. Opposite edges must match seamlessly so it repeats in all directions.
 
-The remaining prompt records are summarized because the first generation batch did not retain its full prompt text in this repository workspace. The class sheet requested a transparent 4×3 portrait atlas for the eight active classes plus three future-class concepts. The coffered ceiling requested a subdued, seamless limestone ceiling texture. The first enemy sheet requested a 3×3 isolated static sprite atlas for the nine enemies listed in mapping 1.
+The remaining prompt records are summarized because the first generation batch did not retain its full prompt text in this repository workspace. The class sheet requested a transparent 4×3 portrait atlas for the eight active classes plus three future-class concepts. The coffered ceiling requested a subdued, seamless limestone ceiling texture. The first enemy sheet requested a 3×3 isolated static sprite atlas for the nine enemies listed in mapping 1. The exact HF1 regeneration prompts and cleanup decisions are recorded in [`AB_R1B_HF1_ARTWORK_INTEGRATION.md`](AB_R1B_HF1_ARTWORK_INTEGRATION.md).
 
 Later exact prompts requested:
 
@@ -60,4 +63,8 @@ Later exact prompts requested:
 - The four new surface maps are shared across biomes, with biome differentiation retained through material tints.
 - The six rigged enemy PNGs and torch PNG were checked against the base branch and are byte-for-byte unchanged.
 - No packages, save fields, save keys, combat behavior, or progression rules were changed for this asset pass.
-- Chromium at 1366×768 decoded all eight portraits during normal class selection. Entering as Hoplite loaded the new wall, floor and ceiling PNGs. The WebGL fixture confirmed both wall variants, floor, ceiling and Tomb Plunderer loaded without fallback. Adding Tomb Plunderer changed 6,132 rendered pixels against the empty scene. Other enemies and props were not individually checked in the browser.
+- Chromium at 1366×768 decoded all eight portraits during normal class selection. The Hoplite flow rendered the new walls, floor, and ceiling at desktop, 1920×1080, and mobile viewports.
+- The delayed-load browser test measures 461,741 changed floor pixels and 117,564 changed wall pixels against the rendered fallback frame; a warm scene rebuild changes zero pixels and reports no WebGL error.
+- All 27 non-rigged enemy PNGs bound to their actual world sprites and changed rendered pixels individually. The fixture also captured the entire set, a normal encounter, enemy hurt/death presentation, and wall occlusion. The six rigged enemies and animated wall torch remain unchanged.
+- Nine of the ten registered new prop PNGs were verified on active placement consumers; `cistern_mirror.png` is registered but has no placement consumer. The existing animated torch was verified separately. All 8 portraits decoded in the real class-selection flow.
+- Root and `/hf1/` Vite base URLs resolved the four surface PNGs through the existing `BASE_URL` resolver. Software WebGL used Chromium/SwiftShader; no target-GPU performance claim is made.

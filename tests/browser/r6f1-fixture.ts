@@ -1,12 +1,13 @@
 import { createDungeonWorld, type DungeonWorldState } from '../../world/DungeonWorld';
 import { SceneRenderer, type RenderQuality } from '../../engine/SceneRenderer';
+import * as THREE from 'three';
 import { createPlayerCharacter, createItemInstance } from '../../player/PlayerProgression';
 import { ITEM_BASE_BY_ID } from '../../data/itemBases';
-import { TileType, type ItemInstance, type WorldEnemy, type WorldEnemyState } from '../../types';
+import { classPortraits, enemyVisuals, propVisuals } from '../../data/assetRegistry';
+import { CHARACTER_RIG_MANIFEST } from '../../data/characterRigs';
+import { DungeonDecoration, TileType, type BiomeId, type ItemInstance, type WorldEnemy, type WorldEnemyState } from '../../types';
 import type { ActivePlayerAction } from '../../player/PlayerCombat';
 
-type EnemyVisualId = 'cretan_cave_rat' | 'arachne_brood' | 'bronze_revenant' | 'bull_cult_enforcer'
-  | 'guardian_bronze_gatekeeper' | 'chthonic_acolyte';
 type LoadoutId = 'xiphos-aspis' | 'dory-two-hand-grip' | 'kopis' | 'labrys' | 'bow-draw' | 'staff-focus';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#world')!;
@@ -22,8 +23,16 @@ world.worldRevision += 1;
 
 const player = createPlayerCharacter('PALADIN', { x: 11.5, y: 0, z: 4.5 });
 player.rotation = { yaw: Math.PI / 2, pitch: -0.04 };
+const riggedEnemyIds = new Set(Object.keys(CHARACTER_RIG_MANIFEST.rigs));
+const staticEnemyIds = [...new Set(Object.values(enemyVisuals)
+  .map(visual => visual.sprite)
+  .filter(path => path.startsWith('/assets/maze/enemies/'))
+  .map(path => path.split('/').slice(-1)[0].replace(/\.png$/, '')))]
+  .filter(visualId => !riggedEnemyIds.has(visualId))
+  .sort();
 let renderer: SceneRenderer | null = null;
 let enemy: WorldEnemy | null = null;
+let gridEnemies: WorldEnemy[] = [];
 let action: ActivePlayerAction | null = null;
 let viewmodelEvent: 'DODGE' | 'HIT_RECOIL' | 'ITEM_USE' | null = null;
 let viewmodelEventProgress = 0;
@@ -56,7 +65,7 @@ function applyLoadout(id: LoadoutId): void {
   render();
 }
 
-function createEnemy(visualId: EnemyVisualId, distance: number, state: WorldEnemyState = 'IDLE'): WorldEnemy {
+function createEnemy(visualId: string, distance: number, state: WorldEnemyState = 'IDLE'): WorldEnemy {
   return {
     id: `r6f1-${visualId}`,
     definitionId: visualId,
@@ -87,7 +96,7 @@ function render(): void {
   renderer.renderFrame({
     world,
     player,
-    enemies: enemy ? [enemy] : [],
+    enemies: [...gridEnemies, ...(enemy ? [enemy] : [])],
     projectiles: [],
     loot: [],
     action,
@@ -111,6 +120,36 @@ function readPixels(): Uint8Array {
   const pixels = new Uint8Array(canvas.width * canvas.height * 4);
   gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
   return pixels;
+}
+
+function inspectTextureBindings(assetPath: string) {
+  if (!renderer) return [];
+  const internal = renderer as unknown as { scene: THREE.Scene };
+  const bindings: Array<Record<string, string | number>> = [];
+  internal.scene.traverse(object => {
+    const materials = Array.isArray((object as THREE.Mesh).material)
+      ? (object as THREE.Mesh).material as THREE.Material[]
+      : (object as THREE.Mesh).material ? [(object as THREE.Mesh).material as THREE.Material] : [];
+    for (const material of materials) {
+      const map = (material as THREE.Material & { map?: THREE.Texture }).map;
+      if (!map || map.userData.localAssetPath !== assetPath) continue;
+      const image = map.image as { constructor?: { name?: string }; width?: number; height?: number; naturalWidth?: number; naturalHeight?: number };
+      bindings.push({
+        object: object.name,
+        textureVersion: map.version,
+        sourceVersion: map.source.version,
+        sourceId: map.source.id,
+        imageType: image?.constructor?.name ?? 'unknown',
+        imageWidth: image?.naturalWidth ?? image?.width ?? 0,
+        imageHeight: image?.naturalHeight ?? image?.height ?? 0,
+        repeatX: map.repeat.x,
+        repeatY: map.repeat.y,
+        wrapS: map.wrapS,
+        wrapT: map.wrapT,
+      });
+    }
+  });
+  return bindings;
 }
 
 function comparePixels(reference: Uint8Array, pixels: Uint8Array) {
@@ -149,11 +188,47 @@ async function boot(): Promise<void> {
   window.__r6f1 = {
     seed,
     loadouts: Object.keys(loadouts),
-    enemyIds: ['cretan_cave_rat', 'arachne_brood', 'bronze_revenant', 'bull_cult_enforcer', 'guardian_bronze_gatekeeper', 'chthonic_acolyte'],
+    enemyIds: [...riggedEnemyIds].sort(),
+    staticEnemyIds,
+    classPortraitPaths: Object.values(classPortraits),
+    propPaths: Object.values(propVisuals),
     setQuality(quality: RenderQuality) { renderer?.setRenderQuality(quality); render(); },
     setLoadout(id: LoadoutId) { applyLoadout(id); },
-    setEnemy(visualId: EnemyVisualId | null, distance = 5.5, state: WorldEnemyState = 'IDLE') {
+    setEnemy(visualId: string | null, distance = 5.5, state: WorldEnemyState = 'IDLE') {
+      gridEnemies = [];
       enemy = visualId ? createEnemy(visualId, distance, state) : null;
+      render();
+    },
+    setEnemyGrid(visualIds: string[]) {
+      enemy = null;
+      gridEnemies = visualIds.map((visualId, index) => {
+        const row = Math.floor(index / 6);
+        const column = index % 6;
+        const candidate = createEnemy(visualId, 8 + row * 2, 'IDLE');
+        candidate.id = `r6f1-grid-${index}-${visualId}`;
+        candidate.position.x = 6.5 + column * 2;
+        candidate.position.z = 8.5 + row * 2;
+        return candidate;
+      });
+      render();
+    },
+    setBiome(biome: BiomeId) { world.biome = biome; world.worldRevision += 1; render(); },
+    setCameraPitch(pitch: number) { player.rotation = { ...player.rotation, pitch }; render(); },
+    setStaticProps() {
+      world.decorations = Array.from({ length: mapSize }, () => Array.from({ length: mapSize }, () => 0));
+      const placements = [
+        [DungeonDecoration.AMPHORA, 6, 12], [DungeonDecoration.BROKEN_AMPHORA, 8, 12],
+        [DungeonDecoration.LABYRINTH_TABLET, 10, 12], [DungeonDecoration.OFFERING_ALTAR, 12, 12],
+        [DungeonDecoration.OFFERING_ALTAR, 14, 12], [DungeonDecoration.COLUMN_FRAGMENT, 16, 12],
+        [DungeonDecoration.OIL_BOWL, 18, 12], [DungeonDecoration.WALL_TORCH, 0, 11],
+        [DungeonDecoration.FRESCO_PANEL, 0, 13], [DungeonDecoration.BULL_RELIEF, 0, 15],
+      ] as const;
+      for (const [decoration, x, z] of placements) world.decorations[z][x] = decoration;
+      world.floor = { ...world.floor, architectureRooms: [
+        { id: 'hf1-offering-props', cells: [{ x: 12, y: 12 }], roomShape: 'HALL', combatSuitability: 'NONE', lightingTheme: 'AMBER', landmarkIds: [] },
+        { id: 'hf1-chthonic-props', cells: [{ x: 14, y: 12 }], roomShape: 'HALL', combatSuitability: 'NONE', lightingTheme: 'CHTHONIC', landmarkIds: [] },
+      ] };
+      world.worldRevision += 1;
       render();
     },
     setEnemyDistance(distance: number) {
@@ -175,6 +250,7 @@ async function boot(): Promise<void> {
     setViewmodelEvent(event: 'DODGE' | 'HIT_RECOIL' | 'ITEM_USE' | null, progress = 0.5) { viewmodelEvent = event; viewmodelEventProgress = progress; render(); },
     setElapsedSeconds(value: number) { elapsedSeconds = value; render(); },
     diagnostics() { render(); return renderer?.getDiagnostics() ?? null; },
+    textureBindings(path: string) { return inspectTextureBindings(path); },
     captureBaseline() { baselinePixels = readPixels(); return { byteLength: baselinePixels.length, width: canvas.width, height: canvas.height }; },
     compareToBaseline() {
       if (!baselinePixels) throw new Error('Call captureBaseline before compareToBaseline.');
@@ -185,7 +261,7 @@ async function boot(): Promise<void> {
   document.querySelector('#fixture-status')!.textContent = 'ready';
 }
 
-function setEnemy(visualId: EnemyVisualId): void {
+function setEnemy(visualId: string): void {
   enemy = createEnemy(visualId, 5.5);
 }
 
@@ -195,9 +271,16 @@ declare global {
       seed: number;
       loadouts: string[];
       enemyIds: string[];
+      staticEnemyIds: string[];
+      classPortraitPaths: string[];
+      propPaths: string[];
       setQuality: (quality: RenderQuality) => void;
       setLoadout: (id: LoadoutId) => void;
-      setEnemy: (visualId: EnemyVisualId | null, distance?: number, state?: WorldEnemyState) => void;
+      setEnemy: (visualId: string | null, distance?: number, state?: WorldEnemyState) => void;
+      setEnemyGrid: (visualIds: string[]) => void;
+      setBiome: (biome: BiomeId) => void;
+      setCameraPitch: (pitch: number) => void;
+      setStaticProps: () => void;
       setEnemyDistance: (distance: number) => void;
       setEnemyState: (state: WorldEnemyState) => void;
       setWallOcclusion: (enabled: boolean) => void;
@@ -207,6 +290,7 @@ declare global {
       setViewmodelEvent: (event: 'DODGE' | 'HIT_RECOIL' | 'ITEM_USE' | null, progress?: number) => void;
       setElapsedSeconds: (value: number) => void;
       diagnostics: () => ReturnType<SceneRenderer['getDiagnostics']> | null;
+      textureBindings: (path: string) => ReturnType<typeof inspectTextureBindings>;
       captureBaseline: () => { byteLength: number; width: number; height: number };
       compareToBaseline: () => { changedPixels: number; bounds: { minX: number; minY: number; maxX: number; maxY: number } | null };
       dispose: () => void;

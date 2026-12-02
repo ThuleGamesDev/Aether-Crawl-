@@ -10,46 +10,72 @@ import type { ActivePlayerAction } from '../player/PlayerCombat';
 import { AssetManager } from '../presentation/AssetManager';
 import { getWeaponActionPresentation } from '../data/weaponActionRegistry';
 import { getWeaponPresentationPose, isWeaponPresentationCenterClear, WeaponPresenter } from '../presentation/WeaponPresenter';
-import { wallTextureVariantForCell, WALL_TEXTURE_VARIANT_COUNT } from '../world/WorldGeometry';
+import { configureWorldSurfaceTexture, wallTextureVariantForCell, WALL_TEXTURE_VARIANT_COUNT, STATIC_SURFACE_PATCH_SIZE } from '../world/WorldGeometry';
 import { createDungeonWorld } from '../world/DungeonWorld';
 import { TileType } from '../types';
 
-describe('R6F3 authored labyrinth walls', () => {
-  it('registers three distinct local 128×320 wall maps for every biome', () => {
+describe('R6F3 authored labyrinth surfaces', () => {
+  const checksumMap = new Map(readFileSync(resolve(process.cwd(), 'docs/STATIC_ART_SHA256SUMS.txt'), 'utf8')
+    .trim().split(/\r?\n/).map(line => {
+      const match = line.match(/^([a-f0-9]{64})\s+(.+)$/);
+      if (!match) throw new Error(`Invalid static-art checksum line: ${line}`);
+      return [match[2], match[1]] as const;
+    }));
+
+  const assertCurrentPng = (path: string) => {
+    const relativePath = path.replace(/^\//, '');
+    const absolutePath = resolve(process.cwd(), 'public', relativePath);
+    expect(existsSync(absolutePath)).toBe(true);
+    const png = readFileSync(absolutePath);
+    expect(png.subarray(1, 4).toString()).toBe('PNG');
+    expect(png.readUInt32BE(16)).toBe(1254);
+    expect(png.readUInt32BE(20)).toBe(1254);
+    expect(checksumMap.get(`public/${relativePath}`)).toBe(createHash('sha256').update(png).digest('hex'));
+    return png;
+  };
+
+  it('registers two real shared wall maps with current dimensions and documented checksums', () => {
+    const wallPaths = new Set<string>();
     const hashes = new Set<string>();
-    let wallCount = 0;
     for (const [biomeId, biome] of Object.entries(biomeVisuals) as Array<[keyof typeof biomeVisuals, (typeof biomeVisuals)[keyof typeof biomeVisuals]]>) {
-      expect(new Set(biome.wallVariants).size).toBe(3);
+      expect(biome.wallVariants).toHaveLength(2);
+      expect(new Set(biome.wallVariants).size).toBe(2);
+      expect(biome.wall).toBe(biome.wallVariants[0]);
       expect(getBiomeAssetPaths(biomeId)).toEqual(expect.arrayContaining(biome.wallVariants));
       for (const path of biome.wallVariants) {
-        const absolutePath = resolve(process.cwd(), 'public', path.replace(/^\//, ''));
-        expect(existsSync(absolutePath)).toBe(true);
-        const png = readFileSync(absolutePath);
-        expect(png.subarray(1, 4).toString()).toBe('PNG');
-        expect(png.readUInt32BE(16)).toBe(128);
-        expect(png.readUInt32BE(20)).toBe(320);
+        const png = assertCurrentPng(path);
         hashes.add(createHash('sha256').update(png).digest('hex'));
-        wallCount += 1;
+        wallPaths.add(path);
       }
     }
-    expect(wallCount).toBe(18);
-    expect(hashes.size).toBe(wallCount);
+    expect(wallPaths.size).toBe(2);
+    expect(hashes.size).toBe(2);
+  });
+
+  it('registers the shared floor and ceiling maps with current dimensions and checksums', () => {
+    const paths = new Set<string>();
+    for (const biome of Object.values(biomeVisuals)) {
+      for (const path of [biome.floor, biome.ceiling]) {
+        assertCurrentPng(path);
+        paths.add(path);
+      }
+    }
+    expect(paths.size).toBe(2);
   });
 
   it('selects a stable distribution of wall variants without changing world cells', () => {
     const firstPass = Array.from({ length: 32 * 32 }, (_, index) => wallTextureVariantForCell(index % 32, Math.floor(index / 32)));
     const secondPass = Array.from({ length: 32 * 32 }, (_, index) => wallTextureVariantForCell(index % 32, Math.floor(index / 32)));
-    expect(WALL_TEXTURE_VARIANT_COUNT).toBe(3);
+    expect(WALL_TEXTURE_VARIANT_COUNT).toBe(2);
     expect(secondPass).toEqual(firstPass);
-    expect(new Set(firstPass)).toEqual(new Set([0, 1, 2]));
+    expect(new Set(firstPass)).toEqual(new Set([0, 1]));
     expect(firstPass.every(variant => variant >= 0 && variant < WALL_TEXTURE_VARIANT_COUNT)).toBe(true);
   });
 
   it('keeps decorative materials in two-cell patches with a restrained weighted distribution', () => {
     const variants = Array.from({ length: 48 * 48 }, (_, index) => wallTextureVariantForCell(index % 48, Math.floor(index / 48)));
-    const counts = [0, 1, 2].map(variant => variants.filter(value => value === variant).length);
+    const counts = [0, 1].map(variant => variants.filter(value => value === variant).length);
     expect(counts[0]).toBeGreaterThan(counts[1]);
-    expect(counts[1]).toBeGreaterThan(counts[2]);
     for (let z = 0; z < 48; z += 2) for (let x = 0; x < 48; x += 2) {
       const patch = wallTextureVariantForCell(x, z);
       expect(wallTextureVariantForCell(x + 1, z)).toBe(patch);
@@ -68,14 +94,16 @@ describe('R6F3 authored labyrinth walls', () => {
     expect(layout(97223)).not.toEqual(first);
   });
 
-  it('registers a four-cell authored floor and ceiling patch for Palace Foundations', () => {
-    for (const kind of ['floor', 'ceiling'] as const) {
-      const path = biomeVisuals.dungeon[kind];
-      const absolutePath = resolve(process.cwd(), 'public', path.replace(/^\//, ''));
-      const png = readFileSync(absolutePath);
-      expect(existsSync(absolutePath)).toBe(true);
-      expect(png.readUInt32BE(16)).toBe(256);
-      expect(png.readUInt32BE(20)).toBe(256);
+  it('uses explicit four-world-unit repeat density and repeat wrapping in all six biomes', () => {
+    expect(STATIC_SURFACE_PATCH_SIZE).toBe(4);
+    for (const biomeId of Object.keys(biomeVisuals) as Array<keyof typeof biomeVisuals>) {
+      const texture = new THREE.Texture();
+      configureWorldSurfaceTexture(texture, 24, 20, biomeId);
+      expect(texture.wrapS).toBe(THREE.RepeatWrapping);
+      expect(texture.wrapT).toBe(THREE.RepeatWrapping);
+      expect(texture.repeat.x).toBeCloseTo(6);
+      expect(texture.repeat.y).toBeCloseTo(5);
+      texture.dispose();
     }
   });
 });

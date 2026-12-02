@@ -45,13 +45,17 @@ export class AssetManager {
   private characterRigDiagnostic: AssetLoadDiagnostic | null = null;
   private vfxAtlasDiagnostic: AssetLoadDiagnostic | null = null;
   private readonly localImages = new Set<HTMLImageElement>();
+  private readonly localImagesByPath = new Map<string, HTMLImageElement>();
+  private readonly localPendingImagesByPath = new Map<string, HTMLImageElement>();
+  private readonly localTextureViewsByPath = new Map<string, Set<THREE.Texture>>();
+  private localPathByTexture = new WeakMap<THREE.Texture, string>();
   private readonly localTextureStates = new Map<string, LocalTextureState>();
   private readonly localAssetDiagnostics = new Map<string, AssetLoadDiagnostic>();
   private readonly loadErrors = new Set<string>();
   private generation = 0;
 
   texture(kind: 'wall' | 'floor' | 'ceiling' | 'door' | 'exit' | 'loot', biome: BiomeId, variation = 0): THREE.CanvasTexture {
-    const wallVariation = kind === 'wall' ? Math.max(0, Math.min(2, Math.floor(variation))) : 0;
+    const wallVariation = kind === 'wall' ? Math.max(0, Math.min(biomeVisuals[biome].wallVariants.length - 1, Math.floor(variation))) : 0;
     const path = kind === 'wall' ? biomeVisuals[biome].wallVariants[wallVariation] : kind === 'loot' ? undefined : biomeVisuals[biome][kind];
     const key = kind + ':' + (path ?? biome);
     let texture = this.textures.get(key);
@@ -61,11 +65,36 @@ export class AssetManager {
       if (kind === 'wall') {
         texture.wrapS = THREE.RepeatWrapping;
         texture.wrapT = THREE.RepeatWrapping;
+        // The source is square and the wall face is 1 × 2.6 world units, so
+        // this keeps each source texel at one world unit on both axes.
         texture.repeat.set(1, 2.6);
       }
       if (path) this.loadLocal(texture, path);
     }
     return texture;
+  }
+
+  /**
+   * Clone a local image texture and track the view so an async load can replace its
+   * fallback source without leaving an already-rendered WebGL allocation stale.
+   */
+  createTextureView(source: THREE.Texture): THREE.Texture {
+    const view = source.clone();
+    const path = this.localPathByTexture.get(source);
+    if (path) this.registerLocalTextureView(path, view);
+    return view;
+  }
+
+  /** Release a managed local image view owned by a scene or geometry instance. */
+  releaseTextureView(texture: THREE.Texture): void {
+    const path = this.localPathByTexture.get(texture);
+    if (path) {
+      const views = this.localTextureViewsByPath.get(path);
+      views?.delete(texture);
+      if (views?.size === 0) this.localTextureViewsByPath.delete(path);
+      this.localPathByTexture.delete(texture);
+    }
+    texture.dispose();
   }
 
   enemyTexture(visualId: string, biome: BiomeId, fallbackPath?: string): THREE.CanvasTexture {
@@ -311,6 +340,9 @@ export class AssetManager {
 
   private loadLocal(texture: THREE.CanvasTexture, path?: string): void {
     if (!path) return;
+    this.registerLocalTextureView(path, texture);
+    if (this.localImagesByPath.has(path)) return;
+    if (this.localPendingImagesByPath.has(path)) return;
     const resolvedUrl = resolveAssetUrl(path);
     if (typeof Image === 'undefined') {
       this.localTextureStates.set(path, 'unavailable');
@@ -320,10 +352,12 @@ export class AssetManager {
     const generation = this.generation;
     const image = new Image();
     this.localImages.add(image);
+    this.localPendingImagesByPath.set(path, image);
     this.localTextureStates.set(path, 'loading');
     this.localAssetDiagnostics.set(path, { requestedUrl: path, resolvedUrl, state: 'loading', fallbackActivated: true });
     image.onload = () => {
       this.localImages.delete(image);
+      if (this.localPendingImagesByPath.get(path) === image) this.localPendingImagesByPath.delete(path);
       if (generation !== this.generation) return;
       const width = image.naturalWidth || image.width;
       const height = image.naturalHeight || image.height;
@@ -341,13 +375,14 @@ export class AssetManager {
         this.reportLoadError(path, reason);
         return;
       }
-      (texture as THREE.Texture<unknown>).source.data = image;
-      texture.needsUpdate = true;
+      this.localImagesByPath.set(path, image);
+      for (const view of this.localTextureViewsByPath.get(path) ?? []) this.attachLocalImage(view, image);
       this.localTextureStates.set(path, 'ready');
       this.localAssetDiagnostics.set(path, { requestedUrl: path, resolvedUrl, state: 'ready', decodedWidth: width, decodedHeight: height, fallbackActivated: false });
     };
     image.onerror = () => {
       this.localImages.delete(image);
+      if (this.localPendingImagesByPath.get(path) === image) this.localPendingImagesByPath.delete(path);
       if (generation !== this.generation) return;
       this.localTextureStates.set(path, 'error');
       const reason = 'image request failed; procedural fallback remains active';
@@ -355,6 +390,25 @@ export class AssetManager {
       this.reportLoadError(path, reason);
     };
     image.src = resolvedUrl;
+  }
+
+  private registerLocalTextureView(path: string, texture: THREE.Texture): void {
+    this.localPathByTexture.set(texture, path);
+    texture.userData.localAssetPath = path;
+    const views = this.localTextureViewsByPath.get(path) ?? new Set<THREE.Texture>();
+    views.add(texture);
+    this.localTextureViewsByPath.set(path, views);
+    const image = this.localImagesByPath.get(path);
+    if (image && texture.image !== image) this.attachLocalImage(texture, image);
+  }
+
+  private attachLocalImage(texture: THREE.Texture, image: HTMLImageElement): void {
+    // Replacing the whole source gives WebGL a fresh allocation when the decoded
+    // dimensions differ from the procedural canvas used during the first frame.
+    // Drop Three's old immutable WebGL allocation before the source/cache key changes.
+    texture.dispose();
+    texture.source = new THREE.TextureSource(image);
+    texture.needsUpdate = true;
   }
 
   private reportLoadError(path: string, reason: string): void {
@@ -453,6 +507,7 @@ export class AssetManager {
       image.src = '';
     }
     this.localImages.clear();
+    this.localPendingImagesByPath.clear();
     if (this.characterRigImage) {
       this.characterRigImage.onload = null;
       this.characterRigImage.onerror = null;
@@ -475,7 +530,14 @@ export class AssetManager {
     this.vfxAtlasViews.clear();
     this.vfxFallbacks.forEach(texture => texture.dispose());
     this.vfxFallbacks.clear();
+    const baseTextures = new Set<THREE.Texture>(this.textures.values());
     this.textures.forEach(texture => texture.dispose());
+    for (const views of this.localTextureViewsByPath.values()) {
+      for (const view of views) if (!baseTextures.has(view)) view.dispose();
+    }
+    this.localTextureViewsByPath.clear();
+    this.localPathByTexture = new WeakMap<THREE.Texture, string>();
+    this.localImagesByPath.clear();
     this.textures.clear();
     this.localTextureStates.clear();
     this.localAssetDiagnostics.clear();
