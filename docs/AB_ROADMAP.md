@@ -7,7 +7,7 @@ Diese Roadmap folgt dem [GDD v0.1](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md). Zahl
 | AB-R0 | Repo-Audit, Übernahme des GDD, Architekturentscheidungen, Wiederverwendungs- und Migrationsplan, AB-R1A-Vertrag | Nur Dokumentation; kein Runtime-, Save-, Asset- oder Dependency-Change | Gemergt (#36) |
 | AB-R1A | Headless Polyomino Inventory Engine und validierter Geometrie-/Instanzvertrag | Geometry- und Transaktionstests; kein UI, Shop, Kampf oder Synergieauswertung | Gemergt (#37) |
 | AB-R1B | Headless deterministischer Battle-Core mit kleinem Fixture-Katalog | Reproduzierbarer Event-Log, gleiche Regeln für beide Seiten, definierter Fehlerstatus | Gemergt (#39) |
-| AB-R1B-HF1 | Statische PNGs im FPS-Renderer, Asset-Lifecycle-Fix, neue Gegnergrafiken und Browser-Regressionen | Sichtbare verzögerte Texturen, sechs Biome, alle 27 statischen Gegner; kein Battle- oder Inventory-Change | In Arbeit |
+| AB-R1B-HF1 | Statische PNGs im FPS-Renderer, Asset-Lifecycle-Fix, neue Gegnergrafiken und Browser-Regressionen | Sichtbare verzögerte Texturen, sechs Biome, alle 27 statischen Gegner; kein Battle- oder Inventory-Change | Im Review (#40) |
 | AB-R1C0 | UI Layout Foundation mit wiederverwendbaren Produktionskomponenten | Nutzt R1A/R1B-Domänenmodule und bestehende Fixtures; keine parallele Gameplay-Implementierung | Geplant nach HF1 |
 | AB-R1C1 | Internes Item Studio / Build Sandbox | Verwendet echte R1A-/R1B-Domänenmodule; kein öffentlicher Spielmodus | Geplant |
 | AB-R2 | Affinitäten, Marker-Synergien, generische Trigger und Extreme-Build-Tests | Gleiche Resolver-Quelle für Tooltip, Highlight und Battle-Snapshot | Geplant |

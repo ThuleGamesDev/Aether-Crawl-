@@ -100,7 +100,7 @@ npm run typecheck
 npm test
 npm run build
 git diff --check
-npm run test:run
+CHROMIUM_PATH=/path/to/chromium npm run test:run
 CHROMIUM_PATH=/path/to/chromium npm run test:hf1-browser
 ```
 
@@ -113,10 +113,10 @@ Results on the feature branch:
 | `npm test` | Passed: 397 tests across 41 files. |
 | `npm run build` | Passed; Vite reports the existing large-chunk advisory. |
 | `git diff --check` | Passed. |
-| `npm run test:run` | Passed: R6F6 6 checks/5 screenshots; R6F1 4 checks/29 screenshots; HF1 4 checks/23 screenshots. |
+| `CHROMIUM_PATH=/workspace/.pw-browsers/chromium-1255/chrome-linux64/chrome npm run test:run` | Passed: R6F6 6 checks/5 screenshots; R6F1 4 checks/29 screenshots; HF1 4 checks/23 screenshots. |
 | `CHROMIUM_PATH=/workspace/.pw-browsers/chromium-1255/chrome-linux64/chrome npm run test:hf1-browser` | Passed; no page exceptions, HTTP failures, console errors, or WebGL errors in the HF1 report. All 27 static enemy PNGs changed actual framebuffer pixels. |
 
-The R6F1 smoke intentionally injects a missing legacy rig-atlas request to verify its fallback path; its logged asset error is expected for that test case. HF1's own report has no console or HTTP errors. Copilot review is checked after the PR is opened and its result will be recorded there.
+The R6F1 smoke intentionally injects a missing legacy rig-atlas request to verify its fallback path; its logged asset error is expected for that test case. HF1's own report has no console or HTTP errors. PR #40 is open. At the first review check, no Copilot review, review comments, or threads were available; this is checked again after the documentation update.
 
 ## Remaining questions and risks
 
