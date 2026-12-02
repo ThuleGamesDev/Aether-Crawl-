@@ -22,6 +22,7 @@ import { getMazeLaw } from './data/mazeLaws';
 import type { MazeLawId, MazeLawProgress } from './types';
 import ActionGlyph, { actionGlyphForFamily, actionGlyphForSkill, type ActionGlyphKind } from './components/ActionGlyph';
 import { classPortraits } from './data/assetRegistry';
+import { resolveAssetUrl } from './services/assetUrl';
 
 const CLASS_IDS = Object.keys(CLASSES) as ClassType[];
 const App: React.FC = () => {
@@ -242,7 +243,7 @@ const App: React.FC = () => {
             const kit = getClassSkillKit(classId);
             return <article className="fps-class-card" key={classId}>
               <div className="fps-class-hero">
-                <img className="fps-class-portrait" src={classPortraits[classId]} alt={`${definition.name} hero portrait`} />
+                <img className="fps-class-portrait" src={resolveAssetUrl(classPortraits[classId])} alt={`${definition.name} hero portrait`} />
                 <span className="fps-class-mark" aria-hidden="true">{classMark(classId)}</span>
               </div>
               <h3>{definition.name}</h3>

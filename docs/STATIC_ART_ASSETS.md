@@ -60,4 +60,4 @@ Later exact prompts requested:
 - The four new surface maps are shared across biomes, with biome differentiation retained through material tints.
 - The six rigged enemy PNGs and torch PNG were checked against the base branch and are byte-for-byte unchanged.
 - No packages, save fields, save keys, combat behavior, or progression rules were changed for this asset pass.
-- Full browser visual QA was not performed in this workspace; the generated source art and extracted sheets were reviewed directly.
+- Chromium at 1366×768 decoded all eight portraits during normal class selection. Entering as Hoplite loaded the new wall, floor and ceiling PNGs. The WebGL fixture confirmed both wall variants, floor, ceiling and Tomb Plunderer loaded without fallback. Adding Tomb Plunderer changed 6,132 rendered pixels against the empty scene. Other enemies and props were not individually checked in the browser.
