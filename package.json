@@ -14,7 +14,8 @@
     "test": "vitest run",
     "preview": "vite preview",
     "test:run": "node scripts/test-run.cjs",
-    "test:r6f1-browser": "node scripts/r6f1-browser-smoke.cjs"
+    "test:r6f1-browser": "node scripts/r6f1-browser-smoke.cjs",
+    "test:hf1-browser": "node scripts/hf1-artwork-browser-smoke.cjs"
   },
   "dependencies": {
     "react": "^18.2.0",

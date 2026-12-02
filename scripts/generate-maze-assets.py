@@ -203,6 +203,18 @@ ENEMIES = [
 'cretan_cave_rat','arachne_brood','tomb_plunderer','bronze_revenant','labyrinth_raider','bull_cult_enforcer','chthonic_acolyte','stygian_ooze','cyclopean_brute','forge_wraith','restless_shade','bronze_automaton','empusa','gorgon_seer','cistern_nereid','chthonic_drake','cursed_champion','bronze_gateward','stygian_ooze_matriarch','vow_broken_champion','tomb_robber_archon','labyrinth_maw','chthonic_hierophant','serpent_gate_colossus','restless_king','cistern_titan','bronze_tyrant','basalt_lord',
 'guardian_bronze_gatekeeper','guardian_serpent_priestess','guardian_cyclopean_mason','guardian_lamia_cistern','guardian_threadbound_warden']
 
+# These authored static sprites are curated PNGs, not output of this local
+# procedural fallback generator. Preserve them on regeneration when present.
+CURATED_STATIC_ENEMY_IDS = frozenset({
+    'basalt_lord', 'bronze_automaton', 'bronze_gateward', 'bronze_tyrant',
+    'chthonic_drake', 'chthonic_hierophant', 'cistern_nereid', 'cistern_titan',
+    'cursed_champion', 'cyclopean_brute', 'empusa', 'forge_wraith', 'gorgon_seer',
+    'guardian_cyclopean_mason', 'guardian_lamia_cistern', 'guardian_serpent_priestess',
+    'guardian_threadbound_warden', 'labyrinth_maw', 'labyrinth_raider', 'restless_king',
+    'restless_shade', 'serpent_gate_colossus', 'stygian_ooze', 'stygian_ooze_matriarch',
+    'tomb_plunderer', 'tomb_robber_archon', 'vow_broken_champion',
+})
+
 def enemy_sprite(name):
     seed=int(hashlib.sha256(name.encode()).hexdigest()[:8],16)
     metal=['#bb8950','#9c6f46','#826d54','#c29a60'][seed%4]
@@ -260,7 +272,13 @@ def enemy_sprite(name):
         d.rectangle((23,53,29,63),fill=shadow); d.rectangle((37,53,43,63),fill=shadow)
     im.save(ROOT/'enemies'/f'{name}.png', optimize=True)
 
-for e in ENEMIES: enemy_sprite(e)
+preserved_static_enemies = []
+for e in ENEMIES:
+    target = ROOT/'enemies'/f'{e}.png'
+    if e in CURATED_STATIC_ENEMY_IDS and target.is_file():
+        preserved_static_enemies.append(e)
+        continue
+    enemy_sprite(e)
 
 def offhand(name):
     im=Image.new('RGBA',(64,64),(0,0,0,0)); d=ImageDraw.Draw(im)
@@ -417,3 +435,4 @@ def production_contact_sheet():
 subprocess.run([sys.executable, str(Path(__file__).with_name('generate-wall-textures.py'))], check=True)
 production_contact_sheet()
 print('Generated static Maze of the Minotaur pixel art:', sum(1 for p in ROOT.rglob('*.png')), 'PNG files at', ROOT)
+print('Preserved curated static enemy sprites:', len(preserved_static_enemies))

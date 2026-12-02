@@ -1,6 +1,6 @@
 # Asset Pipeline
 
-The active renderer loads local pixel-art PNGs from `public/assets/maze/` through the existing `AssetManager`. Static art covers six labyrinth depth themes, all registered enemy silhouettes and five unique Guardians, first-person weapon hands and the Aspis, Greek props, and impact effects. R2B adds compact generated combat-effect textures and pooled directional bursts for bronze slash, spear thrust, shield impact, blood, poison, web, fire, stone, chthonic magic, and Guardian death. Canvas-generated textures remain a synchronous fallback while local images load.
+The active renderer loads local PNGs from `public/assets/maze/` through the existing `AssetManager`. Static art covers six labyrinth depth themes, registered enemy sprites and Guardians, first-person weapon hands and the Aspis, Greek props, and impact effects. R2B adds compact generated combat-effect textures and pooled directional bursts for bronze slash, spear thrust, shield impact, blood, poison, web, fire, stone, chthonic magic, and Guardian death. Canvas-generated textures remain a synchronous fallback while local images load.
 
 ## Local art generation
 
@@ -8,7 +8,7 @@ The active renderer loads local pixel-art PNGs from `public/assets/maze/` throug
 python scripts/generate-maze-assets.py
 ```
 
-This deterministic Pillow script has no network dependency and uses only local drawing primitives. It also runs `scripts/generate-wall-textures.py`, which authors three 128×320 wall variants for each depth theme. Palace Foundations floors and ceilings use a 256×256 four-cell texture patch so world geometry can repeat their authored tile layout at a consistent scale. Three.js uses nearest-neighbor sampling, disables mipmaps for these pixel-art surfaces, and the WebGL canvas is upscaled with pixelated CSS rendering.
+This deterministic Pillow script has no network dependency and uses only local drawing primitives. It also runs `scripts/generate-wall-textures.py`, which authors three 128×320 wall variants for each depth theme. The generator preserves existing curated static enemy PNGs instead of silently replacing them with procedural fallback sprites. Regenerated static enemy art is sliced offline from the three checked-in 3×3 source atlases with `scripts/slice_static_enemy_atlases.py`; preview generation never writes into the runtime asset directory, and `--install` is required for that operation. Palace Foundations floors and ceilings use a 256×256 four-cell texture patch so world geometry can repeat their authored tile layout at a consistent scale. Three.js uses nearest-neighbor sampling, disables mipmaps for these pixel-art surfaces, and the WebGL canvas is upscaled with pixelated CSS rendering.
 
 The wall generator can be run on its own with `python scripts/generate-wall-textures.py`; `--output-dir` writes an isolated copy for deterministic checks or previews.
 
@@ -23,10 +23,10 @@ It writes 128×160 main-hand and offhand sheets, a 128×128 Aspis interior, and 
 ## Registry and ownership
 
 - `data/assetRegistry.ts` maps stable gameplay visual IDs to local files.
-- `AssetManager` caches each `CanvasTexture` per renderer and swaps its image source to the loaded local PNG.
+- `AssetManager` caches decoded local images by path and tracks each live texture view. After an asynchronous PNG load, it disposes the fallback GPU allocation, installs a fresh `TextureSource` on each live view, and lets rebuilt views attach immediately to the warm image cache.
 - Enemy billboards use depth tests so walls occlude them; projectiles, particles, and loot use bounded pools or cached resources.
 - `VFXSystem` preallocates its particle sprites and `AssetManager` caches each effect texture by stable effect ID; combat hits do not allocate a new texture or material.
-- `WorldGeometry` owns and disposes floor-specific geometry and materials. Shared textures remain owned by `AssetManager` until renderer disposal.
+- `WorldGeometry` owns and disposes floor-specific geometry, materials, and managed floor/ceiling texture views. Shared textures remain owned by `AssetManager` until renderer disposal.
 - The registered six biome keys remain save-stable implementation keys; their visible themes are authored as Labyrinth depth zones.
 
 ## Delivery and diagnostics

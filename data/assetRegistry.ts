@@ -25,7 +25,7 @@ const themed = (biomeId: BiomeId, kind: 'wall' | 'floor' | 'ceiling' | 'door' | 
   if (kind === 'ceiling') return staticSurfaces.ceiling;
   return asset(`maze/tiles/${themeSlug[biomeId]}_${kind}.png`);
 };
-const themedWallVariants = (): [string, string, string] => [staticSurfaces.wallA, staticSurfaces.wallB, staticSurfaces.wallA];
+const themedWallVariants = (): [string, string] => [staticSurfaces.wallA, staticSurfaces.wallB];
 const props = {
   barrel: asset('maze/props/amphora.png'),
   crate: asset('maze/props/broken_amphora.png'),

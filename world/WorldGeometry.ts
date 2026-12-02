@@ -6,8 +6,10 @@ import { findWallMount } from './architecture';
 
 const WALL_HEIGHT = 2.6;
 const MAX_LOCAL_LIGHTS = 6;
-export const WALL_TEXTURE_VARIANT_COUNT = 3;
-export const PALACE_FOUNDATIONS_TEXTURE_PATCH_SIZE = 4;
+export const WALL_TEXTURE_VARIANT_COUNT = 2;
+export const STATIC_SURFACE_PATCH_SIZE = 4;
+/** @deprecated Use STATIC_SURFACE_PATCH_SIZE; kept for existing geometry callers. */
+export const PALACE_FOUNDATIONS_TEXTURE_PATCH_SIZE = STATIC_SURFACE_PATCH_SIZE;
 
 const STATIC_SURFACE_TINTS: Record<BiomeId, { wall: number; floor: number; ceiling: number }> = {
   dungeon: { wall: 0xffffff, floor: 0xc3b798, ceiling: 0xb7bac0 },
@@ -24,17 +26,13 @@ export function wallTextureVariantForCell(x: number, z: number): number {
   const regionZ = Math.floor(z / 2);
   const mixed = Math.imul(regionX, 73856093) ^ Math.imul(regionZ, 19349663);
   const bucket = (mixed >>> 0) % 100;
-  return bucket < 85 ? 0 : bucket < 97 ? 1 : 2;
+  return bucket < 85 ? 0 : 1;
 }
 
-export function configureWorldSurfaceTexture(texture: THREE.Texture, columns: number, rows: number, biome: BiomeId): void {
-  if (biome === 'dungeon') {
-    texture.wrapS = THREE.RepeatWrapping;
-    texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(columns / PALACE_FOUNDATIONS_TEXTURE_PATCH_SIZE, rows / PALACE_FOUNDATIONS_TEXTURE_PATCH_SIZE);
-  } else {
-    texture.repeat.set(columns, rows);
-  }
+export function configureWorldSurfaceTexture(texture: THREE.Texture, columns: number, rows: number, _biome: BiomeId): void {
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(columns / STATIC_SURFACE_PATCH_SIZE, rows / STATIC_SURFACE_PATCH_SIZE);
   texture.needsUpdate = true;
 }
 
@@ -58,8 +56,10 @@ export class WorldGeometry {
   private readonly ownedTextures: THREE.Texture[] = [];
   private readonly flickeringLights: FlickeringLight[] = [];
   private readonly roomThemes = new Map<string, ArchitecturalLightingTheme>();
+  private readonly assets: AssetManager;
 
   constructor(world: DungeonWorldState, assets: AssetManager) {
+    this.assets = assets;
     this.group.name = 'DungeonWorld';
     const rows = world.map.length;
     const columns = world.map[0]?.length ?? 0;
@@ -132,9 +132,9 @@ export class WorldGeometry {
   }
 
   private addGround(columns: number, rows: number, biome: BiomeId, assets: AssetManager): void {
-    const groundTexture = assets.texture('floor', biome).clone();
+    const groundTexture = assets.createTextureView(assets.texture('floor', biome));
     configureWorldSurfaceTexture(groundTexture, columns, rows, biome);
-    const ceilingTexture = assets.texture('ceiling', biome).clone();
+    const ceilingTexture = assets.createTextureView(assets.texture('ceiling', biome));
     configureWorldSurfaceTexture(ceilingTexture, columns, rows, biome);
     this.ownedTextures.push(groundTexture, ceilingTexture);
     const floorMaterial = new THREE.MeshStandardMaterial({ map: groundTexture, color: STATIC_SURFACE_TINTS[biome].floor, roughness: 1, metalness: 0, side: THREE.DoubleSide, flatShading: true });
@@ -405,7 +405,7 @@ export class WorldGeometry {
     this.ownedMaterials.forEach(material => {
       material.dispose();
     });
-    this.ownedTextures.forEach(texture => texture.dispose());
+    this.ownedTextures.forEach(texture => this.assets.releaseTextureView(texture));
     this.group.clear();
   }
 }

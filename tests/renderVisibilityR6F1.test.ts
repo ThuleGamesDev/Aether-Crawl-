@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CHARACTER_RIG_MANIFEST, getCharacterRigDefinition, validateCharacterRigManifest } from '../data/characterRigs';
+import { enemyVisuals } from '../data/assetRegistry';
 import { getPixelRenderSize, parseRenderQualityPreference, RENDER_QUALITY_SCALES, attachCameraToScene } from '../engine/SceneRenderer';
 import { AssetManager } from '../presentation/AssetManager';
 import { CharacterRigAnimator } from '../presentation/CharacterRigAnimator';
@@ -116,6 +118,18 @@ function hasVisibleAlpha(image: ReturnType<typeof readPngAlpha>): boolean {
   return false;
 }
 
+function visibleAlphaBounds(image: ReturnType<typeof readPngAlpha>, threshold = 8): [number, number, number, number] | null {
+  let minX = image.width, minY = image.height, maxX = -1, maxY = -1;
+  for (let y = 0; y < image.height; y += 1) {
+    for (let x = 0; x < image.width; x += 1) {
+      if (image.alpha[y * image.width + x] <= threshold) continue;
+      minX = Math.min(minX, x); minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+    }
+  }
+  return maxX < 0 ? null : [minX, minY, maxX + 1, maxY + 1];
+}
+
 class DeferredImage {
   static instances: DeferredImage[] = [];
   onload: (() => void) | null = null;
@@ -149,6 +163,74 @@ function stubCanvasImageLoading(): void {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('R6F1 render visibility recovery', () => {
+  it('updates every live local texture view after a cold fallback frame, while excluding disposed views', () => {
+    stubCanvasImageLoading();
+    const manager = new AssetManager();
+    const source = manager.texture('floor', 'dungeon');
+    const firstView = manager.createTextureView(source);
+    const releasedView = manager.createTextureView(source);
+    const sourceFallback = source.source.data;
+    const firstViewFallback = firstView.source.data;
+    const releasedViewFallback = releasedView.source.data;
+    const sourceDispose = vi.fn();
+    const firstViewDispose = vi.fn();
+    source.addEventListener('dispose', sourceDispose);
+    firstView.addEventListener('dispose', firstViewDispose);
+    const image = DeferredImage.instances[0]!;
+
+    expect(firstView.source).toBe(source.source);
+    expect(releasedView.source).toBe(source.source);
+    manager.releaseTextureView(releasedView);
+    expect(manager.getDiagnostics().localTextures['/assets/maze/static_art/surfaces/minoan_floor.png']).toBe('loading');
+
+    image.naturalWidth = 256;
+    image.naturalHeight = 256;
+    image.onload?.();
+
+    expect(manager.getDiagnostics().localTextures['/assets/maze/static_art/surfaces/minoan_floor.png']).toBe('ready');
+    expect(source.source.data).toBe(image);
+    expect(firstView.source.data).toBe(image);
+    expect(releasedView.source.data).toBe(releasedViewFallback);
+    expect(source.source.data).not.toBe(sourceFallback);
+    expect(firstView.source.data).not.toBe(firstViewFallback);
+    expect(sourceDispose).toHaveBeenCalledOnce();
+    expect(firstViewDispose).toHaveBeenCalledOnce();
+    manager.dispose();
+  });
+
+  it('attaches a cached local image to rebuilt views and allows a cancelled request to reload', () => {
+    stubCanvasImageLoading();
+    const manager = new AssetManager();
+    const source = manager.texture('floor', 'dungeon');
+    const firstRequest = DeferredImage.instances[0]!;
+    firstRequest.naturalWidth = 256;
+    firstRequest.naturalHeight = 256;
+    firstRequest.onload?.();
+
+    const warmView = manager.createTextureView(source);
+    expect(warmView.source.data).toBe(firstRequest);
+    expect(manager.getDiagnostics().localTextures['/assets/maze/static_art/surfaces/minoan_floor.png']).toBe('ready');
+
+    const pendingManager = new AssetManager();
+    pendingManager.texture('floor', 'dungeon');
+    const cancelledRequest = DeferredImage.instances[1]!;
+    pendingManager.dispose();
+    expect(cancelledRequest.onload).toBeNull();
+    expect(cancelledRequest.onerror).toBeNull();
+    expect(cancelledRequest.src).toBe('');
+
+    const reloadedTexture = pendingManager.texture('floor', 'dungeon');
+    const reload = DeferredImage.instances[2]!;
+    reload.naturalWidth = 256;
+    reload.naturalHeight = 256;
+    reload.onload?.();
+    expect(reloadedTexture.source.data).toBe(reload);
+    expect(pendingManager.getDiagnostics().localTextures['/assets/maze/static_art/surfaces/minoan_floor.png']).toBe('ready');
+
+    manager.dispose();
+    pendingManager.dispose();
+  });
+
   it('attaches the viewmodel camera to the scene traversal that renders its child sprites', () => {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera();
@@ -188,6 +270,36 @@ describe('R6F1 render visibility recovery', () => {
       }
     }
   });
+
+  it('keeps all 27 regenerated static enemy PNGs visible inside safe crop margins', () => {
+    const rigIds = new Set<string>(pilotIds);
+    const staticIds = [...new Set(Object.values(enemyVisuals)
+      .filter(visual => visual.sprite.startsWith('/assets/maze/enemies/'))
+      .map(visual => visual.sprite.split('/').pop()!.replace(/\.png$/, '')))]
+      .filter(visualId => !rigIds.has(visualId))
+      .sort();
+    const checksumMap = new Map(readFileSync(resolve(process.cwd(), 'docs/STATIC_ART_SHA256SUMS.txt'), 'utf8')
+      .trim().split(/\r?\n/).map(line => {
+        const [hash, file] = line.split(/\s+/, 2);
+        return [file, hash] as const;
+      }));
+
+    expect(staticIds).toHaveLength(27);
+    for (const visualId of staticIds) {
+      const relativePath = `public/assets/maze/enemies/${visualId}.png`;
+      const bytes = readFileSync(resolve(process.cwd(), relativePath));
+      const image = readPngAlpha(resolve(process.cwd(), relativePath));
+      const bounds = visibleAlphaBounds(image);
+      expect([image.width, image.height], visualId).toEqual([418, 418]);
+      expect(bounds, visualId).not.toBeNull();
+      expect(bounds![0], `${visualId} left margin`).toBeGreaterThanOrEqual(30);
+      expect(bounds![1], `${visualId} top margin`).toBeGreaterThanOrEqual(30);
+      expect(image.width - bounds![2], `${visualId} right margin`).toBeGreaterThanOrEqual(30);
+      expect(image.height - bounds![3], `${visualId} floorline clearance`).toBe(4);
+      expect(checksumMap.get(relativePath), `${visualId} documented checksum`)
+        .toBe(createHash('sha256').update(bytes).digest('hex'));
+    }
+  }, 30_000);
 
   it('keeps each enemy rig attached through animation and releases its layer geometry on death cleanup', () => {
     const cameraPosition = new THREE.Vector3(4.5, 1.52, 2.5);
