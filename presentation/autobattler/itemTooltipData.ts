@@ -1,0 +1,97 @@
+import type { BattleEffect, BattleItemTier, InventoryItemDefinition, Rotation } from '../../autobattler/content';
+import { formatMilli } from './fixtureReplay';
+import { makeFootprintPreview } from './inventoryPresentation';
+
+export interface ItemTooltipData {
+  readonly name: string;
+  readonly rarity: string;
+  readonly tier: number;
+  readonly affinities: readonly string[];
+  readonly shape: string;
+  readonly rotation: Rotation;
+  readonly damage?: string;
+  readonly damageType?: string;
+  readonly cooldown?: string;
+  readonly initialDelay?: string;
+  readonly staminaCost?: string;
+  readonly armor?: string;
+  readonly healing?: string;
+  readonly effects: readonly string[];
+  readonly triggerConditions: readonly string[];
+  readonly markerCount: number;
+}
+
+const seconds = (milliseconds: number): string => `${(milliseconds / 1_000).toFixed(milliseconds % 1_000 === 0 ? 0 : 1)}s`;
+const percent = (basisPoints: number): string => `${basisPoints >= 0 ? '+' : ''}${Number((basisPoints / 100).toFixed(2))}%`;
+
+function describeAction(effect: BattleEffect): string {
+  const action = effect.action;
+  switch (action.type) {
+    case 'damage': {
+      const amount = 'amountMilli' in action
+        ? formatMilli(action.amountMilli)
+        : `${formatMilli(action.minAmountMilli)}–${formatMilli(action.maxAmountMilli)}`;
+      return `Deal ${amount} ${action.damageType} damage to the ${action.target}.`;
+    }
+    case 'heal': return `Restore ${formatMilli(action.amountMilli)} health to the ${action.target}.`;
+    case 'grantArmor': return `Grant ${formatMilli(action.amountMilli)} armor to the ${action.target}.`;
+    case 'applyStatus': return `Apply ${action.stacks} ${action.status} stack${action.stacks === 1 ? '' : 's'} to the ${action.target}.`;
+    case 'modifyStat': return `Change activation rate by ${percent(action.amountBps)} for ${seconds(action.durationMs)}.`;
+    case 'gainResource': return `Restore ${formatMilli(action.amountMilli)} ${action.resource} to the ${action.target}.`;
+  }
+}
+
+function triggerLabel(effect: BattleEffect): string {
+  switch (effect.trigger) {
+    case 'onActivate': return 'When this item activates';
+    case 'onOwnHit': return 'When this item hits';
+    case 'onDamageTaken': return 'When its bearer takes damage';
+  }
+}
+
+function sumActions(tier: BattleItemTier, type: 'grantArmor' | 'heal'): number | undefined {
+  const values = tier.effects.flatMap(effect => {
+    const action = effect.action;
+    if (type === 'heal' && action.type === 'heal') return [action.amountMilli];
+    if (type === 'grantArmor' && action.type === 'grantArmor') return [action.amountMilli];
+    return [];
+  });
+  if (type === 'grantArmor' && tier.passiveBonuses?.startingArmorMilli) values.unshift(tier.passiveBonuses.startingArmorMilli);
+  if (!values.length) return undefined;
+  return values.reduce((total, value) => total + value, 0);
+}
+
+export function makeItemTooltipData(
+  definition: InventoryItemDefinition,
+  tier: BattleItemTier,
+  rotation: Rotation,
+): ItemTooltipData {
+  const footprint = makeFootprintPreview(definition, rotation);
+  const width = Math.max(...footprint.cells.map(cell => cell.x)) + 1;
+  const height = Math.max(...footprint.cells.map(cell => cell.y)) + 1;
+  const damage = tier.effects.flatMap(effect => {
+    if (effect.action.type !== 'damage') return [];
+    return ['amountMilli' in effect.action
+      ? formatMilli(effect.action.amountMilli)
+      : `${formatMilli(effect.action.minAmountMilli)}–${formatMilli(effect.action.maxAmountMilli)}`];
+  });
+  const damageTypes = [...new Set(tier.effects.flatMap(effect => effect.action.type === 'damage' ? [effect.action.damageType] : []))];
+  return {
+    name: definition.name,
+    rarity: definition.rarity,
+    tier: tier.tier,
+    affinities: definition.affinities,
+    shape: `${definition.footprint.length} cells · ${width}×${height}`,
+    rotation,
+    ...(damage.length && { damage: [...new Set(damage)].join(' / ') }),
+    ...(damageTypes.length && { damageType: damageTypes.join(' · ') }),
+    ...(tier.cooldownMs !== undefined && { cooldown: seconds(tier.cooldownMs) }),
+    ...(tier.initialDelayMs !== undefined && { initialDelay: seconds(tier.initialDelayMs) }),
+    ...(tier.staminaCostMilli !== undefined && { staminaCost: formatMilli(tier.staminaCostMilli) }),
+    ...(sumActions(tier, 'grantArmor') !== undefined && { armor: formatMilli(sumActions(tier, 'grantArmor')!) }),
+    ...(sumActions(tier, 'heal') !== undefined && { healing: formatMilli(sumActions(tier, 'heal')!) }),
+    effects: tier.effects.map(describeAction),
+    triggerConditions: [...new Set(tier.effects.map(triggerLabel))],
+    markerCount: footprint.markers.length,
+  };
+}

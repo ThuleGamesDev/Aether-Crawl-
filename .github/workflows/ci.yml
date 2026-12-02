@@ -52,5 +52,17 @@ jobs:
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
+      - name: Build production bundle for browser checks
+        run: npm run build
+
       - name: Run browser smoke tests
         run: npm run test:run
+
+      - name: Upload AB-R1C0 browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ab-r1c0-browser-screenshots
+          path: artifacts/ab-r1c0/**/*.png
+          if-no-files-found: warn
+          retention-days: 14
