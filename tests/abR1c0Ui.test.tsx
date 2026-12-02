@@ -104,6 +104,29 @@ describe('AB-R1C0 presentation foundation', () => {
     expect(markup).toContain('When this item activates');
   });
 
+  it('keeps Bronze Aspis armor grants with different triggers separate in item details', () => {
+    const content = unwrap(FIXTURE_CONTENT);
+    const aspis = content.getInventoryDefinition('bronze_aspis')!;
+    const aspisTier = content.getBattleItem('bronze_aspis')!.tiers[0];
+    const tooltip = makeItemTooltipData(aspis, aspisTier, 0);
+
+    expect(tooltip.armor).toBeUndefined();
+    expect(tooltip.effects).toEqual(expect.arrayContaining([
+      'Grant 8 armor to the self.',
+      'Grant 1 armor to the self.',
+    ]));
+
+    const markup = renderToStaticMarkup(<ItemTooltip
+      item={{ instanceId: 'aspis', definitionId: 'bronze_aspis', tier: 1 }}
+      definition={aspis}
+      tier={aspisTier}
+      rotation={0}
+    />);
+    expect(markup).not.toMatch(/<div><span>Armor<\/span><strong>[^<]+<\/strong><\/div>/);
+    expect(markup).toContain('<i>onActivate</i> · Grant 8 armor to the self');
+    expect(markup).toContain('<i>onDamageTaken</i> · Grant 1 armor to the self');
+  });
+
   it('renders the four staging slots with their actual fixture definitions', () => {
     const markup = renderToStaticMarkup(<StagingArea
       view={boardView}

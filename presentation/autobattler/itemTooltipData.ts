@@ -49,14 +49,17 @@ function triggerLabel(effect: BattleEffect): string {
   }
 }
 
-function sumActions(tier: BattleItemTier, type: 'grantArmor' | 'heal'): number | undefined {
-  const values = tier.effects.flatMap(effect => {
-    const action = effect.action;
-    if (type === 'heal' && action.type === 'heal') return [action.amountMilli];
-    if (type === 'grantArmor' && action.type === 'grantArmor') return [action.amountMilli];
-    return [];
-  });
-  if (type === 'grantArmor' && tier.passiveBonuses?.startingArmorMilli) values.unshift(tier.passiveBonuses.startingArmorMilli);
+function unambiguousArmor(tier: BattleItemTier): number | undefined {
+  const armorGrants = tier.effects.flatMap(effect => effect.action.type === 'grantArmor' ? [effect.action.amountMilli] : []);
+  const startingArmor = tier.passiveBonuses?.startingArmorMilli;
+
+  if (armorGrants.length === 1 && startingArmor === undefined) return armorGrants[0];
+  if (armorGrants.length === 0) return startingArmor;
+  return undefined;
+}
+
+function totalHealing(tier: BattleItemTier): number | undefined {
+  const values = tier.effects.flatMap(effect => effect.action.type === 'heal' ? [effect.action.amountMilli] : []);
   if (!values.length) return undefined;
   return values.reduce((total, value) => total + value, 0);
 }
@@ -76,6 +79,8 @@ export function makeItemTooltipData(
       : `${formatMilli(effect.action.minAmountMilli)}–${formatMilli(effect.action.maxAmountMilli)}`];
   });
   const damageTypes = [...new Set(tier.effects.flatMap(effect => effect.action.type === 'damage' ? [effect.action.damageType] : []))];
+  const armor = unambiguousArmor(tier);
+  const healing = totalHealing(tier);
   return {
     name: definition.name,
     rarity: definition.rarity,
@@ -88,8 +93,8 @@ export function makeItemTooltipData(
     ...(tier.cooldownMs !== undefined && { cooldown: seconds(tier.cooldownMs) }),
     ...(tier.initialDelayMs !== undefined && { initialDelay: seconds(tier.initialDelayMs) }),
     ...(tier.staminaCostMilli !== undefined && { staminaCost: formatMilli(tier.staminaCostMilli) }),
-    ...(sumActions(tier, 'grantArmor') !== undefined && { armor: formatMilli(sumActions(tier, 'grantArmor')!) }),
-    ...(sumActions(tier, 'heal') !== undefined && { healing: formatMilli(sumActions(tier, 'heal')!) }),
+    ...(armor !== undefined && { armor: formatMilli(armor) }),
+    ...(healing !== undefined && { healing: formatMilli(healing) }),
     effects: tier.effects.map(describeAction),
     triggerConditions: [...new Set(tier.effects.map(triggerLabel))],
     markerCount: footprint.markers.length,
