@@ -21,6 +21,7 @@ import { abilityStaminaCost } from './combat/CombatMastery';
 import { getMazeLaw } from './data/mazeLaws';
 import type { MazeLawId, MazeLawProgress } from './types';
 import ActionGlyph, { actionGlyphForFamily, actionGlyphForSkill, type ActionGlyphKind } from './components/ActionGlyph';
+import { classPortraits } from './data/assetRegistry';
 
 const CLASS_IDS = Object.keys(CLASSES) as ClassType[];
 const App: React.FC = () => {
@@ -240,7 +241,10 @@ const App: React.FC = () => {
             const definition = CLASSES[classId];
             const kit = getClassSkillKit(classId);
             return <article className="fps-class-card" key={classId}>
-              <div className="fps-class-mark">{classMark(classId)}</div>
+              <div className="fps-class-hero">
+                <img className="fps-class-portrait" src={classPortraits[classId]} alt={`${definition.name} hero portrait`} />
+                <span className="fps-class-mark" aria-hidden="true">{classMark(classId)}</span>
+              </div>
               <h3>{definition.name}</h3>
               <p>{definition.description}</p>
               <div className="fps-class-stats">HP {definition.stats.maxHp} · MP {definition.stats.maxMp}</div>

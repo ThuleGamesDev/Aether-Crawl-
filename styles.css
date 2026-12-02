@@ -133,7 +133,9 @@ canvas {
 .fps-class-grid { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 24px; }
 .fps-class-card { min-width: 0; min-height: 228px; border: 1px solid #3a3431; background: linear-gradient(150deg, rgba(38, 35, 34, .9), rgba(15, 15, 17, .96)); padding: 14px; display: flex; flex-direction: column; }
 .fps-class-card:hover { border-color: #8e6440; background: linear-gradient(150deg, rgba(59, 44, 35, .95), rgba(19, 17, 18, .96)); }
-.fps-class-mark { width: 42px; height: 42px; display: grid; place-items: center; border: 1px solid rgba(202, 164, 106, .45); color: #d29a5b; font-size: 26px; background: rgba(13, 13, 15, .75); }
+.fps-class-hero { position: relative; width: clamp(72px, 42%, 112px); aspect-ratio: 1; margin-bottom: 4px; overflow: hidden; border: 1px solid rgba(202, 164, 106, .45); background: #111014; }
+.fps-class-portrait { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fps-class-mark { position: absolute; right: 4px; bottom: 4px; width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid rgba(202, 164, 106, .55); color: #f0c27b; font-size: 20px; background: rgba(13, 13, 15, .78); }
 .fps-class-card h3 { margin: 12px 0 5px; color: #eee4d4; font: bold 17px Georgia, serif; }
 .fps-class-card p { min-height: 28px; margin: 0 0 8px; color: #9e978d; font: 10px ui-monospace, monospace; }
 .fps-class-stats { color: #c9b38f; font: 10px ui-monospace, monospace; }
@@ -577,7 +579,7 @@ canvas {
   .fps-menu-note { margin-top: 12px; }
   .fps-class-select { padding: 12px 20px; }
   .fps-class-card { min-height: 170px; padding: 8px; }
-  .fps-class-mark { width: 30px; height: 30px; font-size: 20px; }
+  .fps-class-mark { width: 26px; height: 26px; font-size: 17px; }
   .fps-class-card h3 { margin: 5px 0; }
   .fps-class-card .fps-button { min-height: 34px; }
   .fps-player-panel { max-width: 225px; }

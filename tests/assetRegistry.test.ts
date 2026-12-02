@@ -60,7 +60,7 @@ describe('static asset registry', () => {
 
   it('preloads the active floor set without downloading other biome surfaces up front', () => {
     const firstFloor = getLevelAssetPaths(1);
-    expect(firstFloor).toContain('/assets/maze/tiles/palace_foundations_wall.png');
+    expect(firstFloor).toContain('/assets/maze/static_art/surfaces/minoan_wall_a.png');
     expect(firstFloor).toContain('/assets/maze/enemies/cretan_cave_rat.png');
     expect(firstFloor).toContain('/assets/maze/enemies/guardian_bronze_gatekeeper.png');
     expect(firstFloor).toContain('/assets/maze/hands/xiphos.png');
@@ -71,6 +71,6 @@ describe('static asset registry', () => {
     expect(startupBytes).toBeLessThan(registryBytes * 0.75);
 
     expect(getLevelAssetPaths(5)).toContain('/assets/maze/enemies/guardian_threadbound_warden.png');
-    expect(getLevelAssetPaths(6)).toContain('/assets/maze/tiles/serpent_galleries_wall.png');
+    expect(getLevelAssetPaths(6)).toContain('/assets/maze/static_art/surfaces/minoan_wall_a.png');
   });
 });

@@ -55,6 +55,7 @@ npm run build
 - [R6F1 render visibility and browser QA](docs/R6F1_IMPLEMENTATION.md) documents the camera scene-graph fix, visible hand fallbacks, render-quality setting, deterministic WebGL fixture, and exact browser capture paths.
 - [R6F5 readability and viewmodel notes](docs/R6F5_IMPLEMENTATION.md) document the higher render presets, larger first-person assets, grounded corpse transition, Palace exit arch, and open browser visual acceptance.
 - [R6F6 repository cleanup and compatibility notes](docs/R6F6_REPOSITORY_CLEANUP.md) record the unrelated project-file removal, npm lockfile, build diagnostics, asset audit, and verification limits.
+- [Static art pass](docs/STATIC_ART_ASSETS.md) records the generated environment textures, class portraits, static enemies, props, provenance, and unchanged animated assets.
 - [Art direction](docs/ART_DIRECTION.md) and [asset pipeline](docs/ASSET_PIPELINE.md) document the local static pixel art.
 - [Historical FPS roadmap](docs/ROADMAP.md) preserves the prior FPS development record.
 - [Class skill kits, passives, and R5B integration](docs/CLASS_SKILLS_R5B.md) records the eight class builds, effect formulas, save compatibility, and validation status.
