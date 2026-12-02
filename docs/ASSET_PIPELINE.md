@@ -29,6 +29,16 @@ It writes 128×160 main-hand and offhand sheets, a 128×128 Aspis interior, and 
 - `WorldGeometry` owns and disposes floor-specific geometry and materials. Shared textures remain owned by `AssetManager` until renderer disposal.
 - The registered six biome keys remain save-stable implementation keys; their visible themes are authored as Labyrinth depth zones.
 
+## Delivery and diagnostics
+
+Registry and generated-manifest paths stay canonical (`/assets/...`). `services/assetUrl.ts` resolves them through Vite's `BASE_URL`, so root deployments keep the same URLs and embedded or subpath deployments request assets beneath their configured base. `AssetManager` records the requested path, resolved URL, load state, decoded dimensions, and fallback use for local textures and both generated atlases. These details are exposed through the existing development render diagnostics; failures are logged in development, while procedural fallbacks remain active. Production does not emit permanent asset-debug logs. The checked-in character-rig and VFX manifests are runtime inputs; Python generators are not required to start the game.
+
+## R6F6 audit snapshot
+
+The audit retained all 111 active files in `public/assets/maze/` (about 200 KB) and all 28 enemy sprites under `public/assets/enemies/` (about 5.57 MB) because the latter remain the runtime fallback when the character atlas cannot load. Five painted `.webp` images remain as development references: three dungeon environment paintings and two hand studies. It removed 73 unreferenced files from the older environment, hands, props, and VFX folders. The runtime art and fallback tests remain in place.
+
+The checked-in asset tree fell from 27.33 MB to 7.66 MB. A root production preview served the character atlas as `image/png`; a `/studio-preview/` build served its HTML, JavaScript, CSS, and PNG assets correctly when the preview server used the matching base path. Full repository and browser verification results are recorded in [the R6F6 audit](R6F6_REPOSITORY_CLEANUP.md).
+
 ## Adding assets
 
 Keep a 64 px character source sheet unless the sprite is a tiny VFX glyph or first-person weapon sheet. First-person weapon sheets use the R6F5 128×160 canvas; the Aspis interior uses 128×128. Use transparent backgrounds for billboards and props. Add stable visual IDs to the registry and generator together, then extend `tests/assetRegistry.test.ts` so every local path and registered enemy visual is checked.

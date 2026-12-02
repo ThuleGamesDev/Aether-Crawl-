@@ -106,7 +106,14 @@ export class SceneRenderer {
   constructor(canvas: HTMLCanvasElement, world: DungeonWorldState, renderQuality: RenderQuality = 'balanced') {
     this.canvas = canvas;
     this.renderQuality = renderQuality;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+    let context: WebGL2RenderingContext | null = null;
+    try {
+      context = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+    } catch { /* The browser may reject WebGL 2 in a restricted preview. */ }
+    if (!context) {
+      throw new Error('WebGL 2 is unavailable in this browser environment. Open the game in a compatible desktop browser with hardware acceleration enabled.');
+    }
+    this.renderer = new THREE.WebGLRenderer({ canvas, context, antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     this.renderer.setPixelRatio(1);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;

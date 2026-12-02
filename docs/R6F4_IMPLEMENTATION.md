@@ -37,7 +37,7 @@ Every changed PNG is generated offline from local Pillow drawing primitives in `
 | Floor/ceiling repeat UVs, wall instance transforms, and collision cells | Passed |
 | Runtime WebGL screenshots | Open · Playwright Chromium is not installed in this environment |
 
-The local test environment supplied a preinstalled `lucide-react` 1.31.0 package to resolve imports added by the latest upstream UI commit; `bun.lock` declares 1.67.0. The renderer and game tests passed, but this was not a lockfile-exact dependency install.
+Historical environment note: a later checkout supplied `lucide-react` 1.31.0 for imports from commit `ccfbbf05ffbb376906c21ce5e94d33bdc07759c6`, while that commit's `bun.lock` declared 1.67.0. R6F6 identified those imports as unrelated Syndicate project files and removed them. `lucide-react` was not an R6F4 or active Maze dependency; the earlier renderer/game test result was not a lockfile-exact install.
 
 ## Open in-game capture acceptance
 

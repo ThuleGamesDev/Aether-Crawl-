@@ -229,7 +229,7 @@ describe('FPS-R2A Greek rebrand and Guardian progression', () => {
     expect(migration.save?.player.stats.xp).toBe(13);
     expect(migration.save?.player.name).toBe('Myrmidon');
     expect(migration.save?.player.inventory[0].instanceId).toBe(fixture.player.inventory[0].instanceId);
-    expect(migration.save?.player.inventory.at(-1)?.name).toBe('Healing Draught');
+    expect(migration.save?.player.inventory.slice(-1)[0]?.name).toBe('Healing Draught');
     expect(migration.save?.world.floor.guardianState).toBe('DESCENT_UNLOCKED');
     expect(migration.save?.enemies.filter(enemy => enemy.definitionId === migration.save?.world.floor.guardianId)).toHaveLength(1);
     const migratedGuardian = migration.save?.enemies.find(enemy => enemy.definitionId === migration.save?.world.floor.guardianId)!;

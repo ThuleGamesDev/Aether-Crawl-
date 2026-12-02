@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import type { BiomeId, ItemInstance, WeaponVisualType } from '../types';
 import { createCombatEffectTexture, createEnemyTexture, createOffHandTexture, createPixelTexture, createWeaponTexture } from './PixelArtRenderer';
-import { biomeVisuals, enemyVisuals, mythicVfxAtlasPath, offhandVisuals, propVisuals, shieldVisual, weaponVisuals, type OffHandVisualType } from '../data/assetRegistry';
+import { biomeVisuals, enemyVisuals, offhandVisuals, propVisuals, shieldVisual, weaponVisuals, type OffHandVisualType } from '../data/assetRegistry';
 import { CHARACTER_RIG_MANIFEST, validateCharacterRigManifest } from '../data/characterRigs';
 import { VFX_DEFINITIONS, type PixelEffectId } from './vfxDefinitions';
 import vfxAtlasManifest from '../data/generated/mythicVfxAtlas.json';
 import { createItemIconCanvas } from './ItemIconRenderer';
+import { resolveAssetUrl } from '../services/assetUrl';
 
 interface VFXAtlasManifest {
   atlasPath: string;
@@ -16,6 +17,16 @@ interface VFXAtlasManifest {
 
 type AtlasLoadState = 'idle' | 'loading' | 'ready' | 'error' | 'unavailable';
 type LocalTextureState = 'loading' | 'ready' | 'error' | 'unavailable';
+
+interface AssetLoadDiagnostic {
+  requestedUrl: string;
+  resolvedUrl: string;
+  state: AtlasLoadState | LocalTextureState;
+  decodedWidth?: number;
+  decodedHeight?: number;
+  fallbackActivated: boolean;
+  reason?: string;
+}
 
 const MYTHIC_VFX_ATLAS = vfxAtlasManifest as unknown as VFXAtlasManifest;
 
@@ -31,8 +42,11 @@ export class AssetManager {
   private characterRigLoadStarted = false;
   private characterRigReady = false;
   private characterRigState: AtlasLoadState = 'idle';
+  private characterRigDiagnostic: AssetLoadDiagnostic | null = null;
+  private vfxAtlasDiagnostic: AssetLoadDiagnostic | null = null;
   private readonly localImages = new Set<HTMLImageElement>();
   private readonly localTextureStates = new Map<string, LocalTextureState>();
+  private readonly localAssetDiagnostics = new Map<string, AssetLoadDiagnostic>();
   private readonly loadErrors = new Set<string>();
   private generation = 0;
 
@@ -129,7 +143,12 @@ export class AssetManager {
   private loadVfxAtlas(): void {
     if (this.vfxAtlasLoadStarted) return;
     this.vfxAtlasLoadStarted = true;
-    if (typeof Image === 'undefined') return;
+    const requestedUrl = MYTHIC_VFX_ATLAS.atlasPath;
+    const resolvedUrl = resolveAssetUrl(requestedUrl);
+    if (typeof Image === 'undefined') {
+      this.vfxAtlasDiagnostic = { requestedUrl, resolvedUrl, state: 'unavailable', fallbackActivated: true, reason: 'Image API is unavailable' };
+      return;
+    }
     const texture = new THREE.Texture();
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.magFilter = THREE.NearestFilter;
@@ -138,21 +157,39 @@ export class AssetManager {
     texture.wrapS = THREE.ClampToEdgeWrapping;
     texture.wrapT = THREE.ClampToEdgeWrapping;
     const image = new Image();
+    const generation = this.generation;
+    this.vfxAtlasDiagnostic = { requestedUrl, resolvedUrl, state: 'loading', fallbackActivated: true };
     image.onload = () => {
-      if (this.vfxAtlasTexture !== texture) return;
+      if (generation !== this.generation || this.vfxAtlasTexture !== texture) return;
+      const width = image.naturalWidth || image.width;
+      const height = image.naturalHeight || image.height;
+      if (width !== MYTHIC_VFX_ATLAS.width || height !== MYTHIC_VFX_ATLAS.height) {
+        const reason = `expected ${MYTHIC_VFX_ATLAS.width}x${MYTHIC_VFX_ATLAS.height}, received ${width}x${height}`;
+        this.vfxAtlasDiagnostic = { requestedUrl, resolvedUrl, state: 'error', decodedWidth: width, decodedHeight: height, fallbackActivated: true, reason };
+        this.vfxAtlasTexture = null;
+        this.vfxAtlasImage = null;
+        texture.dispose();
+        this.reportLoadError(requestedUrl, reason + '; procedural VFX textures remain active');
+        return;
+      }
       texture.image = image;
       texture.needsUpdate = true;
       this.vfxAtlasImage = null;
+      this.vfxAtlasDiagnostic = { requestedUrl, resolvedUrl, state: 'ready', decodedWidth: width, decodedHeight: height, fallbackActivated: false };
       this.createVfxAtlasViews(texture);
     };
     image.onerror = () => {
-      if (this.vfxAtlasTexture !== texture) return;
+      if (generation !== this.generation || this.vfxAtlasTexture !== texture) return;
       this.vfxAtlasTexture = null;
       this.vfxAtlasImage = null;
+      const reason = 'image request failed; procedural VFX textures remain active';
+      this.vfxAtlasDiagnostic = { requestedUrl, resolvedUrl, state: 'error', fallbackActivated: true, reason };
+      this.reportLoadError(requestedUrl, reason);
+      texture.dispose();
     };
     this.vfxAtlasTexture = texture;
     this.vfxAtlasImage = image;
-    image.src = mythicVfxAtlasPath;
+    image.src = resolvedUrl;
   }
 
   private createVfxAtlasViews(atlas: THREE.Texture): void {
@@ -193,11 +230,15 @@ export class AssetManager {
       const manifestIssues = validateCharacterRigManifest();
       if (manifestIssues.length) {
         this.characterRigState = 'error';
+        const resolvedUrl = resolveAssetUrl(CHARACTER_RIG_MANIFEST.atlasPath);
+        this.characterRigDiagnostic = { requestedUrl: CHARACTER_RIG_MANIFEST.atlasPath, resolvedUrl, state: 'error', fallbackActivated: true, reason: manifestIssues.join(' ') };
         this.reportLoadError(CHARACTER_RIG_MANIFEST.atlasPath, manifestIssues.join(' '));
         return null;
       }
       if (typeof Image === 'undefined') {
         this.characterRigState = 'unavailable';
+        const resolvedUrl = resolveAssetUrl(CHARACTER_RIG_MANIFEST.atlasPath);
+        this.characterRigDiagnostic = { requestedUrl: CHARACTER_RIG_MANIFEST.atlasPath, resolvedUrl, state: 'unavailable', fallbackActivated: true, reason: 'Image API is unavailable' };
         return null;
       }
       const texture = new THREE.Texture();
@@ -209,8 +250,11 @@ export class AssetManager {
       texture.wrapT = THREE.ClampToEdgeWrapping;
       const image = new Image();
       const generation = this.generation;
+      const requestedUrl = CHARACTER_RIG_MANIFEST.atlasPath;
+      const resolvedUrl = resolveAssetUrl(requestedUrl);
       this.localImages.add(image);
       this.characterRigState = 'loading';
+      this.characterRigDiagnostic = { requestedUrl, resolvedUrl, state: 'loading', fallbackActivated: true };
       image.onload = () => {
         this.localImages.delete(image);
         if (generation !== this.generation || this.characterRigTexture !== texture) return;
@@ -220,7 +264,9 @@ export class AssetManager {
           this.characterRigReady = false;
           this.characterRigState = 'error';
           this.characterRigImage = null;
-          this.reportLoadError(CHARACTER_RIG_MANIFEST.atlasPath, `expected ${CHARACTER_RIG_MANIFEST.atlasWidth}x${CHARACTER_RIG_MANIFEST.atlasHeight}, received ${width}x${height}`);
+          const reason = `expected ${CHARACTER_RIG_MANIFEST.atlasWidth}x${CHARACTER_RIG_MANIFEST.atlasHeight}, received ${width}x${height}; legacy enemy sprite fallbacks remain active`;
+          this.characterRigDiagnostic = { requestedUrl, resolvedUrl, state: 'error', decodedWidth: width, decodedHeight: height, fallbackActivated: true, reason };
+          this.reportLoadError(requestedUrl, reason);
           return;
         }
         const alphaIssue = this.validateCharacterRigAtlasAlpha(image);
@@ -228,13 +274,16 @@ export class AssetManager {
           this.characterRigReady = false;
           this.characterRigState = 'error';
           this.characterRigImage = null;
-          this.reportLoadError(CHARACTER_RIG_MANIFEST.atlasPath, alphaIssue);
+          const reason = alphaIssue + '; legacy enemy sprite fallbacks remain active';
+          this.characterRigDiagnostic = { requestedUrl, resolvedUrl, state: 'error', decodedWidth: width, decodedHeight: height, fallbackActivated: true, reason };
+          this.reportLoadError(requestedUrl, reason);
           return;
         }
         texture.image = image;
         texture.needsUpdate = true;
         this.characterRigReady = true;
         this.characterRigState = 'ready';
+        this.characterRigDiagnostic = { requestedUrl, resolvedUrl, state: 'ready', decodedWidth: width, decodedHeight: height, fallbackActivated: false };
         this.characterRigImage = null;
       };
       image.onerror = () => {
@@ -243,25 +292,30 @@ export class AssetManager {
         this.characterRigReady = false;
         this.characterRigState = 'error';
         this.characterRigImage = null;
-        this.reportLoadError(CHARACTER_RIG_MANIFEST.atlasPath, 'image request failed; legacy enemy sprite fallbacks remain active');
+        const reason = 'image request failed; legacy enemy sprite fallbacks remain active';
+        this.characterRigDiagnostic = { requestedUrl, resolvedUrl, state: 'error', fallbackActivated: true, reason };
+        this.reportLoadError(requestedUrl, reason);
       };
       this.characterRigTexture = texture;
       this.characterRigImage = image;
-      image.src = CHARACTER_RIG_MANIFEST.atlasPath;
+      image.src = resolvedUrl;
     }
     return this.characterRigReady ? this.characterRigTexture : null;
   }
 
   private loadLocal(texture: THREE.CanvasTexture, path?: string): void {
     if (!path) return;
+    const resolvedUrl = resolveAssetUrl(path);
     if (typeof Image === 'undefined') {
       this.localTextureStates.set(path, 'unavailable');
+      this.localAssetDiagnostics.set(path, { requestedUrl: path, resolvedUrl, state: 'unavailable', fallbackActivated: true, reason: 'Image API is unavailable' });
       return;
     }
     const generation = this.generation;
     const image = new Image();
     this.localImages.add(image);
     this.localTextureStates.set(path, 'loading');
+    this.localAssetDiagnostics.set(path, { requestedUrl: path, resolvedUrl, state: 'loading', fallbackActivated: true });
     image.onload = () => {
       this.localImages.delete(image);
       if (generation !== this.generation) return;
@@ -269,25 +323,32 @@ export class AssetManager {
       const height = image.naturalHeight || image.height;
       if (width <= 0 || height <= 0) {
         this.localTextureStates.set(path, 'error');
-        this.reportLoadError(path, 'image decoded with empty dimensions; procedural fallback remains active');
+        const reason = 'image decoded with empty dimensions; procedural fallback remains active';
+        this.localAssetDiagnostics.set(path, { requestedUrl: path, resolvedUrl, state: 'error', decodedWidth: width, decodedHeight: height, fallbackActivated: true, reason });
+        this.reportLoadError(path, reason);
         return;
       }
       if (!this.hasVisiblePixels(image, width, height)) {
         this.localTextureStates.set(path, 'error');
-        this.reportLoadError(path, 'image contains no visible alpha; procedural fallback remains active');
+        const reason = 'image contains no visible alpha; procedural fallback remains active';
+        this.localAssetDiagnostics.set(path, { requestedUrl: path, resolvedUrl, state: 'error', decodedWidth: width, decodedHeight: height, fallbackActivated: true, reason });
+        this.reportLoadError(path, reason);
         return;
       }
       (texture as THREE.Texture<unknown>).source.data = image;
       texture.needsUpdate = true;
       this.localTextureStates.set(path, 'ready');
+      this.localAssetDiagnostics.set(path, { requestedUrl: path, resolvedUrl, state: 'ready', decodedWidth: width, decodedHeight: height, fallbackActivated: false });
     };
     image.onerror = () => {
       this.localImages.delete(image);
       if (generation !== this.generation) return;
       this.localTextureStates.set(path, 'error');
-      this.reportLoadError(path, 'image request failed; procedural fallback remains active');
+      const reason = 'image request failed; procedural fallback remains active';
+      this.localAssetDiagnostics.set(path, { requestedUrl: path, resolvedUrl, state: 'error', fallbackActivated: true, reason });
+      this.reportLoadError(path, reason);
     };
-    image.src = path;
+    image.src = resolvedUrl;
   }
 
   private reportLoadError(path: string, reason: string): void {
@@ -347,18 +408,33 @@ export class AssetManager {
   }
 
   getDiagnostics(): {
-    characterRigAtlas: { state: AtlasLoadState; path: string; width: number; height: number };
+    characterRigAtlas: { state: AtlasLoadState; path: string; width: number; height: number; requestedUrl: string; resolvedUrl: string; decodedWidth?: number; decodedHeight?: number; fallbackActivated: boolean };
+    vfxAtlas: AssetLoadDiagnostic | null;
     localTextures: Record<string, LocalTextureState>;
+    localAssetDetails: Record<string, AssetLoadDiagnostic>;
     loadErrors: string[];
   } {
+    const rig = this.characterRigDiagnostic ?? {
+      requestedUrl: CHARACTER_RIG_MANIFEST.atlasPath,
+      resolvedUrl: resolveAssetUrl(CHARACTER_RIG_MANIFEST.atlasPath),
+      state: this.characterRigState,
+      fallbackActivated: this.characterRigState !== 'ready',
+    };
     return {
       characterRigAtlas: {
         state: this.characterRigState,
         path: CHARACTER_RIG_MANIFEST.atlasPath,
         width: CHARACTER_RIG_MANIFEST.atlasWidth,
         height: CHARACTER_RIG_MANIFEST.atlasHeight,
+        requestedUrl: rig.requestedUrl,
+        resolvedUrl: rig.resolvedUrl,
+        decodedWidth: rig.decodedWidth,
+        decodedHeight: rig.decodedHeight,
+        fallbackActivated: rig.fallbackActivated,
       },
+      vfxAtlas: this.vfxAtlasDiagnostic,
       localTextures: Object.fromEntries(this.localTextureStates),
+      localAssetDetails: Object.fromEntries(this.localAssetDiagnostics),
       loadErrors: [...this.loadErrors],
     };
   }
@@ -380,6 +456,7 @@ export class AssetManager {
     this.characterRigTexture = null;
     this.characterRigReady = false;
     this.characterRigState = 'idle';
+    this.characterRigDiagnostic = null;
     if (this.vfxAtlasImage) {
       this.vfxAtlasImage.onload = null;
       this.vfxAtlasImage.onerror = null;
@@ -387,6 +464,7 @@ export class AssetManager {
     }
     this.vfxAtlasTexture?.dispose();
     this.vfxAtlasTexture = null;
+    this.vfxAtlasDiagnostic = null;
     this.vfxAtlasViews.forEach(texture => texture.dispose());
     this.vfxAtlasViews.clear();
     this.vfxFallbacks.forEach(texture => texture.dispose());
@@ -394,6 +472,7 @@ export class AssetManager {
     this.textures.forEach(texture => texture.dispose());
     this.textures.clear();
     this.localTextureStates.clear();
+    this.localAssetDiagnostics.clear();
     this.loadErrors.clear();
   }
 }

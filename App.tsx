@@ -32,6 +32,7 @@ const App: React.FC = () => {
   const [saveWarning, setSaveWarning] = useState('');
   const [migrationNotice, setMigrationNotice] = useState('');
   const [webglError, setWebglError] = useState('');
+  const [startupError, setStartupError] = useState('');
   const [mouseSensitivity, setMouseSensitivity] = useState(0.0025);
   const [uiScale, setUiScale] = useState(1);
   const [vfxMode, setVfxMode] = useState<VFXMode>('full');
@@ -71,13 +72,20 @@ const App: React.FC = () => {
   }, [freeCursorRequired]);
 
   const beginRun = (classId: ClassType) => {
-    const runtime = new FPSGameRuntime(classId);
-    setMigrationNotice('');
-    runtimeRef.current = runtime;
-    setSnapshot(runtime.getSnapshot());
-    setWebglError('');
-    setSkillDetailsIndex(null);
-    setMode('PLAY');
+    setStartupError('');
+    try {
+      const runtime = new FPSGameRuntime(classId);
+      setMigrationNotice('');
+      runtimeRef.current = runtime;
+      setSnapshot(runtime.getSnapshot());
+      setWebglError('');
+      setSkillDetailsIndex(null);
+      setMode('PLAY');
+    } catch (error) {
+      runtimeRef.current = null;
+      setStartupError('Application initialization failed: ' + (error instanceof Error ? error.message : 'unknown error'));
+      setMode('MENU');
+    }
   };
 
   const continueRun = () => {
@@ -88,7 +96,14 @@ const App: React.FC = () => {
       return;
     }
     setSaveWarning('');
-    const runtime = new FPSGameRuntime(result.save.player.classId, result.save);
+    let runtime: FPSGameRuntime;
+    try {
+      runtime = new FPSGameRuntime(result.save.player.classId, result.save);
+    } catch (error) {
+      setStartupError('Application initialization failed: ' + (error instanceof Error ? error.message : 'unknown error'));
+      setMode('MENU');
+      return;
+    }
     if (result.migrationRequired) {
       const saved = runtime.save();
       if (saved) {
@@ -201,6 +216,7 @@ const App: React.FC = () => {
         <div className="fps-kicker">KNOSSOS · THE LABYRINTH</div>
         <h1>MAZE OF<br /><span>THE MINOTAUR</span></h1>
         <p className="fps-menu-subtitle">A descent into the dark heart beneath Knossos.</p>
+        {startupError && <p className="fps-menu-warning" role="alert">{startupError}</p>}
         <div className="fps-menu-actions">
           {hasSave && <button className="fps-button fps-button-primary" onClick={continueRun}>Continue Run</button>}
           <button className="fps-button fps-button-primary" onClick={() => setMode('CLASS_SELECT')}>New Run</button>

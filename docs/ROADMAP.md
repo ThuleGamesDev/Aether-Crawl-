@@ -70,6 +70,10 @@ R6F5 implements the high-resolution pixel readability and viewmodel pass: deskto
 
 Next: carry out the user's first-person playtest of floors 1–5 across movement, enemy telegraphs, loot, class progression, room events, save/load, Guardian arenas, and Thread Anchors. Include R6F5's real-browser visual and performance capture before marking this pass visually accepted. Keep content expansion bounded until the full progression loop is integrated.
 
+## MOTM R6F6 — Repository cleanup and browser build hardening
+
+Implemented on `codex/r6f6-repository-cleanup` and ready for review. Removes only the files introduced by the unrelated Syndicate project commit, restores Maze metadata, standardizes installs on npm with a committed lockfile, adds build and browser-smoke CI, and hardens base-path-aware asset loading diagnostics. The active FPS runtime, save namespace/version, and R6F5 presentation assets remain intact. Google AI Studio itself remains an external verification step. See [R6F6 audit](R6F6_REPOSITORY_CLEANUP.md).
+
 ## Later
 
 The final Minotaur depth, endgame, outdoor Crete, large quest systems, and multiplayer remain future decisions. No Unity migration or runtime generative service is planned for this foundation.

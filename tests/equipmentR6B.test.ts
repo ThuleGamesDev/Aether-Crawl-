@@ -154,7 +154,7 @@ describe('R6B canonical equipment rules', () => {
     const player = { ...base, inventory, inventoryGrid: syncInventoryGrid(inventory) };
     expect(splitInventoryStack(player, stack.instanceId)).toBeNull();
     expect(player.inventory).toHaveLength(MAX_INVENTORY_INSTANCES);
-    expect(player.inventory.at(-1)).toMatchObject({ instanceId: stack.instanceId, quantity: 2 });
+    expect(player.inventory[player.inventory.length - 1]).toMatchObject({ instanceId: stack.instanceId, quantity: 2 });
   });
 
   it('alternates one-hit melee actions between two one-handed weapons and persists the selected hand', () => {
