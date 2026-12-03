@@ -14,6 +14,16 @@ export const FIXTURE_ITEM_ARTWORK: Readonly<Record<string, string>> = Object.fre
   aeolus_token: '/assets/maze/items/preview/aeolus-token.svg',
   wind_bell: '/assets/maze/items/preview/wind-bell.svg',
   restorative_draught: '/assets/maze/items/preview/restorative-draught.svg',
+  r2b_thunderstone: '/assets/maze/items/preview/r2b-thunderstone.svg',
+  r2b_zeus_conduit: '/assets/maze/items/preview/r2b-zeus-conduit.svg',
+  r2b_titans_hammer: '/assets/maze/items/preview/r2b-titans-hammer.svg',
+  r2b_shield_of_retribution: '/assets/maze/items/preview/r2b-shield-of-retribution.svg',
+  r2b_venom_fang: '/assets/maze/items/preview/r2b-venom-fang.svg',
+  r2b_bloodletting_kopis: '/assets/maze/items/preview/r2b-bloodletting-kopis.svg',
+  r2b_poseidons_pearl: '/assets/maze/items/preview/r2b-poseidons-pearl.svg',
+  r2b_demeters_seed: '/assets/maze/items/preview/r2b-demeters-seed.svg',
+  r2b_apollos_vessel: '/assets/maze/items/preview/r2b-apollos-vessel.svg',
+  r2b_purifying_laurel: '/assets/maze/items/preview/r2b-purifying-laurel.svg',
 });
 
 export function itemArtworkPath(definitionId: string): string | undefined {

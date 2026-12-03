@@ -5,6 +5,7 @@ import {
   createDefaultBaseCombatantStats,
   resolveCombatantSnapshot,
   simulateBattle,
+  type BattleEvent,
   type CombatantSnapshot,
 } from '../autobattler';
 import { applyCommand, createInventoryState } from '../autobattler/inventory';
@@ -81,6 +82,33 @@ describe('AB-R1C1 replay adapters', () => {
     expect(frame.itemTimers[replayTimerKey('a', 'b:c')]).toBeDefined();
     expect(frame.itemTimers[replayTimerKey('a:b', 'c')]).toBeDefined();
     expect(replayTimerKey('a', 'b:c')).not.toBe(replayTimerKey('a:b', 'c'));
+  });
+
+  it('uses the scheduled interval for initial and stamina-retry timer bars', () => {
+    const hero = makeSnapshot('studio-hero', 'timer-item');
+    const opponent = makeSnapshot('studio-opponent', 'opponent-item');
+    const spec = createBattleSpec(8, hero, opponent, content);
+    expect(spec.ok).toBe(true);
+    if (!spec.ok) return;
+    const simulated = simulateBattle(spec.value, content);
+    expect(simulated.ok).toBe(true);
+    if (!simulated.ok) return;
+
+    const scheduled = (eventId: string, timeMs: number, dueAtMs: number, reason: string): BattleEvent => ({
+      eventId, timeMs, phase: 'scheduler', type: 'itemTimerScheduled',
+      source: { combatantId: 'studio-hero', itemInstanceId: 'timer-item', definitionId: 'bronze_kopis' },
+      rootEventId: 'timer-root', tags: [], data: { dueAtMs, reason },
+    });
+    const timeline = buildBattleReplayTimeline({
+      ...simulated.value,
+      durationMs: 2_500,
+      events: [scheduled('timer-initial', 0, 1_000, 'initial'), scheduled('timer-retry', 1_500, 2_000, 'stamina-retry')],
+    }, [hero, opponent]);
+    const initial = deriveBattleReplayFrame(timeline, 0, 2_500).itemTimers[replayTimerKey('studio-hero', 'timer-item')];
+    const retry = deriveBattleReplayFrame(timeline, 1_500, 2_500).itemTimers[replayTimerKey('studio-hero', 'timer-item')];
+
+    expect(initial).toMatchObject({ dueAtMs: 1_000, durationMs: 1_000 });
+    expect(retry).toMatchObject({ dueAtMs: 2_000, durationMs: 500 });
   });
 
   it('uses the selected hero identity for outcome labels and wraps seeds modulo uint32', () => {

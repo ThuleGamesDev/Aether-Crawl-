@@ -1,6 +1,6 @@
 # Maze of the Minotaur
 
-The current playable build is a dark Greek-mythic first-person action RPG set in the Labyrinth beneath Knossos. Its active game uses a Three.js/WebGL 2 world, a single chosen hero, continuous movement and combat, world-space monsters, floor guardians, loot, experience, equipment, and versioned local expedition saves. The browser game requires no runtime AI service or API key. The Inventory Autobattler defined in GDD v0.1 is under development alongside the FPS game: the internal `?mode=ab-studio` route uses the R1A inventory engine and deterministic R1B simulator, while AB-R2A adds versioned spatial synergies for fixture testing. The normal FPS route and its saves remain independent.
+The current playable build is a dark Greek-mythic first-person action RPG set in the Labyrinth beneath Knossos. Its active game uses a Three.js/WebGL 2 world, a single chosen hero, continuous movement and combat, world-space monsters, floor guardians, loot, experience, equipment, and versioned local expedition saves. The browser game requires no runtime AI service or API key. The Inventory Autobattler defined in GDD v0.1 is under development alongside the FPS game: the internal `?mode=ab-studio` route uses the R1A inventory engine with explicitly versioned R1B, R2A, and R2B fixture simulators (R2B content is test-only); `?mode=ab-preview` remains on R1B. R2A adds spatial synergies and R2B adds dynamic triggers and status interactions. The normal FPS route and its saves remain independent.
 
 ## Play
 
@@ -39,7 +39,7 @@ npm test
 npm run build
 ```
 
-`npm run test:run` exercises the current WebGL 2 runtime through class entry, inventory, versioned save/continue, display-setting persistence, the deterministic R6F1 visibility/fallback fixture, and the R1C0/R1C1/R2A production Autobattler browser checks. Install Playwright Chromium first or set `CHROMIUM_PATH`. Browser captures are written under `artifacts/r6f6-browser-smoke/`, `artifacts/r6f1-browser-smoke/`, and `artifacts/ab-r1c0/`, `artifacts/ab-r1c1/`, `artifacts/ab-r2a/`; CI uploads the Autobattler screenshots as review artifacts.
+`npm run test:run` exercises the current WebGL 2 runtime through class entry, inventory, versioned save/continue, display-setting persistence, the deterministic R6F1 visibility/fallback fixture, and the R1C0/R1C1/R2A/R2B production Autobattler browser checks. Install Playwright Chromium first or set `CHROMIUM_PATH`. Browser captures are written under `artifacts/r6f6-browser-smoke/`, `artifacts/r6f1-browser-smoke/`, and `artifacts/ab-r1c0/`, `artifacts/ab-r1c1/`, `artifacts/ab-r2a/`, and `artifacts/ab-r2b/`; CI uploads the Autobattler screenshots as review artifacts.
 
 ## Project notes
 
@@ -47,6 +47,7 @@ npm run build
 - [AB-R1A specification](docs/AB_R1A_POLYOMINO_INVENTORY_ENGINE.md) defines the headless polyomino inventory contract used by the Autobattler studio.
 - [AB-R1C0 implementation](docs/AB_R1C0_IMPLEMENTATION.md) documents the standalone Autobattler UI preview; [AB-R1C1 implementation](docs/AB_R1C1_IMPLEMENTATION.md) documents the internal Item Studio and build sandbox.
 - [AB-R2A implementation](docs/AB_R2A_IMPLEMENTATION.md) documents the spatial synergy contract and deterministic resolution. R2A fixtures are test content and are not published as production items.
+- [AB-R2B implementation](docs/AB_R2B_IMPLEMENTATION.md) documents dynamic trigger/status semantics, safe extra activations, deterministic work limits, and Studio fixtures. R2B content is test content and is not published as production items.
 
 - [World Bible](docs/MAZE_OF_THE_MINOTAUR_WORLD_BIBLE.md) defines the setting, visual language, classes, monsters, items, depths, and Guardian hierarchy.
 - [R2A migration notes](docs/MAZE_OF_THE_MINOTAUR_R2A.md) describe the world and save migration.

@@ -1,18 +1,25 @@
 import {
-  BASIS_POINT_SCALE, R2A_RULESET_VERSION, canonicalJson, compareStableIds, deepFreeze,
-  type ActionTarget, type BattleEffect, type BattleSpec, type CombatAction, type CombatantSnapshot,
-  type ResolvedBattleItem, type ValidationResult,
+  BASIS_POINT_SCALE, R2A_RULESET_VERSION, R2B_RULESET_VERSION, canonicalJson, compareStableIds, deepFreeze,
+  type ActionTarget, type BattleCondition, type BattleEffect, type BattleSpec, type BattleStatusDefinition, type BattleStatusId,
+  type CombatAction, type CombatantSnapshot, type LegacyCombatAction, type R2BCombatAction, type ResolvedBattleItem,
+  type ValidationResult,
 } from '../content/model';
 import type { ContentRegistry } from '../content/registry';
 import { validateBattleSpec } from '../build/resolver';
 import { keyedRandomInclusive } from './rng';
-import { resolveEffectiveCooldownMs } from './cooldown';
+import { resolveEffectiveCooldownMs, resolveEffectiveCooldownWithSlowMs } from './cooldown';
+import {
+  effectIdentity, evaluateConditions, matchesTrigger, type ConditionReport, type TriggerCombatantView,
+  resolveTriggerItemTargets, type TriggerContext, type TriggerFact, type TriggerListenerIdentity,
+} from './r2bTriggers';
 import type {
   ActiveStatusState, BattleEvent, BattleOutcome, BattleResult, BattleSimulationResult, CombatantEndState,
   EventPhase, EventSource, EventType, ItemBattleStats, SimulationErrorCode,
 } from './model';
 
-interface RuntimeStatus {
+interface LegacyRuntimeStatus {
+  readonly version: 'legacy';
+  readonly status: 'burn';
   readonly key: string;
   readonly targetId: string;
   readonly source: EventSource;
@@ -24,6 +31,21 @@ interface RuntimeStatus {
   readonly rootEventId: string;
   readonly appliedEventId: string;
 }
+
+interface R2BRuntimeStatus {
+  readonly version: 'r2b';
+  readonly status: BattleStatusId;
+  readonly key: string;
+  readonly targetId: string;
+  readonly source: EventSource;
+  readonly stacks: number;
+  readonly expiresAtMs: number;
+  readonly nextTickMs?: number;
+  readonly rootEventId: string;
+  readonly appliedEventId: string;
+}
+
+type RuntimeStatus = LegacyRuntimeStatus | R2BRuntimeStatus;
 
 interface RuntimeModifier {
   readonly key: string;
@@ -64,6 +86,18 @@ interface MutableItemStats extends Omit<ItemBattleStats,
   armorGeneratedMilli: number;
   statusTicks: number;
   reactions: number;
+  regularActivations?: number;
+  extraActivations?: number;
+  rejectedExtraActivations?: number;
+  acceptedReactions?: number;
+  suppressedReactions?: number;
+  statusStacksAdded?: number;
+  statusStacksRemoved?: number;
+  conversionCount?: number;
+  conversionInputArmorMilli?: number;
+  conversionInputHealingMilli?: number;
+  conversionInputStatusStacks?: number;
+  conversionOutputMilli?: number;
 }
 
 interface ItemTimer {
@@ -81,6 +115,23 @@ interface PendingAction {
   readonly rootEventId: string;
   readonly parentEventId: string;
   readonly randomKey: string;
+}
+
+interface R2BCandidate {
+  readonly fact: TriggerFact;
+  readonly listener: ResolvedBattleItem;
+  readonly ownerId: string;
+  readonly effect: BattleEffect;
+  readonly identity: string;
+}
+
+interface R2BExtraActivationRequest {
+  readonly fact: TriggerFact;
+  readonly ownerId: string;
+  readonly sourceItem: ResolvedBattleItem;
+  readonly effect: BattleEffect;
+  readonly reactionEventId: string;
+  readonly targetItem: ResolvedBattleItem;
 }
 
 interface DamageIntent extends PendingAction {
@@ -153,6 +204,17 @@ type EventInput = Readonly<{
   data?: Readonly<Record<string, string | number | boolean>>;
 }>;
 
+type LegacyApplyStatusAction = Extract<LegacyCombatAction, { type: 'applyStatus' }>;
+
+type MutableItemStatKey =
+  | 'acceptedActivations' | 'failedActivationAttempts' | 'rawDamageMilli' | 'armorAbsorbedMilli'
+  | 'effectiveHpDamageMilli' | 'overkillMilli' | 'rawHealingMilli' | 'effectiveHealingMilli'
+  | 'overhealMilli' | 'armorGeneratedMilli' | 'statusTicks' | 'reactions'
+  | 'regularActivations' | 'extraActivations' | 'rejectedExtraActivations' | 'acceptedReactions'
+  | 'suppressedReactions' | 'statusStacksAdded' | 'statusStacksRemoved' | 'conversionCount'
+  | 'conversionInputArmorMilli' | 'conversionInputHealingMilli' | 'conversionInputStatusStacks'
+  | 'conversionOutputMilli';
+
 const SYSTEM_WRATH: EventSource = Object.freeze({ systemId: 'wrath-of-the-maze' });
 const EVENT_WIDTH = 8;
 
@@ -187,6 +249,12 @@ function compareSource(left: EventSource, right: EventSource): number {
     compareStableIds(left.effectId ?? '', right.effectId ?? '');
 }
 
+function compareOptionalSources(left: EventSource | undefined, right: EventSource | undefined): number {
+  if (!left) return right ? -1 : 0;
+  if (!right) return 1;
+  return compareSource(left, right);
+}
+
 function sourceKey(source: EventSource): string {
   return 'systemId' in source
     ? JSON.stringify(['system', source.systemId])
@@ -207,6 +275,9 @@ class BattleEngine {
   private readonly randomRootKeys = new Map<string, string>();
   private readonly reactionListenersFired = new Map<string, Set<string>>();
   private readonly rootReactionWork = new Map<string, number>();
+  private readonly r2bResolvedListeners = new Map<string, Map<string, string>>();
+  private readonly r2bExtraTargets = new Map<string, Set<string>>();
+  private readonly r2bInternalCooldowns = new Map<string, number>();
   private timeMs = 0;
   private nextEventSequence = 1;
   private wrathTickNumber = 0;
@@ -214,9 +285,12 @@ class BattleEngine {
   private schedulerWork = 0;
   private failure: InternalFailure | undefined;
   private outcome: BattleOutcome | undefined;
+  private readonly isR2B: boolean;
+  private r2bFinalStates: [CombatantEndState, CombatantEndState] | undefined;
 
   constructor(private readonly spec: BattleSpec, private readonly content: ContentRegistry) {
     this.rules = content.ruleset;
+    this.isR2B = spec.rulesetVersion === R2B_RULESET_VERSION;
     this.actors = spec.combatants.map(snapshot => this.createActor(snapshot)).sort((left, right) => compareStableIds(left.snapshot.combatantId, right.snapshot.combatantId));
     for (const actor of this.actors) this.actorById.set(actor.snapshot.combatantId, actor);
     if (this.rules.wrathStartMs <= this.rules.maxBattleDurationMs) this.nextWrathMs = this.rules.wrathStartMs;
@@ -231,29 +305,66 @@ class BattleEngine {
     } });
     if (started) {
       this.randomRootKeys.set(started.eventId, JSON.stringify(['battle-start']));
-      for (const actor of this.actors) {
-        this.emit({
-          phase: 'start', type: 'combatantStart', source: { combatantId: actor.snapshot.combatantId },
-          rootEventId: started.eventId, parentEventId: started.eventId,
-          data: {
-            hpMilli: actor.hpMilli,
-            maxHpMilli: actor.snapshot.resolvedStats.maxHpMilli,
-            staminaMilli: actor.staminaMilli,
-            maxStaminaMilli: actor.snapshot.resolvedStats.maxStaminaMilli,
-            armorMilli: actor.armorMilli,
-            activationRateBps: actor.snapshot.resolvedStats.activationRateBps,
-          },
-        });
-        for (const item of [...actor.itemById.values()].sort((left, right) => compareStableIds(left.instanceId, right.instanceId))) {
-          if (this.failure) break;
-          if (item.cooldownMs === undefined) continue;
-          const dueAtMs = item.initialDelayMs ?? 0;
-          this.setTimer(actor.snapshot.combatantId, item, dueAtMs);
+      if (this.isR2B) {
+        for (const actor of this.actors) {
           this.emit({
-            phase: 'scheduler', type: 'itemTimerScheduled', source: this.itemSource(actor.snapshot.combatantId, item),
+            phase: 'start', type: 'combatantStart', source: { combatantId: actor.snapshot.combatantId },
             rootEventId: started.eventId, parentEventId: started.eventId,
-            data: { dueAtMs, reason: 'initial' },
+            data: {
+              hpMilli: actor.hpMilli,
+              maxHpMilli: actor.snapshot.resolvedStats.maxHpMilli,
+              staminaMilli: actor.staminaMilli,
+              maxStaminaMilli: actor.snapshot.resolvedStats.maxStaminaMilli,
+              armorMilli: actor.armorMilli,
+              activationRateBps: actor.snapshot.resolvedStats.activationRateBps,
+            },
           });
+        }
+        const startFact = this.triggerFactFromEvent(started);
+        if (startFact) this.processR2BReactionWaves([startFact]);
+        if (!this.failure && !this.outcome) this.checkTerminal();
+        if (!this.failure && !this.outcome) {
+          for (const actor of this.actors) {
+            for (const item of [...actor.itemById.values()].sort((left, right) => compareStableIds(left.instanceId, right.instanceId))) {
+              if (!this.consumeWork(this.itemSource(actor.snapshot.combatantId, item))) break;
+              if (item.cooldownMs === undefined) continue;
+              const dueAtMs = item.initialDelayMs ?? 0;
+              this.setTimer(actor.snapshot.combatantId, item, dueAtMs);
+              this.emit({
+                phase: 'scheduler', type: 'itemTimerScheduled', source: this.itemSource(actor.snapshot.combatantId, item),
+                rootEventId: started.eventId, parentEventId: started.eventId,
+                data: { dueAtMs, reason: 'initial' },
+              });
+              if (this.failure) break;
+            }
+            if (this.failure) break;
+          }
+        }
+      } else {
+        for (const actor of this.actors) {
+          this.emit({
+            phase: 'start', type: 'combatantStart', source: { combatantId: actor.snapshot.combatantId },
+            rootEventId: started.eventId, parentEventId: started.eventId,
+            data: {
+              hpMilli: actor.hpMilli,
+              maxHpMilli: actor.snapshot.resolvedStats.maxHpMilli,
+              staminaMilli: actor.staminaMilli,
+              maxStaminaMilli: actor.snapshot.resolvedStats.maxStaminaMilli,
+              armorMilli: actor.armorMilli,
+              activationRateBps: actor.snapshot.resolvedStats.activationRateBps,
+            },
+          });
+          for (const item of [...actor.itemById.values()].sort((left, right) => compareStableIds(left.instanceId, right.instanceId))) {
+            if (this.failure) break;
+            if (item.cooldownMs === undefined) continue;
+            const dueAtMs = item.initialDelayMs ?? 0;
+            this.setTimer(actor.snapshot.combatantId, item, dueAtMs);
+            this.emit({
+              phase: 'scheduler', type: 'itemTimerScheduled', source: this.itemSource(actor.snapshot.combatantId, item),
+              rootEventId: started.eventId, parentEventId: started.eventId,
+              data: { dueAtMs, reason: 'initial' },
+            });
+          }
         }
       }
     }
@@ -271,7 +382,8 @@ class BattleEngine {
         break;
       }
       this.timeMs = next;
-      this.processBatch();
+      if (this.isR2B) this.processR2BBatch();
+      else this.processBatch();
       if (this.failure) break;
       this.checkTerminal();
       if (this.failure || this.outcome) break;
@@ -296,7 +408,7 @@ class BattleEngine {
     return deepFreeze({
       outcome: this.outcome,
       durationMs: this.timeMs,
-      finalStates: this.actors.map(actor => this.endState(actor)).sort((left, right) => compareStableIds(left.combatantId, right.combatantId)) as unknown as [CombatantEndState, CombatantEndState],
+      finalStates: this.r2bFinalStates ?? this.actors.map(actor => this.endState(actor)).sort((left, right) => compareStableIds(left.combatantId, right.combatantId)) as unknown as [CombatantEndState, CombatantEndState],
       itemStats: this.actors.flatMap(actor => [...actor.itemStats.values()]).sort((left, right) =>
         compareStableIds(left.combatantId, right.combatantId) || compareStableIds(left.itemInstanceId, right.itemInstanceId)),
       events: this.events,
@@ -323,6 +435,20 @@ class BattleEngine {
         armorGeneratedMilli: 0,
         statusTicks: 0,
         reactions: 0,
+        ...(this.isR2B && {
+          regularActivations: 0,
+          extraActivations: 0,
+          rejectedExtraActivations: 0,
+          acceptedReactions: 0,
+          suppressedReactions: 0,
+          statusStacksAdded: 0,
+          statusStacksRemoved: 0,
+          conversionCount: 0,
+          conversionInputArmorMilli: 0,
+          conversionInputHealingMilli: 0,
+          conversionInputStatusStacks: 0,
+          conversionOutputMilli: 0,
+        }),
       });
     }
     return {
@@ -352,7 +478,8 @@ class BattleEngine {
       }
       for (const status of actor.statuses.values()) {
         if (!this.consumeWork(status.source)) return undefined;
-        consider(status.nextTickMs);
+        if (status.nextTickMs !== undefined) consider(status.nextTickMs);
+        if (this.isR2B && status.version === 'r2b') consider(status.expiresAtMs);
       }
       for (const timer of (this.timers.get(actor.snapshot.combatantId)?.values() ?? [])) {
         if (!this.consumeWork(this.itemSource(actor.snapshot.combatantId, timer.item))) return undefined;
@@ -412,6 +539,877 @@ class BattleEngine {
         data: { dueAtMs: scheduled.dueAtMs, reason: scheduled.retry ? 'stamina-retry' : 'activation' },
       });
     }
+  }
+
+  private processR2BBatch(): void {
+    this.expireModifiers();
+    if (this.failure) return;
+    this.expireR2BStatusesBeforeTime();
+    if (this.failure) return;
+    this.regenerateStamina();
+    if (this.failure) return;
+
+    const eventStart = this.events.length;
+    const accepted: AcceptedActivation[] = [];
+    const pendingScheduleLogs: ScheduledEventLog[] = [];
+    const actions: PendingAction[] = [];
+    this.resolveR2BActivationIntentions(accepted, pendingScheduleLogs);
+    if (this.failure) return;
+    this.collectR2BStatusTicks(actions);
+    this.collectWrath(actions);
+    if (this.failure) return;
+
+    this.applyActions(actions.sort(comparePending), 'primary');
+    if (this.failure) return;
+    this.processR2BReactionWaves(this.triggerFactsFromEvents(eventStart));
+    if (this.failure || this.outcome) return;
+    this.checkTerminal();
+    if (this.failure || this.outcome || this.timeMs >= this.rules.maxBattleDurationMs) return;
+
+    // Statuses expiring at this timestamp remain active through all trigger waves,
+    // then are removed before a new recurring timer is calculated.
+    this.expireR2BStatusesAtBoundary();
+    if (this.failure) return;
+    this.scheduleR2BActivations(accepted, pendingScheduleLogs);
+  }
+
+  private resolveR2BActivationIntentions(
+    accepted: AcceptedActivation[],
+    pendingScheduleLogs: ScheduledEventLog[],
+  ): void {
+    const due: ItemTimer[] = [];
+    for (const actor of this.actors) {
+      const timers = this.timers.get(actor.snapshot.combatantId);
+      if (!timers) continue;
+      for (const timer of timers.values()) if (timer.dueAtMs === this.timeMs) due.push(timer);
+    }
+    due.sort((left, right) => compareStableIds(left.actorId, right.actorId) || compareStableIds(left.item.instanceId, right.item.instanceId));
+    for (const timer of due) {
+      const itemSource = this.itemSource(timer.actorId, timer.item);
+      if (!this.consumeWork(itemSource)) return;
+      const actor = this.actorById.get(timer.actorId)!;
+      const timers = this.timers.get(timer.actorId)!;
+      timers.delete(timer.item.instanceId);
+      const cost = timer.item.staminaCostMilli;
+      if (actor.staminaMilli < cost) {
+        const retryAtMs = this.safeTimeAdd(this.timeMs, this.rules.regenerationTickMs, itemSource);
+        if (retryAtMs === undefined) return;
+        timer.dueAtMs = retryAtMs;
+        timers.set(timer.item.instanceId, timer);
+        const failed = this.emit({
+          phase: 'activation', type: 'activationRejected', source: itemSource,
+          targetCombatantId: timer.actorId, tags: ['regular-activation'],
+          data: { activationKind: 'regular', reason: 'insufficientStamina', requiredMilli: cost, availableMilli: actor.staminaMilli, retryAtMs },
+        });
+        if (failed) {
+          const stats = actor.itemStats.get(timer.item.instanceId)!;
+          if (!this.incrementStat(stats, 'failedActivationAttempts', 1, itemSource)) return;
+          pendingScheduleLogs.push({ actorId: timer.actorId, item: timer.item, dueAtMs: retryAtMs, retry: true, parentEventId: failed.eventId });
+        }
+        continue;
+      }
+      actor.staminaMilli -= cost;
+      const resource = this.emit({
+        phase: 'activation', type: 'resourceChanged', source: itemSource, targetCombatantId: timer.actorId,
+        data: { resource: 'stamina', reason: 'activationCost', amountMilli: -cost, staminaMilli: actor.staminaMilli },
+      });
+      const activation = this.emit({
+        phase: 'activation', type: 'activation', source: itemSource, targetCombatantId: timer.actorId,
+        parentEventId: resource?.eventId, tags: ['regular-activation'],
+        data: { activationKind: 'regular', staminaCostMilli: cost, staminaMilli: actor.staminaMilli },
+      });
+      if (!activation) return;
+      const stats = actor.itemStats.get(timer.item.instanceId)!;
+      if (!this.incrementStat(stats, 'acceptedActivations', 1, itemSource) ||
+          !this.incrementStat(stats, 'regularActivations', 1, itemSource)) return;
+      const ordinal = (actor.activationOrdinals.get(timer.item.instanceId) ?? 0) + 1;
+      actor.activationOrdinals.set(timer.item.instanceId, ordinal);
+      this.randomRootKeys.set(activation.eventId, JSON.stringify(['activation', timer.actorId, timer.item.instanceId, ordinal]));
+      accepted.push({ actorId: timer.actorId, item: timer.item, activationEventId: activation.eventId });
+    }
+  }
+
+  private scheduleR2BActivations(
+    accepted: readonly AcceptedActivation[],
+    pendingScheduleLogs: readonly ScheduledEventLog[],
+  ): void {
+    for (const acceptedActivation of [...accepted].sort((left, right) =>
+      compareStableIds(left.actorId, right.actorId) || compareStableIds(left.item.instanceId, right.item.instanceId))) {
+      const actor = this.actorById.get(acceptedActivation.actorId)!;
+      const item = acceptedActivation.item;
+      const cooldown = this.effectiveCooldown(actor, item);
+      if (cooldown === undefined) return;
+      const nextAtMs = this.safeTimeAdd(this.timeMs, cooldown, this.itemSource(actor.snapshot.combatantId, item));
+      if (nextAtMs === undefined) return;
+      const scheduled = this.emit({
+        phase: 'scheduler', type: 'itemTimerScheduled', source: this.itemSource(actor.snapshot.combatantId, item),
+        rootEventId: acceptedActivation.activationEventId, parentEventId: acceptedActivation.activationEventId,
+        data: { dueAtMs: nextAtMs, cooldownMs: cooldown, reason: 'activation' },
+      });
+      if (!scheduled) return;
+      if (!this.consumeWork(this.itemSource(actor.snapshot.combatantId, item))) return;
+      this.setTimer(actor.snapshot.combatantId, item, nextAtMs);
+    }
+    for (const scheduled of [...pendingScheduleLogs].sort((left, right) =>
+      compareStableIds(left.actorId, right.actorId) || compareStableIds(left.item.instanceId, right.item.instanceId))) {
+      this.emit({
+        phase: 'scheduler', type: 'itemTimerScheduled', source: this.itemSource(scheduled.actorId, scheduled.item),
+        parentEventId: scheduled.parentEventId,
+        data: { dueAtMs: scheduled.dueAtMs, reason: scheduled.retry ? 'stamina-retry' : 'activation' },
+      });
+      if (!this.consumeWork(this.itemSource(scheduled.actorId, scheduled.item))) return;
+    }
+  }
+
+  private collectR2BStatusTicks(actions: PendingAction[]): void {
+    const dueStatuses: R2BRuntimeStatus[] = [];
+    for (const actor of this.actors) {
+      const source: EventSource = { combatantId: actor.snapshot.combatantId };
+      if (!this.consumeWorkUnits(actor.statuses.size, source)) return;
+      for (const status of actor.statuses.values()) {
+        if (status.version === 'r2b' && status.nextTickMs === this.timeMs) dueStatuses.push(status);
+      }
+    }
+    if (!this.chargeStableStatusSort(dueStatuses, dueStatuses[0]?.source)) return;
+    dueStatuses.sort((left, right) => compareStableIds(left.targetId, right.targetId) || compareStableIds(left.key, right.key));
+    for (const status of dueStatuses) {
+      if (!this.consumeWork(status.source)) return;
+      const definition = this.statusDefinition(status.status);
+      if (!definition || (definition.behavior !== 'periodicDamage' && definition.behavior !== 'periodicHeal')) {
+        this.fail('INVALID_RUNTIME_STATE', 'A nonperiodic status was scheduled for a tick.', status.source);
+        return;
+      }
+      const amount = this.safeMultiply(status.stacks, definition.amountPerStackMilli, status.source);
+      if (amount === undefined) return;
+      const nextTickMs = this.safeTimeAdd(this.timeMs, definition.tickIntervalMs, status.source);
+      if (nextTickMs === undefined) return;
+      const stacksRemoved = Math.min(status.stacks, definition.stackLossPerTick);
+      const stacksAfter = status.stacks - stacksRemoved;
+      const tick = this.emit({
+        phase: 'primary', type: 'statusTick', source: status.source, targetCombatantId: status.targetId,
+        parentEventId: status.appliedEventId, tags: ['status', status.status],
+        data: {
+          status: status.status,
+          stacksBefore: status.stacks,
+          stacksRemoved,
+          stacksAfter,
+          tickAmountMilli: amount,
+          ...(definition.behavior === 'periodicDamage' && { damageType: definition.damageType }),
+          healing: definition.behavior === 'periodicHeal',
+          tickIntervalMs: definition.tickIntervalMs,
+          nextTickMs,
+          expiresAtMs: status.expiresAtMs,
+        },
+      });
+      if (!tick) return;
+      const sourceStats = this.itemStatsFor(status.source);
+      if (sourceStats && !this.incrementStat(sourceStats, 'statusTicks', 1, status.source)) return;
+      const target = this.actorById.get(status.targetId)!;
+      target.statuses.set(status.key, { ...status, stacks: stacksAfter, nextTickMs });
+
+      const sourceActorId = this.sourceActorId(status.source);
+      const actorDirection: ActionTarget = status.targetId === sourceActorId ? 'self' : 'opponent';
+      const action: CombatAction = definition.behavior === 'periodicDamage'
+        ? { type: 'damage', target: actorDirection, damageType: definition.damageType, amountMilli: amount, allowReactions: true }
+        : { type: 'heal', target: actorDirection, amountMilli: amount };
+      actions.push({
+        actorId: sourceActorId,
+        targetId: status.targetId,
+        source: status.source,
+        action,
+        phase: 'primary',
+        rootEventId: tick.eventId,
+        parentEventId: tick.eventId,
+        randomKey: JSON.stringify(['status-tick', sourceKey(status.source), status.targetId, this.timeMs]),
+      });
+    }
+  }
+
+  private statusDefinition(status: BattleStatusId): BattleStatusDefinition | undefined {
+    return this.rules.statusDefinitions?.find(definition => definition.status === status);
+  }
+
+  private expireR2BStatusesBeforeTime(): void {
+    for (const actor of this.actors) {
+      const source: EventSource = { combatantId: actor.snapshot.combatantId };
+      if (!this.consumeWorkUnits(actor.statuses.size, source)) return;
+      const expired = [...actor.statuses.values()]
+        .filter((status): status is R2BRuntimeStatus => status.version === 'r2b' && status.expiresAtMs < this.timeMs);
+      if (!this.chargeStableStatusSort(expired, source)) return;
+      expired.sort((left, right) => compareStableIds(left.key, right.key));
+      for (const status of expired) {
+        if (!this.consumeWork(status.source)) return;
+        actor.statuses.delete(status.key);
+        this.emit({
+          phase: 'expiry', type: 'statusExpired', source: status.source, targetCombatantId: status.targetId,
+          rootEventId: status.rootEventId, parentEventId: status.appliedEventId, tags: ['status', status.status],
+          data: {
+            status: status.status,
+            stacksRemaining: status.stacks,
+            expiredAtMs: this.timeMs,
+            reason: status.stacks <= 0 ? 'stacksDepleted' : 'durationEnded',
+          },
+        });
+      }
+    }
+  }
+
+  private expireR2BStatusesAtBoundary(): void {
+    for (const actor of this.actors) {
+      const source: EventSource = { combatantId: actor.snapshot.combatantId };
+      if (!this.consumeWorkUnits(actor.statuses.size, source)) return;
+      const expired = [...actor.statuses.values()]
+        .filter((status): status is R2BRuntimeStatus => status.version === 'r2b' &&
+          (status.stacks <= 0 || status.expiresAtMs <= this.timeMs));
+      if (!this.chargeStableStatusSort(expired, source)) return;
+      expired.sort((left, right) => compareStableIds(left.key, right.key));
+      for (const status of expired) {
+        if (!this.consumeWork(status.source)) return;
+        actor.statuses.delete(status.key);
+        this.emit({
+          phase: 'expiry', type: 'statusExpired', source: status.source, targetCombatantId: status.targetId,
+          rootEventId: status.rootEventId, parentEventId: status.appliedEventId, tags: ['status', status.status],
+          data: {
+            status: status.status,
+            stacksRemaining: status.stacks,
+            expiredAtMs: this.timeMs,
+            reason: status.stacks <= 0 ? 'stacksDepleted' : 'durationEnded',
+          },
+        });
+      }
+    }
+  }
+
+  private totalChillSlowBps(actor: RuntimeActor): bigint {
+    let total = 0n;
+    for (const status of actor.statuses.values()) {
+      if (!this.consumeWork(status.source)) return 0n;
+      if (status.version !== 'r2b' || status.status !== 'chill' || status.stacks <= 0 || status.expiresAtMs <= this.timeMs) continue;
+      const definition = this.statusDefinition('chill');
+      if (!definition || definition.behavior !== 'slow') {
+        this.fail('INVALID_RUNTIME_STATE', 'R2B Chill is missing its validated slow profile.', status.source);
+        return 0n;
+      }
+      total += BigInt(status.stacks) * BigInt(definition.slowBpsPerStack);
+    }
+    return total;
+  }
+
+  private triggerFactFromEvent(event: BattleEvent): TriggerFact | undefined {
+    const base = {
+      eventId: event.eventId,
+      timeMs: event.timeMs,
+      rootEventId: event.rootEventId,
+      ...(event.parentEventId && { parentEventId: event.parentEventId }),
+      tags: event.tags,
+    };
+    switch (event.type) {
+      case 'battleStart':
+        return { ...base, kind: 'battleStart' };
+      case 'activation': {
+        const activationKind = event.data.activationKind;
+        if (activationKind !== 'regular' && activationKind !== 'extra') return undefined;
+        if (!event.targetCombatantId) return undefined;
+        return {
+          ...base, kind: 'activation', source: event.source, targetCombatantId: event.targetCombatantId, activationKind,
+        };
+      }
+      case 'damage':
+        if (!event.targetCombatantId || typeof event.data.damageType !== 'string' ||
+            typeof event.data.rawAmountMilli !== 'number' || typeof event.data.effectiveHpDamageMilli !== 'number' ||
+            typeof event.data.armorAbsorbedMilli !== 'number' || typeof event.data.overkillMilli !== 'number') return undefined;
+        return {
+          ...base,
+          kind: 'damage',
+          source: event.source,
+          targetCombatantId: event.targetCombatantId,
+          damageType: event.data.damageType as Extract<TriggerFact, { kind: 'damage' }>['damageType'],
+          rawDamageMilli: event.data.rawAmountMilli,
+          effectiveHpDamageMilli: event.data.effectiveHpDamageMilli,
+          armorAbsorbedMilli: event.data.armorAbsorbedMilli,
+          overkillMilli: event.data.overkillMilli,
+          allowReactions: event.data.allowReactions === true,
+        };
+      case 'armorGained':
+        if (!event.targetCombatantId || typeof event.data.amountMilli !== 'number') return undefined;
+        return {
+          ...base, kind: 'armor', source: event.source, targetCombatantId: event.targetCombatantId,
+          armorGainedMilli: event.data.amountMilli,
+        };
+      case 'healing':
+        if (!event.targetCombatantId || typeof event.data.effectiveHealingMilli !== 'number' ||
+            typeof event.data.overhealMilli !== 'number') return undefined;
+        return {
+          ...base, kind: 'heal', source: event.source, targetCombatantId: event.targetCombatantId,
+          effectiveHealingMilli: event.data.effectiveHealingMilli, overhealMilli: event.data.overhealMilli,
+        };
+      case 'statusApplied':
+        if (!event.targetCombatantId || typeof event.data.status !== 'string' ||
+            typeof event.data.stacksAdded !== 'number' || typeof event.data.stacksTotal !== 'number') return undefined;
+        return {
+          ...base, kind: 'statusApply', source: event.source, targetCombatantId: event.targetCombatantId,
+          status: event.data.status as BattleStatusId,
+          statusStacksAdded: event.data.stacksAdded,
+          statusStacksTotal: event.data.stacksTotal,
+        };
+      case 'statusTick':
+        if (!event.targetCombatantId || typeof event.data.status !== 'string' ||
+            typeof event.data.stacksBefore !== 'number' || typeof event.data.tickAmountMilli !== 'number' ||
+            typeof event.data.healing !== 'boolean') return undefined;
+        return {
+          ...base, kind: 'statusTick', source: event.source, targetCombatantId: event.targetCombatantId,
+          status: event.data.status as BattleStatusId,
+          statusStacksAtTick: event.data.stacksBefore,
+          tickAmountMilli: event.data.tickAmountMilli,
+          ...(typeof event.data.damageType === 'string' && {
+            damageType: event.data.damageType as Extract<TriggerFact, { kind: 'damage' }>['damageType'],
+          }),
+          healing: event.data.healing,
+        };
+      default:
+        return undefined;
+    }
+  }
+
+  private triggerFactsFromEvents(startIndex: number): TriggerFact[] {
+    const facts: TriggerFact[] = [];
+    for (let index = startIndex; index < this.events.length; index++) {
+      if (!this.consumeWork(this.events[index].source)) return facts;
+      const fact = this.triggerFactFromEvent(this.events[index]);
+      if (fact) facts.push(fact);
+    }
+    return facts.sort((left, right) => compareStableIds(left.rootEventId, right.rootEventId) ||
+      compareOptionalSources(this.triggerFactSource(left), this.triggerFactSource(right)) ||
+      compareStableIds(left.eventId, right.eventId));
+  }
+
+  private triggerFactSource(fact: TriggerFact): EventSource | undefined {
+    return fact.kind === 'battleStart' ? undefined : fact.source;
+  }
+
+  private triggerView(actor: RuntimeActor): TriggerCombatantView {
+    const statuses = [...actor.statuses.values()]
+      .filter((status): status is R2BRuntimeStatus => status.version === 'r2b' && status.stacks > 0)
+      .sort((left, right) => compareStableIds(left.key, right.key))
+      .map(status => Object.freeze({ status: status.status, stacks: status.stacks }));
+    return Object.freeze({
+      combatantId: actor.snapshot.combatantId,
+      hpMilli: actor.hpMilli,
+      maxHpMilli: actor.snapshot.resolvedStats.maxHpMilli,
+      staminaMilli: actor.staminaMilli,
+      armorMilli: actor.armorMilli,
+      statuses: Object.freeze(statuses),
+      inventory: actor.snapshot.inventory,
+    });
+  }
+
+  private chargeTriggerViewWork(actor: RuntimeActor): boolean {
+    const statusCount = actor.statuses.size;
+    const source: EventSource = { combatantId: actor.snapshot.combatantId };
+    if (!this.consumeWorkUnits(2 * statusCount, source)) return false;
+    return this.chargeStableStatusSort([...actor.statuses.values()], source);
+  }
+
+  private chargeStableStatusSort(statuses: readonly { readonly key: string; readonly targetId?: string }[], source?: EventSource): boolean {
+    if (!this.consumeWorkUnits(statuses.length, source)) return false;
+    let stringCharacters = 0;
+    let maxSortKeyLength = 0;
+    for (const status of statuses) {
+      const sortKeyLength = status.key.length + (status.targetId?.length ?? 0);
+      stringCharacters += sortKeyLength;
+      maxSortKeyLength = Math.max(maxSortKeyLength, sortKeyLength);
+    }
+    const sortUnits = statuses.length < 2 ? 0 : statuses.length * Math.ceil(Math.log2(statuses.length)) * maxSortKeyLength;
+    return this.consumeWorkUnits(stringCharacters + sortUnits, source);
+  }
+
+  private processR2BReactionWaves(initialFacts: readonly TriggerFact[]): void {
+    let pendingFacts = [...initialFacts];
+    while (pendingFacts.length > 0 && !this.failure && !this.outcome) {
+      pendingFacts.sort((left, right) => compareStableIds(left.rootEventId, right.rootEventId) ||
+        compareOptionalSources(this.triggerFactSource(left), this.triggerFactSource(right)) ||
+        compareStableIds(left.eventId, right.eventId));
+      const currentRoots = new Set(pendingFacts.map(fact => fact.rootEventId));
+      const waveEventStart = this.events.length;
+      const views = new Map<string, TriggerCombatantView>();
+      for (const actor of this.actors) {
+        if (!this.chargeTriggerViewWork(actor)) return;
+        views.set(actor.snapshot.combatantId, this.triggerView(actor));
+      }
+      const actions: PendingAction[] = [];
+      const extraRequests: R2BExtraActivationRequest[] = [];
+
+      for (const fact of pendingFacts) {
+        if (!this.consumeWork(this.triggerFactSource(fact))) return;
+        for (const actor of this.actors) {
+          for (const item of [...actor.itemById.values()].sort((left, right) => compareStableIds(left.instanceId, right.instanceId))) {
+            for (const effect of item.effects) {
+              const listenerSource = this.itemSource(actor.snapshot.combatantId, item, effect.id);
+              if (!this.consumeWork(listenerSource)) return;
+              const listener: TriggerListenerIdentity = {
+                combatantId: actor.snapshot.combatantId,
+                itemInstanceId: item.instanceId,
+                effectId: effect.id,
+              };
+              if (!matchesTrigger(effect.trigger, fact, listener)) continue;
+              const opponent = this.actors.find(candidate => candidate !== actor);
+              if (!opponent) {
+                this.fail('INVALID_RUNTIME_STATE', 'R2B trigger evaluation requires exactly two combatants.', listenerSource);
+                return;
+              }
+              const context: TriggerContext = {
+                listener,
+                fact,
+                owner: views.get(actor.snapshot.combatantId)!,
+                opponent: views.get(opponent.snapshot.combatantId)!,
+                content: this.content,
+                consumeWork: units => this.consumeWorkUnits(units, listenerSource),
+              };
+              const candidate: R2BCandidate = {
+                fact,
+                listener: item,
+                ownerId: actor.snapshot.combatantId,
+                effect,
+                identity: effectIdentity(listener.combatantId, listener.itemInstanceId, listener.effectId),
+              };
+              this.evaluateR2BCandidate(candidate, context, actions, extraRequests);
+              if (this.failure) return;
+            }
+          }
+        }
+      }
+
+      this.applyActions(actions.sort(comparePending), 'reaction');
+      if (this.failure) return;
+      this.processR2BExtraActivationRequests(extraRequests);
+      if (this.failure) return;
+
+      // Events from this batch (including accepted extra activations) must
+      // produce their trigger facts before the causal wave can become terminal.
+      const nextFacts = this.triggerFactsFromEvents(waveEventStart);
+      if (this.failure) return;
+      const nextRoots = new Set(nextFacts.map(fact => fact.rootEventId));
+      for (const rootEventId of currentRoots) {
+        if (!nextRoots.has(rootEventId)) this.releaseR2BRoot(rootEventId);
+      }
+      pendingFacts = nextFacts;
+    }
+  }
+
+  private evaluateR2BCandidate(
+    candidate: R2BCandidate,
+    context: TriggerContext,
+    actions: PendingAction[],
+    extraRequests: R2BExtraActivationRequest[],
+  ): void {
+    const source = this.itemSource(candidate.ownerId, candidate.listener, candidate.effect.id);
+    const rootWork = (this.rootReactionWork.get(candidate.fact.rootEventId) ?? 0) + 1;
+    this.rootReactionWork.set(candidate.fact.rootEventId, rootWork);
+    if (rootWork > this.rules.maxReactionsPerRoot) {
+      this.fail('REACTION_BUDGET_EXCEEDED', 'R2B reaction-check budget exceeded for causal root ' + candidate.fact.rootEventId + '.', source);
+      return;
+    }
+    if (!this.consumeWork(source)) return;
+
+    const rootStates = this.r2bResolvedListeners.get(candidate.fact.rootEventId) ?? new Map<string, string>();
+    this.r2bResolvedListeners.set(candidate.fact.rootEventId, rootStates);
+    const priorResolution = rootStates.get(candidate.identity);
+    if (priorResolution) {
+      this.emitR2BSuppressed(candidate, 'rootGuard', undefined, priorResolution);
+      return;
+    }
+
+    for (const _condition of candidate.effect.conditions ?? []) {
+      if (!this.consumeWork(source)) return;
+    }
+    const report = evaluateConditions(candidate.effect.conditions, context);
+    if (this.failure) return;
+    if (!report.passed) {
+      this.emitR2BSuppressed(candidate, 'conditionFailed', report);
+      return;
+    }
+
+    const action = candidate.effect.action;
+    const extraTargets = action.type === 'triggerItem' ? this.resolveR2BExtraTargets(candidate, action) : undefined;
+    if (this.failure) return;
+    if (action.type === 'triggerItem' && (!extraTargets || extraTargets.length === 0)) {
+      this.emitR2BSuppressed(candidate, 'noTarget', report);
+      return;
+    }
+
+    const readyAt = this.r2bInternalCooldowns.get(candidate.identity);
+    if (readyAt !== undefined && readyAt > this.timeMs) {
+      rootStates.set(candidate.identity, 'internalCooldown');
+      this.emitR2BSuppressed(candidate, 'internalCooldown', report);
+      return;
+    }
+
+    let chanceRollBps: number | undefined;
+    if (candidate.effect.chanceBps !== undefined) {
+      const chanceKey = JSON.stringify([
+        'r2b-proc', this.spec.seed, candidate.fact.rootEventId,
+        candidate.ownerId, candidate.listener.instanceId, candidate.effect.id,
+      ]);
+      chanceRollBps = keyedRandomInclusive(this.spec.seed, chanceKey, 0, BASIS_POINT_SCALE - 1);
+      if (chanceRollBps >= candidate.effect.chanceBps) {
+        rootStates.set(candidate.identity, 'chanceFailed');
+        this.emitR2BSuppressed(candidate, 'chanceFailed', report, undefined, chanceRollBps);
+        return;
+      }
+    }
+
+    const cooldownMs = candidate.effect.internalCooldownMs;
+    let readyAtMs: number | undefined;
+    if (cooldownMs !== undefined) {
+      readyAtMs = this.safeTimeAdd(this.timeMs, cooldownMs, source);
+      if (readyAtMs === undefined) return;
+    }
+    const triggered = this.emit({
+      phase: 'reaction', type: 'reactionTriggered', source, targetCombatantId: context.owner.combatantId,
+      rootEventId: candidate.fact.rootEventId, parentEventId: candidate.fact.eventId,
+      tags: ['reaction', candidate.effect.trigger],
+      data: {
+        trigger: candidate.effect.trigger,
+        triggerEventId: candidate.fact.eventId,
+        conditionsPassed: true,
+        conditionResults: canonicalJson(report.evaluations),
+        ...(candidate.effect.chanceBps !== undefined && { chanceBps: candidate.effect.chanceBps }),
+        ...(chanceRollBps !== undefined && { chanceRollBps }),
+      },
+    });
+    if (!triggered) return;
+    rootStates.set(candidate.identity, 'accepted');
+    if (readyAtMs !== undefined) this.r2bInternalCooldowns.set(candidate.identity, readyAtMs);
+    const stats = this.actorById.get(candidate.ownerId)?.itemStats.get(candidate.listener.instanceId);
+    if (!stats || !this.incrementStat(stats, 'reactions', 1, source) ||
+        !this.incrementStat(stats, 'acceptedReactions', 1, source)) {
+      if (!this.failure) this.fail('INVALID_RUNTIME_STATE', 'A trigger listener had no item statistics entry.', source);
+      return;
+    }
+
+    if (action.type === 'triggerItem') {
+      for (const targetItem of extraTargets ?? []) {
+        extraRequests.push({
+          fact: candidate.fact,
+          ownerId: candidate.ownerId,
+          sourceItem: candidate.listener,
+          effect: candidate.effect,
+          reactionEventId: triggered.eventId,
+          targetItem,
+        });
+      }
+      return;
+    }
+    const pending = this.makeR2BPendingAction(candidate, action, triggered.eventId, context);
+    if (pending) actions.push(pending);
+  }
+
+  private emitR2BSuppressed(
+    candidate: R2BCandidate,
+    reason: string,
+    report?: ConditionReport,
+    priorResolution?: string,
+    chanceRollBps?: number,
+  ): void {
+    const source = this.itemSource(candidate.ownerId, candidate.listener, candidate.effect.id);
+    const suppressed = this.emit({
+      phase: 'reaction', type: 'reactionSuppressed', source,
+      targetCombatantId: candidate.fact.kind === 'battleStart' ? candidate.ownerId : candidate.fact.targetCombatantId,
+      rootEventId: candidate.fact.rootEventId, parentEventId: candidate.fact.eventId,
+      tags: ['reaction', 'suppressed'],
+      data: {
+        trigger: candidate.effect.trigger,
+        triggerEventId: candidate.fact.eventId,
+        reason,
+        ...(report && { conditionsPassed: report.passed, conditionResults: canonicalJson(report.evaluations) }),
+        ...(priorResolution && { priorResolution }),
+        ...(candidate.effect.chanceBps !== undefined && { chanceBps: candidate.effect.chanceBps }),
+        ...(chanceRollBps !== undefined && { chanceRollBps }),
+      },
+    });
+    if (!suppressed) return;
+    const stats = this.actorById.get(candidate.ownerId)?.itemStats.get(candidate.listener.instanceId);
+    if (stats) this.incrementStat(stats, 'suppressedReactions', 1, source);
+  }
+
+  private resolveR2BExtraTargets(
+    candidate: R2BCandidate,
+    action: Extract<R2BCombatAction, { type: 'triggerItem' }>,
+  ): readonly ResolvedBattleItem[] {
+    const owner = this.actorById.get(candidate.ownerId);
+    if (!owner) {
+      this.fail('INVALID_RUNTIME_STATE', 'An extra-activation listener has no owner combatant.', this.itemSource(candidate.ownerId, candidate.listener, candidate.effect.id));
+      return [];
+    }
+    const source = this.itemSource(candidate.ownerId, candidate.listener, candidate.effect.id);
+    const result = resolveTriggerItemTargets(
+      owner.snapshot.inventory,
+      this.content,
+      candidate.listener.instanceId,
+      action,
+      owner.snapshot.activeItems,
+      units => this.consumeWorkUnits(units, source),
+    );
+    if (!result.ok) {
+      if (result.code === 'WORK_BUDGET_EXCEEDED') return [];
+      this.fail('INVALID_RUNTIME_STATE', 'An R2B triggerItem selector failed: ' + result.diagnostic,
+        source);
+      return [];
+    }
+    return result.value.flatMap(instanceId => {
+      const item = owner.itemById.get(instanceId);
+      return item ? [item] : [];
+    });
+  }
+
+  private processR2BExtraActivationRequests(requests: readonly R2BExtraActivationRequest[]): void {
+    const ordered = [...requests].sort((left, right) =>
+      compareStableIds(left.ownerId, right.ownerId) ||
+      compareStableIds(left.sourceItem.instanceId, right.sourceItem.instanceId) ||
+      compareStableIds(left.effect.id, right.effect.id) ||
+      compareStableIds(left.targetItem.instanceId, right.targetItem.instanceId) ||
+      compareStableIds(left.fact.rootEventId, right.fact.rootEventId));
+
+    for (const request of ordered) {
+      const source = this.itemSource(request.ownerId, request.sourceItem, request.effect.id);
+      if (!this.consumeWork(source)) return;
+      const actor = this.actorById.get(request.ownerId);
+      if (!actor) {
+        this.fail('INVALID_RUNTIME_STATE', 'An extra activation request has no owner combatant.', source);
+        return;
+      }
+      const rootId = request.fact.rootEventId;
+      const reservedTargets = this.r2bExtraTargets.get(rootId) ?? new Set<string>();
+      this.r2bExtraTargets.set(rootId, reservedTargets);
+      const targetKey = JSON.stringify([request.ownerId, request.targetItem.instanceId]);
+      const duplicateTarget = reservedTargets.has(targetKey);
+      // The target reservation intentionally precedes the stamina check. A failed
+      // request cannot retry within this causal root.
+      if (!duplicateTarget) reservedTargets.add(targetKey);
+
+      const staminaBefore = actor.staminaMilli;
+      const insufficientStamina = !duplicateTarget && staminaBefore < request.targetItem.staminaCostMilli;
+      const result = duplicateTarget || insufficientStamina ? 'rejected' : 'accepted';
+      const reason = duplicateTarget ? 'targetAlreadyActivatedForRoot' :
+        insufficientStamina ? 'insufficientStamina' : undefined;
+      const requested = this.emit({
+        phase: 'reaction', type: 'extraActivationRequested', source,
+        targetCombatantId: request.ownerId,
+        rootEventId: rootId,
+        parentEventId: request.reactionEventId,
+        tags: ['extra-activation-request'],
+        data: {
+          targetItemInstanceId: request.targetItem.instanceId,
+          targetDefinitionId: request.targetItem.definitionId,
+          staminaCostMilli: request.targetItem.staminaCostMilli,
+          staminaBeforeMilli: staminaBefore,
+          result,
+          ...(reason && { reason }),
+        },
+      });
+      if (!requested) return;
+
+      const stats = actor.itemStats.get(request.targetItem.instanceId);
+      if (!stats) {
+        this.fail('INVALID_RUNTIME_STATE', 'An extra activation target has no item statistics entry.',
+          this.itemSource(request.ownerId, request.targetItem));
+        return;
+      }
+      const targetSource = this.itemSource(request.ownerId, request.targetItem);
+      if (duplicateTarget) {
+        const rejected = this.emit({
+          phase: 'reaction', type: 'activationRejected', source: targetSource,
+          targetCombatantId: request.ownerId,
+          rootEventId: rootId,
+          parentEventId: requested.eventId,
+          tags: ['extra-activation', 'root-guard'],
+          data: {
+            activationKind: 'extra',
+            reason: 'targetAlreadyActivatedForRoot',
+            requiredMilli: request.targetItem.staminaCostMilli,
+            availableMilli: staminaBefore,
+            retry: false,
+          },
+        });
+        if (!rejected || !this.incrementStat(stats, 'rejectedExtraActivations', 1, targetSource) ||
+            !this.incrementStat(stats, 'failedActivationAttempts', 1, targetSource)) return;
+        continue;
+      }
+
+      if (insufficientStamina) {
+        const rejected = this.emit({
+          phase: 'reaction', type: 'activationRejected', source: targetSource,
+          targetCombatantId: request.ownerId,
+          rootEventId: rootId,
+          parentEventId: requested.eventId,
+          tags: ['extra-activation'],
+          data: {
+            activationKind: 'extra',
+            reason: 'insufficientStamina',
+            requiredMilli: request.targetItem.staminaCostMilli,
+            availableMilli: staminaBefore,
+            retry: false,
+          },
+        });
+        if (!rejected || !this.incrementStat(stats, 'rejectedExtraActivations', 1, targetSource) ||
+            !this.incrementStat(stats, 'failedActivationAttempts', 1, targetSource)) return;
+        continue;
+      }
+
+      actor.staminaMilli -= request.targetItem.staminaCostMilli;
+      const resource = this.emit({
+        phase: 'reaction', type: 'resourceChanged', source: targetSource,
+        targetCombatantId: request.ownerId, rootEventId: rootId, parentEventId: requested.eventId,
+        tags: ['extra-activation'],
+        data: {
+          resource: 'stamina', reason: 'extraActivationCost',
+          amountMilli: -request.targetItem.staminaCostMilli,
+          staminaMilli: actor.staminaMilli,
+        },
+      });
+      const activation = this.emit({
+        phase: 'reaction', type: 'activation', source: targetSource,
+        targetCombatantId: request.ownerId, rootEventId: rootId,
+        parentEventId: resource?.eventId ?? requested.eventId,
+        tags: ['extra-activation'],
+        data: {
+          activationKind: 'extra',
+          staminaCostMilli: request.targetItem.staminaCostMilli,
+          staminaMilli: actor.staminaMilli,
+          triggerRequestEventId: requested.eventId,
+        },
+      });
+      if (!activation) return;
+      const ordinal = (actor.activationOrdinals.get(request.targetItem.instanceId) ?? 0) + 1;
+      actor.activationOrdinals.set(request.targetItem.instanceId, ordinal);
+      this.randomRootKeys.set(activation.eventId, JSON.stringify([
+        'extra-activation', rootId, request.ownerId, request.sourceItem.instanceId,
+        request.effect.id, request.targetItem.instanceId, ordinal,
+      ]));
+      if (!this.incrementStat(stats, 'acceptedActivations', 1, targetSource) ||
+          !this.incrementStat(stats, 'extraActivations', 1, targetSource)) return;
+    }
+  }
+
+  private releaseR2BRoot(rootEventId: string): void {
+    this.r2bResolvedListeners.delete(rootEventId);
+    this.r2bExtraTargets.delete(rootEventId);
+    this.rootReactionWork.delete(rootEventId);
+  }
+
+  private makeR2BPendingAction(
+    candidate: R2BCandidate,
+    action: CombatAction,
+    reactionEventId: string,
+    context: TriggerContext,
+  ): PendingAction | undefined {
+    const source = this.itemSource(candidate.ownerId, candidate.listener, candidate.effect.id);
+    if (action.type === 'triggerItem') {
+      this.fail('INVALID_RUNTIME_STATE', 'triggerItem escaped its request-resolution path.', source);
+      return undefined;
+    }
+
+    let resolvedAction: Exclude<CombatAction, Extract<R2BCombatAction, { type: 'convertStat' | 'triggerItem' }>> = action as Exclude<CombatAction, Extract<R2BCombatAction, { type: 'convertStat' | 'triggerItem' }>>;
+    let parentEventId = reactionEventId;
+    if (action.type === 'convertStat') {
+      let inputValue: number;
+      switch (action.source.type) {
+        case 'ownerArmor':
+          inputValue = context.owner.armorMilli;
+          break;
+        case 'eventEffectiveHealing':
+          if (context.fact.kind !== 'heal') {
+            this.fail('INVALID_RUNTIME_STATE', 'eventEffectiveHealing conversion did not originate from an onHeal fact.', source);
+            return undefined;
+          }
+          inputValue = context.fact.effectiveHealingMilli;
+          break;
+        case 'opponentStatusStacks': {
+          let stacks = 0n;
+          if (!this.consumeWorkUnits(context.opponent.statuses.length, source)) return undefined;
+          for (const status of context.opponent.statuses) {
+            if (status.status === action.source.status) stacks += BigInt(status.stacks);
+          }
+          const safeStacks = safeNumber(stacks);
+          if (safeStacks === undefined) {
+            this.fail('ARITHMETIC_OVERFLOW', 'Status stack conversion input exceeded safe integer representation.', source);
+            return undefined;
+          }
+          inputValue = safeStacks;
+          break;
+        }
+      }
+      const outputBig = (BigInt(inputValue) * BigInt(action.numerator)) / BigInt(action.denominator);
+      const outputMilli = safeNumber(outputBig);
+      if (outputMilli === undefined || outputMilli < 0) {
+        this.fail('ARITHMETIC_OVERFLOW', 'Stat conversion output exceeded safe integer representation.', source);
+        return undefined;
+      }
+      const targetId = this.resolveTarget(candidate.ownerId, action.output.target);
+      if (!targetId) {
+        this.fail('INVALID_RUNTIME_STATE', 'A stat conversion could not resolve its output target.', source);
+        return undefined;
+      }
+      const conversion = this.emit({
+        phase: 'reaction', type: 'conversionResolved', source, targetCombatantId: targetId,
+        rootEventId: candidate.fact.rootEventId, parentEventId: reactionEventId,
+        tags: ['conversion'],
+        data: {
+          conversionSource: action.source.type,
+          inputValue,
+          numerator: action.numerator,
+          denominator: action.denominator,
+          outputType: action.output.type,
+          outputMilli,
+          ...(action.source.type === 'opponentStatusStacks' && { status: action.source.status }),
+          ...(action.output.type === 'damage' && { damageType: action.output.damageType }),
+          target: action.output.target,
+        },
+      });
+      if (!conversion) return undefined;
+      parentEventId = conversion.eventId;
+      if (action.output.type === 'damage') {
+        resolvedAction = {
+          type: 'damage', target: action.output.target, damageType: action.output.damageType,
+          amountMilli: outputMilli, allowReactions: true,
+        };
+      } else if (action.output.type === 'grantArmor') {
+        resolvedAction = { type: 'grantArmor', target: action.output.target, amountMilli: outputMilli };
+      } else {
+        resolvedAction = { type: 'heal', target: action.output.target, amountMilli: outputMilli };
+      }
+      const stats = this.actorById.get(candidate.ownerId)?.itemStats.get(candidate.listener.instanceId);
+      if (!stats || !this.incrementStat(stats, 'conversionCount', 1, source) ||
+          (action.source.type === 'ownerArmor' && !this.incrementStat(stats, 'conversionInputArmorMilli', inputValue, source)) ||
+          (action.source.type === 'eventEffectiveHealing' && !this.incrementStat(stats, 'conversionInputHealingMilli', inputValue, source)) ||
+          (action.source.type === 'opponentStatusStacks' && !this.incrementStat(stats, 'conversionInputStatusStacks', inputValue, source)) ||
+          !this.incrementStat(stats, 'conversionOutputMilli', outputMilli, source)) {
+        if (!this.failure) this.fail('INVALID_RUNTIME_STATE', 'A conversion listener had no item statistics entry.', source);
+        return undefined;
+      }
+    } else if (!('target' in resolvedAction)) {
+      this.fail('INVALID_RUNTIME_STATE', 'An R2B-only action was not resolved at its reaction boundary.', source);
+      return undefined;
+    }
+
+    const target = this.resolveTarget(candidate.ownerId, resolvedAction.target);
+    if (!target) {
+      this.fail('INVALID_RUNTIME_STATE', 'A reaction action could not resolve its target.', source);
+      return undefined;
+    }
+    return {
+      actorId: candidate.ownerId,
+      targetId: target,
+      source,
+      action: resolvedAction,
+      phase: 'reaction',
+      rootEventId: candidate.fact.rootEventId,
+      parentEventId,
+      randomKey: JSON.stringify([
+        'r2b-reaction-action', this.spec.seed, candidate.fact.rootEventId,
+        candidate.ownerId, candidate.listener.instanceId, candidate.effect.id, candidate.fact.eventId,
+      ]),
+    };
   }
 
   private expireModifiers(): void {
@@ -521,7 +1519,8 @@ class BattleEngine {
   }
 
   private collectBurnTicks(actions: PendingAction[]): void {
-    const dueStatuses = this.actors.flatMap(actor => [...actor.statuses.values()].filter(status => status.nextTickMs === this.timeMs))
+    const dueStatuses = this.actors.flatMap(actor => [...actor.statuses.values()]
+      .filter((status): status is LegacyRuntimeStatus => status.version === 'legacy' && status.nextTickMs === this.timeMs))
       .sort((left, right) => compareStableIds(left.targetId, right.targetId) || compareStableIds(left.key, right.key));
     for (const status of dueStatuses) {
       if (!this.consumeWork(status.source)) return;
@@ -612,13 +1611,23 @@ class BattleEngine {
           this.applyArmor(pending, action.amountMilli, phase);
           break;
         case 'applyStatus':
-          this.applyBurn(pending, action, phase);
+          if ('damagePerStackMilli' in action) this.applyBurn(pending, action, phase);
+          else if (this.isR2B) this.applyR2BStatus(pending, action, phase);
+          else this.fail('INVALID_RUNTIME_STATE', 'An R2B status action reached a legacy ruleset.', pending.source);
           break;
         case 'modifyStat':
           this.applyModifier(pending, action, phase);
           break;
         case 'gainResource':
           this.applyResourceGain(pending, action.amountMilli, phase);
+          break;
+        case 'removeStatus':
+          if (this.isR2B) this.applyR2BStatusRemoval(pending, action, phase);
+          else this.fail('INVALID_RUNTIME_STATE', 'A status removal action reached a legacy ruleset.', pending.source);
+          break;
+        case 'convertStat':
+        case 'triggerItem':
+          this.fail('INVALID_RUNTIME_STATE', 'A deferred R2B action was not resolved at its reaction boundary.', pending.source);
           break;
       }
     }
@@ -823,6 +1832,10 @@ class BattleEngine {
     activationOrdinal?: number,
     randomScope?: string,
   ): PendingAction | undefined {
+    if (!('target' in effect.action)) {
+      this.fail('INVALID_RUNTIME_STATE', 'An R2B-only action reached the legacy effect path.', this.itemSource(actorId, item, effect.id));
+      return undefined;
+    }
     const target = this.resolveTarget(actorId, effect.action.target);
     if (!target) {
       this.fail('INVALID_RUNTIME_STATE', 'Battle action could not resolve its target.', this.itemSource(actorId, item, effect.id));
@@ -878,7 +1891,7 @@ class BattleEngine {
 
   private applyBurn(
     pending: PendingAction,
-    action: Extract<CombatAction, { type: 'applyStatus' }>,
+    action: LegacyApplyStatusAction,
     phase: 'primary' | 'reaction',
   ): void {
     const target = this.actorById.get(pending.targetId)!;
@@ -886,6 +1899,10 @@ class BattleEngine {
     const expiresAtMs = this.safeTimeAdd(this.timeMs, action.durationMs, pending.source);
     if (expiresAtMs === undefined) return;
     const old = target.statuses.get(key);
+    if (old && old.version !== 'legacy') {
+      this.fail('INVALID_RUNTIME_STATE', 'Legacy Burn state collided with an R2B status ledger entry.', pending.source);
+      return;
+    }
     const stacks = this.safeAdd(old?.stacks ?? 0, action.stacks, pending.source);
     if (stacks === undefined) return;
     const expiry = Math.max(old?.expiresAtMs ?? 0, expiresAtMs);
@@ -901,6 +1918,8 @@ class BattleEngine {
     const firstTickMs = old?.nextTickMs ?? this.safeTimeAdd(this.timeMs, action.tickIntervalMs, pending.source);
     if (firstTickMs === undefined) return;
     target.statuses.set(key, {
+      version: 'legacy',
+      status: 'burn',
       key,
       targetId: target.snapshot.combatantId,
       source: pending.source,
@@ -912,6 +1931,111 @@ class BattleEngine {
       rootEventId: old?.rootEventId ?? pending.rootEventId,
       appliedEventId: applied.eventId,
     });
+  }
+
+  private applyR2BStatus(
+    pending: PendingAction,
+    action: Extract<R2BCombatAction, { type: 'applyStatus' }>,
+    phase: 'primary' | 'reaction',
+  ): void {
+    const target = this.actorById.get(pending.targetId);
+    const definition = this.statusDefinition(action.status);
+    if (!target || !definition || !Number.isSafeInteger(action.stacks) || action.stacks <= 0) {
+      this.fail('INVALID_RUNTIME_STATE', 'R2B status action has no valid target, profile, or positive stack amount.', pending.source);
+      return;
+    }
+    const sourceCharacters = 'systemId' in pending.source
+      ? pending.source.systemId.length
+      : pending.source.combatantId.length + (pending.source.itemInstanceId?.length ?? 0) + (pending.source.effectId?.length ?? 0);
+    const statusIdentityWork = 2 * (target.snapshot.combatantId.length + action.status.length + sourceCharacters) + 16;
+    if (!this.consumeWorkUnits(statusIdentityWork, pending.source)) return;
+    const key = JSON.stringify(['r2b-status', target.snapshot.combatantId, action.status, sourceKey(pending.source)]);
+    const expiresAtMs = this.safeTimeAdd(this.timeMs, definition.durationMs, pending.source);
+    if (expiresAtMs === undefined) return;
+    const old = target.statuses.get(key);
+    if (old && old.version !== 'r2b') {
+      this.fail('INVALID_RUNTIME_STATE', 'R2B status state collided with a legacy status entry.', pending.source);
+      return;
+    }
+    const stacks = this.safeAdd(old?.stacks ?? 0, action.stacks, pending.source);
+    if (stacks === undefined) return;
+    let firstTickMs: number | undefined;
+    if (definition.behavior === 'periodicDamage' || definition.behavior === 'periodicHeal') {
+      firstTickMs = old?.nextTickMs ?? this.safeTimeAdd(this.timeMs, definition.tickIntervalMs, pending.source);
+      if (firstTickMs === undefined) return;
+    }
+    const applied = this.emit({
+      phase, type: 'statusApplied', source: pending.source, targetCombatantId: target.snapshot.combatantId,
+      rootEventId: pending.rootEventId, parentEventId: pending.parentEventId, tags: ['status', action.status],
+      data: {
+        status: action.status,
+        stacksAdded: action.stacks,
+        stacksTotal: stacks,
+        expiresAtMs,
+        ...(firstTickMs !== undefined && { nextTickMs: firstTickMs }),
+        refresh: old !== undefined,
+      },
+    });
+    if (!applied) return;
+    target.statuses.set(key, {
+      version: 'r2b',
+      status: action.status,
+      key,
+      targetId: target.snapshot.combatantId,
+      source: pending.source,
+      stacks,
+      expiresAtMs,
+      ...(firstTickMs !== undefined && { nextTickMs: firstTickMs }),
+      rootEventId: old?.rootEventId ?? pending.rootEventId,
+      appliedEventId: applied.eventId,
+    });
+    const stats = this.itemStatsFor(pending.source);
+    if (stats) this.incrementStat(stats, 'statusStacksAdded', action.stacks, pending.source);
+  }
+
+  private applyR2BStatusRemoval(
+    pending: PendingAction,
+    action: Extract<R2BCombatAction, { type: 'removeStatus' }>,
+    phase: 'primary' | 'reaction',
+  ): void {
+    const target = this.actorById.get(pending.targetId);
+    if (!target) {
+      this.fail('INVALID_RUNTIME_STATE', 'Status removal targeted a missing combatant.', pending.source);
+      return;
+    }
+    let remaining = action.stacks === 'all' ? undefined : BigInt(action.stacks);
+    if (!this.consumeWorkUnits(target.statuses.size, pending.source)) return;
+    const matches = [...target.statuses.values()]
+      .filter((status): status is R2BRuntimeStatus => status.version === 'r2b' && status.status === action.status);
+    if (!this.chargeStableStatusSort(matches, pending.source)) return;
+    matches.sort((left, right) => compareStableIds(left.key, right.key));
+    for (const status of matches) {
+      if (!this.consumeWork(pending.source)) return;
+      if (!this.consumeWorkUnits(status.key.length + sourceKey(status.source).length, pending.source)) return;
+      if (remaining === 0n) break;
+      const removed = remaining === undefined || remaining > BigInt(status.stacks)
+        ? status.stacks
+        : Number(remaining);
+      if (removed <= 0) continue;
+      const after = status.stacks - removed;
+      const removedEvent = this.emit({
+        phase, type: 'statusRemoved', source: pending.source, targetCombatantId: target.snapshot.combatantId,
+        rootEventId: pending.rootEventId, parentEventId: pending.parentEventId, tags: ['status', action.status],
+        data: {
+          status: action.status,
+          sourceStatusIdentity: sourceKey(status.source),
+          stacksBefore: status.stacks,
+          stacksRemoved: removed,
+          stacksAfter: after,
+        },
+      });
+      if (!removedEvent) return;
+      if (after === 0) target.statuses.delete(status.key);
+      else target.statuses.set(status.key, { ...status, stacks: after });
+      const stats = this.itemStatsFor(pending.source);
+      if (stats && !this.incrementStat(stats, 'statusStacksRemoved', removed, pending.source)) return;
+      if (remaining !== undefined) remaining -= BigInt(removed);
+    }
   }
 
   private applyModifier(
@@ -930,7 +2054,7 @@ class BattleEngine {
     const currentModifiers = [...target.modifiers.values()].filter(modifier => modifier.key !== key).map(modifier => modifier.amountBps);
     const totalRate = this.safeSum([target.snapshot.resolvedStats.activationRateBps, ...currentModifiers, action.amountBps], pending.source);
     if (totalRate === undefined) return;
-    const usesSpatialSynergies = this.spec.rulesetVersion === R2A_RULESET_VERSION;
+    const usesSpatialSynergies = this.spec.rulesetVersion === R2A_RULESET_VERSION || this.isR2B;
     if (!usesSpatialSynergies && totalRate <= -BASIS_POINT_SCALE) {
       this.fail('INVALID_RUNTIME_STATE', 'Activation-rate modifiers produced a nonpositive cooldown denominator.', pending.source);
       return;
@@ -964,7 +2088,7 @@ class BattleEngine {
       itemLocalRateBps,
     ], source);
     if (rate === undefined) return undefined;
-    if (this.spec.rulesetVersion !== R2A_RULESET_VERSION && rate <= -BASIS_POINT_SCALE) {
+    if (this.spec.rulesetVersion !== R2A_RULESET_VERSION && !this.isR2B && rate <= -BASIS_POINT_SCALE) {
       this.fail('INVALID_RUNTIME_STATE', 'Activation-rate total produced a nonpositive cooldown denominator.', source);
       return undefined;
     }
@@ -976,12 +2100,20 @@ class BattleEngine {
     const source = this.itemSource(actor.snapshot.combatantId, item);
     const rate = this.resolveActivationRate(actor, source);
     if (rate === undefined) return undefined;
-    const cooldown = resolveEffectiveCooldownMs(
-      item.cooldownMs,
-      rate,
-      item.synergyBonuses?.activationRateBps ?? 0,
-      this.rules.minCooldownMs,
-    );
+    const cooldown = this.isR2B
+      ? resolveEffectiveCooldownWithSlowMs(
+          item.cooldownMs,
+          rate,
+          item.synergyBonuses?.activationRateBps ?? 0,
+          this.totalChillSlowBps(actor),
+          this.rules.minCooldownMs,
+        )
+      : resolveEffectiveCooldownMs(
+          item.cooldownMs,
+          rate,
+          item.synergyBonuses?.activationRateBps ?? 0,
+          this.rules.minCooldownMs,
+        );
     if (!cooldown.ok) {
       this.fail(cooldown.code === 'ARITHMETIC_OVERFLOW' ? 'ARITHMETIC_OVERFLOW' : 'INVALID_RUNTIME_STATE', cooldown.diagnostic, source);
       return undefined;
@@ -998,6 +2130,12 @@ class BattleEngine {
 
   private finish(outcome: BattleOutcome): void {
     if (this.outcome || this.failure) return;
+    if (this.isR2B) {
+      const finalStates = this.actors.map(actor => this.endState(actor))
+        .sort((left, right) => compareStableIds(left.combatantId, right.combatantId));
+      if (this.failure) return;
+      this.r2bFinalStates = finalStates as [CombatantEndState, CombatantEndState];
+    }
     this.outcome = outcome;
     this.emit({ phase: 'terminal', type: 'battleEnd', data: {
       outcome: outcome.type,
@@ -1007,10 +2145,15 @@ class BattleEngine {
   }
 
   private endState(actor: RuntimeActor): CombatantEndState {
-    const statuses: ActiveStatusState[] = [...actor.statuses.values()].sort((left, right) => compareStableIds(left.key, right.key)).map(status => ({
-      status: 'burn', source: status.source, stacks: status.stacks, nextTickMs: status.nextTickMs,
-      ticksRemaining: Math.max(0, Math.floor((status.expiresAtMs - status.nextTickMs) / status.tickIntervalMs) + 1),
-    }));
+    const statuses: ActiveStatusState[] = this.isR2B
+      ? this.endR2BStatuses(actor)
+      : [...actor.statuses.values()]
+          .filter((status): status is LegacyRuntimeStatus => status.version === 'legacy')
+          .sort((left, right) => compareStableIds(left.key, right.key))
+          .map(status => ({
+            status: 'burn' as const, source: status.source, stacks: status.stacks, nextTickMs: status.nextTickMs,
+            ticksRemaining: Math.max(0, Math.floor((status.expiresAtMs - status.nextTickMs) / status.tickIntervalMs) + 1),
+          }));
     const rate = this.resolveActivationRate(actor) ?? actor.snapshot.resolvedStats.activationRateBps;
     return {
       combatantId: actor.snapshot.combatantId,
@@ -1022,6 +2165,26 @@ class BattleEngine {
       activationRateBps: rate,
       statuses,
     };
+  }
+
+  private endR2BStatuses(actor: RuntimeActor): ActiveStatusState[] {
+    if (this.failure) return [];
+    const source: EventSource = { combatantId: actor.snapshot.combatantId };
+    const ledgerSize = actor.statuses.size;
+    // Charge map materialization and filtering before reading the ledger.
+    if (!this.consumeWorkUnits(ledgerSize * 2, source)) return [];
+    const statuses = [...actor.statuses.values()]
+      .filter((status): status is R2BRuntimeStatus => status.version === 'r2b' && status.stacks > 0);
+    if (!this.chargeStableStatusSort(statuses, source)) return [];
+    if (!this.consumeWorkUnits(statuses.length, source)) return [];
+    statuses.sort((left, right) => compareStableIds(left.key, right.key));
+    return statuses.map(status => ({
+      status: status.status,
+      source: status.source,
+      stacks: status.stacks,
+      expiresAtMs: status.expiresAtMs,
+      ...(status.nextTickMs !== undefined && { nextTickMs: status.nextTickMs }),
+    }));
   }
 
   private emit(input: EventInput): BattleEvent | undefined {
@@ -1051,11 +2214,21 @@ class BattleEngine {
   }
 
   private consumeWork(source?: EventSource): boolean {
-    this.schedulerWork++;
-    if (this.schedulerWork > this.rules.maxSchedulerWork) {
+    return this.consumeWorkUnits(1, source);
+  }
+
+  private consumeWorkUnits(units: number, source?: EventSource): boolean {
+    if (Number.isNaN(units) || units < 0) {
+      this.fail('INVALID_RUNTIME_STATE', 'Deterministic scheduler work accounting received an invalid unit count.', source);
+      return false;
+    }
+    if (units === 0) return true;
+    if (!Number.isFinite(units) || units > this.rules.maxSchedulerWork - this.schedulerWork || !Number.isSafeInteger(units)) {
+      this.schedulerWork = this.rules.maxSchedulerWork + 1;
       this.fail('SCHEDULER_BUDGET_EXCEEDED', 'Deterministic scheduler work budget exceeded.', source);
       return false;
     }
+    this.schedulerWork += units;
     return true;
   }
 
@@ -1090,11 +2263,11 @@ class BattleEngine {
 
   private incrementStat(
     stats: MutableItemStats,
-    key: keyof Pick<MutableItemStats, 'acceptedActivations' | 'failedActivationAttempts' | 'rawDamageMilli' | 'armorAbsorbedMilli' | 'effectiveHpDamageMilli' | 'overkillMilli' | 'rawHealingMilli' | 'effectiveHealingMilli' | 'overhealMilli' | 'armorGeneratedMilli' | 'statusTicks' | 'reactions'>,
+    key: MutableItemStatKey,
     amount: number,
     source?: EventSource,
   ): boolean {
-    const next = this.safeAdd(stats[key], amount, source);
+    const next = this.safeAdd(stats[key] ?? 0, amount, source);
     if (next === undefined) return false;
     stats[key] = next;
     return true;

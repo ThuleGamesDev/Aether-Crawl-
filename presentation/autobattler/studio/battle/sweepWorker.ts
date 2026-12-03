@@ -1,42 +1,14 @@
 import { createBattleSpec } from '../../../../autobattler/build';
 import { simulateBattle } from '../../../../autobattler/combat';
-import type { ItemBattleStats, BattleResult } from '../../../../autobattler/combat';
+import type { BattleResult } from '../../../../autobattler/combat';
 import { ContentRegistry } from '../../../../autobattler/content';
-import { addSafeAggregate, type SeedSweepBattleSummary, type SeedSweepItemTotals, type SeedSweepReport, type SeedSweepWorkerMessage, type SeedSweepWorkerReply } from './seedSweep';
+import { addItemStatsToSeedSweepTotals, LEGACY_SEED_SWEEP_SCHEMA_VERSION, R2B_SEED_SWEEP_SCHEMA_VERSION, type R2BSeedSweepItemTotals, type SeedSweepAggregateRow, type SeedSweepBattleSummary, type SeedSweepItemTotalsBase, type SeedSweepReport, type SeedSweepWorkerMessage, type SeedSweepWorkerReply } from './seedSweep';
 import { validateStudioWorkload } from './workload';
 
 const cancelledRuns = new Set<number>();
 
 function send(message: SeedSweepWorkerReply): void {
   self.postMessage(message);
-}
-
-function recordItemTotals(target: Map<string, {
-  combatantId: string; itemInstanceId: string; definitionId: string; acceptedActivations: number; rejectedActivations: number;
-  rawDamageMilli: number; effectiveHpDamageMilli: number; armorAbsorbedMilli: number; effectiveHealingMilli: number;
-  armorGeneratedMilli: number; overkillMilli: number; overhealMilli: number; statusTicks: number; reactions: number;
-}>, rows: readonly ItemBattleStats[]): void {
-  for (const row of rows) {
-    const key = JSON.stringify([row.combatantId, row.itemInstanceId]);
-    const totals = target.get(key) ?? {
-      combatantId: row.combatantId, itemInstanceId: row.itemInstanceId, definitionId: row.definitionId,
-      acceptedActivations: 0, rejectedActivations: 0, rawDamageMilli: 0, effectiveHpDamageMilli: 0,
-      armorAbsorbedMilli: 0, effectiveHealingMilli: 0, armorGeneratedMilli: 0,
-      overkillMilli: 0, overhealMilli: 0, statusTicks: 0, reactions: 0,
-    };
-    totals.acceptedActivations = addSafeAggregate(totals.acceptedActivations, row.acceptedActivations);
-    totals.rejectedActivations = addSafeAggregate(totals.rejectedActivations, row.failedActivationAttempts);
-    totals.rawDamageMilli = addSafeAggregate(totals.rawDamageMilli, row.rawDamageMilli);
-    totals.effectiveHpDamageMilli = addSafeAggregate(totals.effectiveHpDamageMilli, row.effectiveHpDamageMilli);
-    totals.armorAbsorbedMilli = addSafeAggregate(totals.armorAbsorbedMilli, row.armorAbsorbedMilli);
-    totals.effectiveHealingMilli = addSafeAggregate(totals.effectiveHealingMilli, row.effectiveHealingMilli);
-    totals.armorGeneratedMilli = addSafeAggregate(totals.armorGeneratedMilli, row.armorGeneratedMilli);
-    totals.overkillMilli = addSafeAggregate(totals.overkillMilli, row.overkillMilli);
-    totals.overhealMilli = addSafeAggregate(totals.overhealMilli, row.overhealMilli);
-    totals.statusTicks = addSafeAggregate(totals.statusTicks, row.statusTicks);
-    totals.reactions = addSafeAggregate(totals.reactions, row.reactions);
-    target.set(key, totals);
-  }
 }
 
 function completedDurationMedian(values: readonly number[]): number | null {
@@ -76,11 +48,8 @@ async function runSweep(message: Extract<SeedSweepWorkerMessage, { type: 'run' }
   const seeds = Array.from({ length: count }, (_, index) => (startingSeed + index) >>> 0);
   const outcomes = { victory: 0, defeat: 0, draw: 0, timeout: 0, error: 0 };
   const durations: number[] = [];
-  const itemTotals = new Map<string, {
-    combatantId: string; itemInstanceId: string; definitionId: string; acceptedActivations: number; rejectedActivations: number;
-    rawDamageMilli: number; effectiveHpDamageMilli: number; armorAbsorbedMilli: number; effectiveHealingMilli: number;
-    armorGeneratedMilli: number; overkillMilli: number; overhealMilli: number; statusTicks: number; reactions: number;
-  }>();
+  const isR2B = content.ruleset.version === 'ab-r2b-dynamic-rules-v1';
+  const itemTotals = new Map<string, SeedSweepAggregateRow>();
   const errorSamples: { seed: number; code: string; diagnostic: string }[] = [];
   let firstBattleSummary: SeedSweepBattleSummary | undefined;
 
@@ -116,7 +85,7 @@ async function runSweep(message: Extract<SeedSweepWorkerMessage, { type: 'run' }
         if (result.outcome.type === 'simulationError' && errorSamples.length < 20) {
           errorSamples.push({ seed, code: result.outcome.code, diagnostic: result.outcome.diagnostic });
         }
-        recordItemTotals(itemTotals, result.itemStats);
+        addItemStatsToSeedSweepTotals(itemTotals, result.itemStats, isR2B);
         if (index === 0) firstBattleSummary = {
           seed,
           simulatorStatus: 'simulated',
@@ -145,24 +114,56 @@ async function runSweep(message: Extract<SeedSweepWorkerMessage, { type: 'run' }
 
   const stableCompare = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
   const rows = [...itemTotals.values()].sort((a, b) =>
-    stableCompare(a.combatantId, b.combatantId) || stableCompare(a.itemInstanceId, b.itemInstanceId)) as SeedSweepItemTotals[];
-  const report: SeedSweepReport = {
-    schemaVersion: 'ab-r1c1-seed-sweep-v1',
+    stableCompare(a.combatantId, b.combatantId) || stableCompare(a.itemInstanceId, b.itemInstanceId));
+  const commonReport = {
     contentVersion: content.contentVersion,
     rulesetVersion: content.ruleset.version,
     setupFingerprint: message.setupFingerprint,
     startingSeed,
     seedCount: count,
-    seedWrap: 'uint32 addition modulo 2^32',
+    seedWrap: 'uint32 addition modulo 2^32' as const,
     seeds,
     attempted: count,
     outcomes,
     validCompletedBattles: outcomes.victory + outcomes.defeat + outcomes.draw + outcomes.timeout,
     medianCompletedDurationMs: completedDurationMedian(durations),
     firstBattleSummary,
-    itemTotals: rows,
     technicalErrorSamples: errorSamples,
   };
+  let report: SeedSweepReport;
+  if (isR2B) {
+    const r2bRows: R2BSeedSweepItemTotals[] = rows.map(row => {
+      const dynamic = [
+        row.regularActivations, row.extraActivations, row.rejectedExtraActivations,
+        row.acceptedReactions, row.suppressedReactions, row.statusStacksAdded, row.statusStacksRemoved,
+        row.conversionCount, row.conversionInputArmorMilli, row.conversionInputHealingMilli,
+        row.conversionInputStatusStacks, row.conversionOutputMilli,
+      ];
+      if (dynamic.some(value => value === undefined || !Number.isSafeInteger(value))) {
+        throw new RangeError(`R2B worker result for ${row.combatantId}/${row.itemInstanceId} is missing safe dynamic counters.`);
+      }
+      return {
+        ...row,
+        regularActivations: row.regularActivations!, extraActivations: row.extraActivations!,
+        rejectedExtraActivations: row.rejectedExtraActivations!, acceptedReactions: row.acceptedReactions!,
+        suppressedReactions: row.suppressedReactions!, statusStacksAdded: row.statusStacksAdded!,
+        statusStacksRemoved: row.statusStacksRemoved!, conversionCount: row.conversionCount!,
+        conversionInputArmorMilli: row.conversionInputArmorMilli!, conversionInputHealingMilli: row.conversionInputHealingMilli!,
+        conversionInputStatusStacks: row.conversionInputStatusStacks!, conversionOutputMilli: row.conversionOutputMilli!,
+      };
+    });
+    report = { ...commonReport, schemaVersion: R2B_SEED_SWEEP_SCHEMA_VERSION, itemTotals: r2bRows };
+  } else {
+    const legacyRows: SeedSweepItemTotalsBase[] = rows.map(row => ({
+      combatantId: row.combatantId, itemInstanceId: row.itemInstanceId, definitionId: row.definitionId,
+      acceptedActivations: row.acceptedActivations, rejectedActivations: row.rejectedActivations,
+      rawDamageMilli: row.rawDamageMilli, effectiveHpDamageMilli: row.effectiveHpDamageMilli,
+      armorAbsorbedMilli: row.armorAbsorbedMilli, effectiveHealingMilli: row.effectiveHealingMilli,
+      armorGeneratedMilli: row.armorGeneratedMilli, overkillMilli: row.overkillMilli, overhealMilli: row.overhealMilli,
+      statusTicks: row.statusTicks, reactions: row.reactions,
+    }));
+    report = { ...commonReport, schemaVersion: LEGACY_SEED_SWEEP_SCHEMA_VERSION, itemTotals: legacyRows };
+  }
   cancelledRuns.delete(runId);
   send({ type: 'complete', runId, report });
 }

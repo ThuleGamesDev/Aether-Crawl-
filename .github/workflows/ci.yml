@@ -84,3 +84,12 @@ jobs:
           path: artifacts/ab-r2a/**/*.png
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Upload AB-R2B dynamic studio browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ab-r2b-studio-browser-screenshots
+          path: artifacts/ab-r2b/**/*.png
+          if-no-files-found: warn
+          retention-days: 14

@@ -7,6 +7,7 @@ export interface BattleReplayStatus {
   readonly label: string;
   readonly stacks: number;
   readonly expiresAtMs?: number;
+  readonly nextTickMs?: number;
   readonly kind: 'status' | 'modifier';
 }
 
@@ -60,6 +61,16 @@ export function replayTimerKey(combatantId: string, instanceId: string): string 
 function sourceKey(source?: EventSource): string {
   if (!source || !('combatantId' in source)) return JSON.stringify(['system']);
   return JSON.stringify([source.combatantId, source.itemInstanceId ?? source.definitionId ?? 'source', source.effectId ?? '']);
+}
+
+function statusSourceIdentity(event: BattleEvent): string {
+  return typeof event.data.sourceStatusIdentity === 'string'
+    ? event.data.sourceStatusIdentity
+    : sourceKey(event.source);
+}
+
+function statusKey(targetCombatantId: string, sourceIdentity: string, status: string): string {
+  return JSON.stringify([targetCombatantId, sourceIdentity, status]);
 }
 
 function startingFrame(snapshots: readonly CombatantSnapshot[]): BattleReplayFrame {
@@ -131,22 +142,34 @@ function applyEventBatch(
       const itemInstanceId = event.source.itemInstanceId;
       const key = replayTimerKey(sourceCombatantId, itemInstanceId);
       const dueAtMs = Number(event.data.dueAtMs);
-      const durationMs = Math.max(1, Number(event.data.cooldownMs ?? cooldowns.get(key) ?? dueAtMs - event.timeMs));
+      const scheduledIntervalMs = dueAtMs - event.timeMs;
+      const timerDuration = event.data.cooldownMs ?? (Number.isFinite(scheduledIntervalMs) ? scheduledIntervalMs : cooldowns.get(key) ?? 1);
+      const durationMs = Math.max(1, Number(timerDuration));
       timers[key] = { combatantId: sourceCombatantId, itemInstanceId, dueAtMs, durationMs };
     }
 
     const statusName = String(event.data.status ?? 'status');
-    if ((event.type === 'statusApplied' || event.type === 'statusTick' || event.type === 'statusExpired') && event.targetCombatantId) {
-      const key = JSON.stringify([event.targetCombatantId, sourceKey(event.source), statusName]);
+    if ((event.type === 'statusApplied' || event.type === 'statusTick' || event.type === 'statusExpired' || event.type === 'statusRemoved') && event.targetCombatantId) {
+      const key = statusKey(event.targetCombatantId, statusSourceIdentity(event), statusName);
       if (event.type === 'statusApplied') {
         statuses.set(key, {
           key, combatantId: event.targetCombatantId, label: statusName, stacks: Number(event.data.stacksTotal ?? event.data.stacksAdded ?? 1),
-          expiresAtMs: Number(event.data.expiresAtMs), kind: 'status',
+          ...(typeof event.data.expiresAtMs === 'number' && { expiresAtMs: event.data.expiresAtMs }),
+          ...(typeof event.data.nextTickMs === 'number' && { nextTickMs: event.data.nextTickMs }), kind: 'status',
         });
       } else if (event.type === 'statusTick') {
         const current = statuses.get(key);
-        const count = Number(event.data.stacksBefore ?? current?.stacks ?? 1) - 1;
-        if (current && count > 0) statuses.set(key, { ...current, stacks: count });
+        const remainingStacks = Number(event.data.stacksAfter ?? event.data.stacksRemaining ?? (Number(event.data.stacksBefore ?? current?.stacks ?? 1) - Number(event.data.stacksRemoved ?? 1)));
+        if (current && remainingStacks > 0) statuses.set(key, {
+          ...current,
+          stacks: remainingStacks,
+          ...(typeof event.data.nextTickMs === 'number' && { nextTickMs: event.data.nextTickMs }),
+        });
+        else statuses.delete(key);
+      } else if (event.type === 'statusRemoved') {
+        const current = statuses.get(key);
+        const remainingStacks = Number(event.data.stacksAfter ?? 0);
+        if (current && remainingStacks > 0) statuses.set(key, { ...current, stacks: remainingStacks });
         else statuses.delete(key);
       } else statuses.delete(key);
     }

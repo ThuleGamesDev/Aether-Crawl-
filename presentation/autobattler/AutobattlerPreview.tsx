@@ -507,7 +507,18 @@ function describeFixtureEffect(effect: BattleEffect): string {
   if (action.type === 'grantArmor') return `Grant ${formatMilli(action.amountMilli)} armor to the ${action.target}`;
   if (action.type === 'applyStatus') return `Apply ${action.stacks} ${action.status} stack${action.stacks === 1 ? '' : 's'} to the ${action.target}`;
   if (action.type === 'modifyStat') return `Change activation rate by ${(action.amountBps / 100).toFixed(0)}% for ${(action.durationMs / 1_000).toFixed(1)}s`;
-  return `Restore ${formatMilli(action.amountMilli)} ${action.resource} to the ${action.target}`;
+  if (action.type === 'gainResource') return `Restore ${formatMilli(action.amountMilli)} ${action.resource} to the ${action.target}`;
+  if (action.type === 'removeStatus') return `Remove ${action.stacks === 'all' ? 'all' : action.stacks} ${action.status} stack${action.stacks === 1 ? '' : 's'} from the ${action.target}`;
+  if (action.type === 'convertStat') {
+    const source = action.source.type === 'ownerArmor' ? 'current armor'
+      : action.source.type === 'eventEffectiveHealing' ? 'effective healing'
+        : `${action.source.status} stacks`;
+    const output = action.output.type === 'damage'
+      ? `${action.output.damageType} damage to the ${action.output.target}`
+      : `${action.output.type === 'heal' ? 'healing' : 'armor'} to the ${action.output.target}`;
+    return `Convert ${source} to ${output} at ${action.numerator}:${action.denominator}`;
+  }
+  return `Request an extra activation of ${action.select === 'eachMatch' ? 'each matching' : 'the first matching'} ${action.selector.geometry} item`;
 }
 
 export function ItemContributionSummary({

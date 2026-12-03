@@ -13,10 +13,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "preview": "vite preview",
-    "test:run": "node scripts/test-run.cjs && node scripts/ab-r1c0-browser-smoke.cjs && node scripts/ab-r1c1-browser-smoke.cjs && node scripts/ab-r2a-browser-smoke.cjs",
+    "test:run": "node scripts/test-run.cjs && node scripts/ab-r1c0-browser-smoke.cjs && node scripts/ab-r1c1-browser-smoke.cjs && node scripts/ab-r2a-browser-smoke.cjs && node scripts/ab-r2b-browser-smoke.cjs",
     "test:ab-r1c0-browser": "node scripts/ab-r1c0-browser-smoke.cjs",
     "test:ab-r1c1-browser": "node scripts/ab-r1c1-browser-smoke.cjs",
     "test:ab-r2a-browser": "node scripts/ab-r2a-browser-smoke.cjs",
+    "test:ab-r2b-browser": "node scripts/ab-r2b-browser-smoke.cjs",
     "test:r6f1-browser": "node scripts/r6f1-browser-smoke.cjs",
     "test:hf1-browser": "node scripts/hf1-artwork-browser-smoke.cjs"
   },

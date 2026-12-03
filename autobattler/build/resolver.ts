@@ -1,6 +1,6 @@
 import { validateInventoryState } from '../inventory';
 import {
-  BASIS_POINT_SCALE, R2A_RULESET_VERSION, canonicalJson, compareStableIds, deepFreeze, hasOnly, isIdentifier, isRecord,
+  BASIS_POINT_SCALE, R2A_RULESET_VERSION, R2B_RULESET_VERSION, canonicalJson, compareStableIds, deepFreeze, hasOnly, isIdentifier, isRecord,
   isSafeInteger, validationFailure, validationSuccess,
   type BaseCombatantStats, type BattleEffect, type BattleSpec, type CombatAction, type CombatantBuildInput, type CombatantSnapshot,
   type BattleRuleset, type ValidationResult,
@@ -57,7 +57,12 @@ function scaleEffects(
   for (const effect of effects) {
     const action = scaleAction(effect.action, bonuses);
     if (!action) return validationFailure('INVALID_SNAPSHOT', 'A synergy-scaled action exceeds the safe integer range.');
-    resolved.push({ id: effect.id, trigger: effect.trigger, action });
+    resolved.push({
+      id: effect.id, trigger: effect.trigger, action,
+      ...(effect.conditions && { conditions: effect.conditions }),
+      ...(effect.chanceBps !== undefined && { chanceBps: effect.chanceBps }),
+      ...(effect.internalCooldownMs !== undefined && { internalCooldownMs: effect.internalCooldownMs }),
+    });
   }
   return validationSuccess(resolved);
 }
@@ -105,7 +110,7 @@ function resolve(input: unknown, content: ContentRegistry): ValidationResult<Com
   const inventory = validateInventoryState(input.inventory, content.inventoryRegistry, content.inventoryRules);
   if (!inventory.ok) return validationFailure('INVALID_SNAPSHOT', 'Inventory rejected: ' + inventory.diagnostic);
 
-  const usesSpatialSynergies = content.ruleset.version === R2A_RULESET_VERSION;
+  const usesSpatialSynergies = content.ruleset.version === R2A_RULESET_VERSION || content.ruleset.version === R2B_RULESET_VERSION;
   const synergyResolution = usesSpatialSynergies ? resolveSynergyLayout(inventory.value, content) : undefined;
   if (synergyResolution && !synergyResolution.ok) {
     return validationFailure('INVALID_SNAPSHOT', 'Spatial synergy resolution failed: ' + synergyResolution.diagnostic);
@@ -142,7 +147,12 @@ function resolve(input: unknown, content: ContentRegistry): ValidationResult<Com
     };
     const effects = usesSpatialSynergies
       ? scaleEffects(tier.effects, synergyBonuses)
-      : validationSuccess(tier.effects.map(effect => ({ id: effect.id, trigger: effect.trigger, action: { ...effect.action } })));
+      : validationSuccess(tier.effects.map(effect => ({
+        id: effect.id, trigger: effect.trigger, action: { ...effect.action },
+        ...(effect.conditions && { conditions: effect.conditions }),
+        ...(effect.chanceBps !== undefined && { chanceBps: effect.chanceBps }),
+        ...(effect.internalCooldownMs !== undefined && { internalCooldownMs: effect.internalCooldownMs }),
+      })));
     if (!effects.ok) return effects;
     activeItems.push({
       instanceId: instance.instanceId,

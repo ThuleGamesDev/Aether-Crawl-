@@ -13,7 +13,8 @@ export type EventType =
   | 'battleStart' | 'combatantStart' | 'itemTimerScheduled' | 'regeneration' | 'resourceChanged'
   | 'activation' | 'activationRejected' | 'modifierApplied' | 'modifierExpired'
   | 'armorGained' | 'damage' | 'healing' | 'statusApplied' | 'statusTick' | 'statusExpired'
-  | 'reactionSuppressed' | 'wrathTick' | 'battleEnd' | 'simulationError';
+  | 'reactionTriggered' | 'reactionSuppressed' | 'extraActivationRequested' | 'conversionResolved' | 'statusRemoved'
+  | 'wrathTick' | 'battleEnd' | 'simulationError';
 
 export type EventSource =
   | Readonly<{ combatantId: string; itemInstanceId?: string; definitionId?: string; effectId?: string }>
@@ -48,15 +49,38 @@ export interface ItemBattleStats {
   readonly armorGeneratedMilli: number;
   readonly statusTicks: number;
   readonly reactions: number;
+  /** R2B-only counters. Omitted from R1B/R2A results to preserve their serialization. */
+  readonly regularActivations?: number;
+  readonly extraActivations?: number;
+  readonly rejectedExtraActivations?: number;
+  readonly acceptedReactions?: number;
+  readonly suppressedReactions?: number;
+  readonly statusStacksAdded?: number;
+  readonly statusStacksRemoved?: number;
+  readonly conversionCount?: number;
+  readonly conversionInputArmorMilli?: number;
+  readonly conversionInputHealingMilli?: number;
+  readonly conversionInputStatusStacks?: number;
+  readonly conversionOutputMilli?: number;
 }
 
-export interface ActiveStatusState {
+export interface LegacyActiveStatusState {
   readonly status: 'burn';
   readonly source: EventSource;
   readonly stacks: number;
   readonly nextTickMs: number;
   readonly ticksRemaining: number;
 }
+
+export interface R2BActiveStatusState {
+  readonly status: 'burn' | 'poison' | 'bleed' | 'shock' | 'chill' | 'regeneration';
+  readonly source: EventSource;
+  readonly stacks: number;
+  readonly expiresAtMs: number;
+  readonly nextTickMs?: number;
+}
+
+export type ActiveStatusState = LegacyActiveStatusState | R2BActiveStatusState;
 
 export interface CombatantEndState {
   readonly combatantId: string;

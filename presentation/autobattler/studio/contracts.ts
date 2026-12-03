@@ -3,6 +3,7 @@ import type {
   CombatantSnapshot,
   ContentPackageInput,
   ContentRegistry,
+  R2BStudioScenario,
   ValidationResult,
 } from '../../../autobattler/content';
 import type { InventoryState } from '../../../autobattler/inventory';
@@ -49,6 +50,9 @@ export interface BattleSandboxProps {
   readonly opponent: StudioBuild;
   readonly seed: number;
   readonly setupRevision: number;
+  readonly fixtureScenarios?: readonly R2BStudioScenario[];
+  readonly selectedFixtureScenario?: R2BStudioScenario;
+  readonly onFixtureScenarioChange?: (scenarioId: string) => void;
   readonly onSeedChange: (seed: number) => void;
   readonly onStatsChange: (side: StudioSide, stats: BaseCombatantStats) => void;
   readonly onReplayLockChange: (locked: boolean) => void;
