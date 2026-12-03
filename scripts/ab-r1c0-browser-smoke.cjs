@@ -97,6 +97,8 @@ async function main() {
   assert.equal(await page.locator('.ab-inventory-item').count(), 25, 'Only real occupied cells should be rendered.');
   assert.equal(await page.locator('.ab-board-cell.is-locked').count(), 2, 'Locked cells should remain visible.');
   assert.equal(await page.locator('.ab-staging-slot:not(.is-empty)').count(), 4, 'All four staging places should render.');
+  const inventory1366Fits = await page.locator('.ab-inventory-panel').evaluate(node => node.scrollHeight <= node.clientHeight + 1);
+  assert.equal(inventory1366Fits, true, 'At 1366×768 the complete board and staging area should fit within the inventory panel.');
   assert.ok(await page.locator('.ab-combatant-card.hero-card img').evaluate(image => image.complete && image.naturalWidth > 0), 'The hero portrait should load.');
   assert.ok(await page.locator('.ab-combatant-card.enemy-card img').evaluate(image => image.complete && image.naturalWidth > 0), 'The enemy sprite should load.');
   assert.ok((await page.locator('.ab-battle-arena').getAttribute('data-duration-ms')) > 0, 'A real battle fixture should produce a positive duration.');
@@ -138,6 +140,8 @@ async function main() {
   await page.setViewportSize({ width: 1280, height: 720 });
   const desktop1280Overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   assert.equal(desktop1280Overflow, false, 'The 1280×720 desktop layout should not scroll horizontally.');
+  const inventory1280Fits = await page.locator('.ab-inventory-panel').evaluate(node => node.scrollHeight <= node.clientHeight + 1);
+  assert.equal(inventory1280Fits, true, 'At 1280×720 the complete board and staging area should fit within the inventory panel.');
   await capture(page, 'desktop-1280x720.png');
 
   await page.setViewportSize({ width: 1920, height: 1080 });
