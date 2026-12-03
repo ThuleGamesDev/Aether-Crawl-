@@ -438,6 +438,24 @@ async function fightAndLoot(page,itemName,screenshotName) {
   assert.equal(phonePanel.scrollWidth,phonePanel.clientWidth,'Encounter layout fits 390px without horizontal overflow.');
   assert.ok(phonePanel.panelTop>=phonePanel.canvasBottom-1,'Fight panel is below the world at 390px.');
   await page.setViewportSize({width:1560,height:980});
+  await page.evaluate(()=>{
+    const root=document.querySelector('.play04');
+    const evidence={hero:[],enemy:[]};
+    const sample=()=>{
+      for(const [side,selector] of [['hero','.play-pack'],['enemy','.play-enemy']]){
+        for(const node of root.querySelectorAll(`${selector} .ab-item-board-art.activation-pulse[data-activation-count]`)){
+          const itemId=node.dataset.itemId,activationCount=Number(node.dataset.activationCount);
+          if(activationCount>0&&!evidence[side].some(sample=>sample.itemId===itemId&&sample.activationCount===activationCount)){
+            evidence[side].push({itemId,activationCount,simulationTimeMs:Number(root.dataset.combatTime)});
+          }
+        }
+      }
+    };
+    const observer=new MutationObserver(sample);
+    observer.observe(root,{subtree:true,attributes:true,attributeFilter:['class','data-activation-count']});
+    window.__abPlay05B1PulseEvidence={evidence,observer};
+    sample();
+  });
   await page.getByRole('button',{name:'Fight',exact:true}).click();
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),expectedEnemy,'Battle keeps its actual target in the opponent panel.');
   assert.ok(await page.locator('.play-pack .play-board button[aria-disabled="true"][data-item-id]').count()>0,'The build must lock during R2B combat.');
@@ -456,11 +474,17 @@ async function fightAndLoot(page,itemName,screenshotName) {
     const current=document.querySelector('.play-pack .ab-item-board-art[data-cooldown-state]')?.getAttribute('data-cooldown-progress');
     return current!==null&&current!==undefined&&Number(current)!==Number(initial);
   },heroProgress,{timeout:5_000});
-  await page.locator('.play-pack .ab-item-board-art.activation-pulse').first().waitFor({state:'visible',timeout:8_000});
-  await page.locator('.play-enemy .ab-item-board-art.activation-pulse').first().waitFor({state:'visible',timeout:8_000});
-  await page.waitForFunction(()=>['.play-pack','.play-enemy'].every(side=>[...document.querySelectorAll(`${side} .ab-item-board-art[data-cooldown-state]`)].some(node=>Number(node.getAttribute('data-activation-count'))>0)),null,{timeout:5_000});
-  assert.ok(Number(await page.locator('.play-pack .ab-item-board-art.activation-pulse').first().getAttribute('data-activation-count'))>0,'Hero feedback is keyed to an actual item activation event.');
-  assert.ok(Number(await page.locator('.play-enemy .ab-item-board-art.activation-pulse').first().getAttribute('data-activation-count'))>0,'Enemy feedback is keyed to an actual item activation event.');
+  await page.waitForFunction(()=>{
+    const evidence=window.__abPlay05B1PulseEvidence?.evidence;
+    return evidence?.hero.length>0&&evidence?.enemy.length>0;
+  },null,{timeout:8_000});
+  const pulses=await page.evaluate(()=>{
+    const evidence=window.__abPlay05B1PulseEvidence;
+    evidence.observer.disconnect();
+    return evidence.evidence;
+  });
+  assert.ok(pulses.hero.every(sample=>sample.itemId&&sample.activationCount>0),'Hero pulse samples retain actual item activation identities.');
+  assert.ok(pulses.enemy.every(sample=>sample.itemId&&sample.activationCount>0),'Enemy pulse samples retain actual item activation identities.');
   await page.setViewportSize({width:390,height:844});
   const compactCue=await heroTimer.evaluate(node=>({width:node.getBoundingClientRect().width,height:node.getBoundingClientRect().height,label:getComputedStyle(node.querySelector('.ab-item-cooldown-label')).display,overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth}));
   assert.ok(compactCue.width>=35&&compactCue.height>=35,'Cooldown remains legible over its item at 390px.');
