@@ -86,9 +86,29 @@ export function drawRaycastWalls(args: {
       : positionX + wallDistance * rayDirectionX;
     const wallFraction = wallCoordinate - Math.floor(wallCoordinate);
     let textureX = Math.floor(wallFraction * texture.width);
-    if ((side === 0 && rayDirectionX > 0) || (side === 1 && rayDirectionY < 0)) textureX = texture.width - textureX - 1;
+    const flipped = (side === 0 && rayDirectionX > 0) || (side === 1 && rayDirectionY < 0);
+    if (flipped) textureX = texture.width - textureX - 1;
 
     context.drawImage(texture, textureX, 0, 1, texture.height, screenX, drawStart, 2, lineHeight);
+    const seamBand = Math.min(6, Math.floor(texture.width / 8));
+    const distanceToEdge = Math.min(textureX, texture.width - 1 - textureX);
+    if (wallImages.length > 1 && distanceToEdge < seamBand &&
+        tileType !== TileType.EMPTY && tileType !== TileType.DOOR && tileType !== TileType.LOCKED && tileType !== TileType.EXIT) {
+      const atStart = wallFraction < 0.5;
+      const neighbourX = side === 0 ? mapX : mapX + (atStart ? -1 : 1);
+      const neighbourY = side === 0 ? mapY + (atStart ? -1 : 1) : mapY;
+      const neighbourType = map[neighbourY]?.[neighbourX];
+      if (neighbourType !== undefined && neighbourType !== TileType.EMPTY && neighbourType !== TileType.DOOR &&
+          neighbourType !== TileType.LOCKED && neighbourType !== TileType.EXIT) {
+        const neighbour = wallImages[wallVariantIndex(neighbourX, neighbourY, side, wallImages.length)];
+        const neighbourEdgeX = Math.max(0, Math.min(neighbour.width - 1, neighbour.width - 1 - textureX));
+        const blend = (1 - distanceToEdge / Math.max(1, seamBand)) * 0.5;
+        context.save();
+        context.globalAlpha = blend;
+        context.drawImage(neighbour, neighbourEdgeX, 0, 1, neighbour.height, screenX, drawStart, 2, lineHeight);
+        context.restore();
+      }
+    }
     const light = Math.max(0.12, (side === 1 ? 0.72 : 0.93) / (1 + wallDistance * 0.16));
     context.fillStyle = `rgba(0,7,6,${1 - light})`;
     context.fillRect(screenX, drawStart, 2, lineHeight);
