@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { applyCommand, createInventoryState, type InventoryState, type Rotation } from '../autobattler/inventory';
 import { content } from '../autobattler/run/play01';
 import { Board } from '../presentation/autobattler/play/Board';
-import { artworkBounds, footprintMaskDataUrl, footprintMaskSvg } from '../presentation/autobattler/ItemArtworkLayer';
+import { artworkBounds, combatCueAnchorCell, footprintMaskDataUrl, footprintMaskSvg, ItemArtworkLayer } from '../presentation/autobattler/ItemArtworkLayer';
 
 function place(state: InventoryState, instanceId: string, definitionId: string, x: number, y: number, rotation: Rotation = 0): InventoryState {
   const result = applyCommand(state, {
@@ -45,6 +45,32 @@ describe('AB-PLAY02 polyomino item art', () => {
     expect(markup).toContain('data-item-id="fixture-flask"');
     expect(markup).toContain('data-occupied-cells="[{&quot;x&quot;:0,&quot;y&quot;:0},{&quot;x&quot;:1,&quot;y&quot;:0},{&quot;x&quot;:1,&quot;y&quot;:1}]"');
     expect(markup).toContain('data-cell="0,1" data-item-id="fixture-flask"');
+  });
+
+  it('anchors the cooldown cue inside an occupied L cell and keeps it when art is missing', () => {
+    const laurelCells = [{x:0,y:0},{x:1,y:0},{x:1,y:1}];
+    const neighboringFlaskCell = {x:0,y:1};
+    const cueCell = combatCueAnchorCell(laurelCells)!;
+    expect(laurelCells).toContainEqual(cueCell);
+    expect(cueCell).toEqual({x:1,y:1});
+    expect(cueCell).not.toEqual(neighboringFlaskCell);
+
+    const item = {
+      instanceId:'fixture-laurel',assetId:'missing-laurel',footprint:[{x:0,y:0},{x:1,y:0},{x:1,y:1}],
+      occupiedCells:laurelCells,rotation:0,
+      combatCue:{state:'cooldown',progress:0.4,remainingMs:800,pulse:false,activationCount:1},
+    } as const;
+    const markup = renderToStaticMarkup(<ItemArtworkLayer items={[item]} boardWidth={3} boardHeight={2} artworkPath={() => undefined}/>);
+    expect(markup).toContain('class="ab-item-board-art cue-only"');
+    expect(markup).toContain('class="ab-item-cooldown cooldown" style="left:50%;top:100%;width:50%;height:auto;right:auto;bottom:auto;transform:translateY(-100%)"');
+    expect(markup).toContain('0.8s');
+    expect(markup).not.toContain('<img');
+
+    const waitingMarkup = renderToStaticMarkup(<ItemArtworkLayer items={[{
+      ...item,combatCue:{state:'resource-wait',progress:0.4,remainingMs:200,pulse:false,activationCount:0},
+    }]} boardWidth={3} boardHeight={2} artworkPath={() => undefined}/>);
+    expect(waitingMarkup).toContain('STA WAIT');
+    expect(waitingMarkup).not.toContain('WAIT · STAMINA');
   });
 
   it('rotates a long illustration using R1A occupied cells and the same one-image path', () => {

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { normalizeFootprint, type Cell, type Rotation } from '../../autobattler/inventory';
 import { resolveAssetUrl } from '../../services/assetUrl';
+import type { ItemCombatCue } from './play/itemCombatCues';
 
 export interface BoardArtworkItem {
   readonly instanceId: string;
@@ -9,6 +10,7 @@ export interface BoardArtworkItem {
   readonly occupiedCells: readonly Cell[];
   readonly rotation: Rotation;
   readonly className?: string;
+  readonly combatCue?: ItemCombatCue;
 }
 
 export interface ArtworkBounds {
@@ -27,6 +29,11 @@ export function artworkBounds(cells: readonly Cell[]): ArtworkBounds | undefined
   const maxX = Math.max(...cells.map(cell => cell.x));
   const maxY = Math.max(...cells.map(cell => cell.y));
   return { minX, minY, maxX, maxY, width: maxX - minX + 1, height: maxY - minY + 1 };
+}
+
+/** Pick an occupied cell, never an empty concavity in an item's bounding box. */
+export function combatCueAnchorCell(occupiedCells: readonly Cell[]): Cell | undefined {
+  return [...occupiedCells].sort((left,right) => right.y - left.y || right.x - left.x)[0];
 }
 
 /** Alpha mask for exactly the canonical R1A cells; unoccupied concavities stay clear. */
@@ -51,13 +58,14 @@ export function footprintMaskDataUrl(footprint: readonly Cell[]): string | undef
 
 function ArtworkImage({ item, path, mask, position }: {
   item: BoardArtworkItem;
-  path: string;
-  mask: string;
+  path?: string;
+  mask?: string;
   position: React.CSSProperties;
 }) {
   const [failed, setFailed] = useState(false);
   const bounds = artworkBounds(item.occupiedCells);
-  if (!bounds || failed) return null;
+  if (!bounds) return null;
+  const showArtwork = Boolean(path && mask && !failed);
   const normalized = normalizeFootprint(item.footprint);
   const oddTurn = item.rotation % 2 === 1;
   const imageStyle: React.CSSProperties = {
@@ -69,22 +77,42 @@ function ArtworkImage({ item, path, mask, position }: {
     maskImage: mask,
     WebkitMaskImage: mask,
   };
+  const cueCell = item.combatCue ? combatCueAnchorCell(item.occupiedCells) : undefined;
+  const cueStyle: React.CSSProperties | undefined = cueCell ? {
+    left: `${(cueCell.x - bounds.minX) / bounds.width * 100}%`,
+    top: `${(cueCell.y - bounds.minY + 1) / bounds.height * 100}%`,
+    width: `${100 / bounds.width}%`,
+    height: 'auto',
+    right: 'auto',
+    bottom: 'auto',
+    transform: 'translateY(-100%)',
+  } : undefined;
+  const artworkClassName = ['ab-item-board-art',item.className,!showArtwork ? 'cue-only' : '',item.combatCue?.pulse ? 'activation-pulse' : '']
+    .filter(Boolean).join(' ');
   return <div
-    className={item.className ? `ab-item-board-art ${item.className}` : 'ab-item-board-art'}
+    className={artworkClassName}
     aria-hidden="true"
     data-item-id={item.instanceId}
     data-rotation={item.rotation}
     data-occupied-cells={JSON.stringify(item.occupiedCells)}
     data-mask-cells={JSON.stringify(normalized.ok ? normalized.value : [])}
+    data-cooldown-state={item.combatCue?.state === 'activation' ? undefined : item.combatCue?.state}
+    data-cooldown-progress={item.combatCue?.progress}
+    data-cooldown-remaining-ms={item.combatCue?.remainingMs}
+    data-activation-count={item.combatCue?.activationCount}
     style={position}
   >
-    <img
-      src={resolveAssetUrl(path)}
+    {showArtwork && <img
+      src={resolveAssetUrl(path!)}
       alt=""
       draggable={false}
       onError={() => setFailed(true)}
       style={imageStyle}
-    />
+    />}
+    {item.combatCue && cueStyle && <div className={`ab-item-cooldown ${item.combatCue.state}`} style={cueStyle}>
+      <span className="ab-item-cooldown-label">{item.combatCue.state === 'resource-wait' ? 'STA WAIT' : item.combatCue.state === 'activation' ? 'ACTIVATED' : `${(item.combatCue.remainingMs / 1000).toFixed(1)}s`}</span>
+      {item.combatCue.state !== 'activation' && <span className="ab-item-cooldown-track" aria-hidden="true"><span style={{ width: `${item.combatCue.progress * 100}%` }}/></span>}
+    </div>}
   </div>;
 }
 
@@ -106,7 +134,7 @@ export function ItemArtworkLayer({
       const path = artworkPath(item.assetId);
       const mask = footprintMaskDataUrl(item.footprint);
       const bounds = artworkBounds(item.occupiedCells);
-      if (!path || !mask || !bounds || boardWidth < 1 || boardHeight < 1) return null;
+      if ((!path || !mask) && !item.combatCue || !bounds || boardWidth < 1 || boardHeight < 1) return null;
       return <ArtworkImage
         key={item.instanceId}
         item={item}

@@ -438,14 +438,66 @@ async function fightAndLoot(page,itemName,screenshotName) {
   assert.equal(phonePanel.scrollWidth,phonePanel.clientWidth,'Encounter layout fits 390px without horizontal overflow.');
   assert.ok(phonePanel.panelTop>=phonePanel.canvasBottom-1,'Fight panel is below the world at 390px.');
   await page.setViewportSize({width:1560,height:980});
+  await page.evaluate(()=>{
+    const root=document.querySelector('.play04');
+    const evidence={hero:[],enemy:[]};
+    const sample=()=>{
+      for(const [side,selector] of [['hero','.play-pack'],['enemy','.play-enemy']]){
+        for(const node of root.querySelectorAll(`${selector} .ab-item-board-art.activation-pulse[data-activation-count]`)){
+          const itemId=node.dataset.itemId,activationCount=Number(node.dataset.activationCount);
+          if(activationCount>0&&!evidence[side].some(sample=>sample.itemId===itemId&&sample.activationCount===activationCount)){
+            evidence[side].push({itemId,activationCount,simulationTimeMs:Number(root.dataset.combatTime)});
+          }
+        }
+      }
+    };
+    const observer=new MutationObserver(sample);
+    observer.observe(root,{subtree:true,attributes:true,attributeFilter:['class','data-activation-count']});
+    window.__abPlay05B1PulseEvidence={evidence,observer};
+    sample();
+  });
   await page.getByRole('button',{name:'Fight',exact:true}).click();
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),expectedEnemy,'Battle keeps its actual target in the opponent panel.');
   assert.ok(await page.locator('.play-pack .play-board button[aria-disabled="true"][data-item-id]').count()>0,'The build must lock during R2B combat.');
+  const heroTimer = page.locator('.play-pack .ab-item-board-art[data-cooldown-state]').first();
+  const enemyTimer = page.locator('.play-enemy .ab-item-board-art[data-cooldown-state]').first();
+  await heroTimer.waitFor({state:'visible',timeout:5_000});
+  await enemyTimer.waitFor({state:'visible',timeout:5_000});
+  for (const [side,locator] of [['hero',heroTimer],['enemy',enemyTimer]]) {
+    const cue = await locator.evaluate(node=>({state:node.dataset.cooldownState,progress:Number(node.dataset.cooldownProgress),remaining:Number(node.dataset.cooldownRemainingMs)}));
+    assert.ok(cue.state==='cooldown'||cue.state==='resource-wait',`${side} shows a scheduler-derived timer state.`);
+    assert.ok(Number.isFinite(cue.progress)&&cue.progress>=0&&cue.progress<=1,`${side} progress is bounded by its recorded timer.`);
+    assert.ok(Number.isFinite(cue.remaining)&&cue.remaining>=0,`${side} countdown comes from a due time.`);
+  }
+  const heroProgress = await heroTimer.getAttribute('data-cooldown-progress');
+  await page.waitForFunction(initial=>{
+    const current=document.querySelector('.play-pack .ab-item-board-art[data-cooldown-state]')?.getAttribute('data-cooldown-progress');
+    return current!==null&&current!==undefined&&Number(current)!==Number(initial);
+  },heroProgress,{timeout:5_000});
+  await page.waitForFunction(()=>{
+    const evidence=window.__abPlay05B1PulseEvidence?.evidence;
+    return evidence?.hero.length>0&&evidence?.enemy.length>0;
+  },null,{timeout:8_000});
+  const pulses=await page.evaluate(()=>{
+    const evidence=window.__abPlay05B1PulseEvidence;
+    evidence.observer.disconnect();
+    return evidence.evidence;
+  });
+  assert.ok(pulses.hero.every(sample=>sample.itemId&&sample.activationCount>0),'Hero pulse samples retain actual item activation identities.');
+  assert.ok(pulses.enemy.every(sample=>sample.itemId&&sample.activationCount>0),'Enemy pulse samples retain actual item activation identities.');
+  await page.setViewportSize({width:390,height:844});
+  const compactCue=await heroTimer.evaluate(node=>({width:node.getBoundingClientRect().width,height:node.getBoundingClientRect().height,label:getComputedStyle(node.querySelector('.ab-item-cooldown-label')).display,overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth}));
+  assert.ok(compactCue.width>=35&&compactCue.height>=35,'Cooldown remains legible over its item at 390px.');
+  assert.equal(compactCue.label,'block','The compact cue label stays visible at mobile size.');
+  assert.equal(compactCue.overflow,false,'Combat feedback does not cause horizontal overflow on mobile.');
+  await page.setViewportSize({width:1560,height:980});
   await page.locator('.battle-overlay').getByText(/Hoplite ·/).first().waitFor({state:'visible',timeout:7_000});
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),expectedEnemy,'Battle resolution does not switch to another encounter.');
   await page.locator('.play-cues').getByText(/SLASH|POISON|SPELL|HIT/).first().waitFor({state:'visible',timeout:7_000});
   if(screenshotName)await capture(page,screenshotName);
   await collectLoot(page,itemName);
+  assert.equal(await page.locator('.play-pack .ab-item-cooldown').count(),0,'Combat cooldown and pulse cues clear when the simulation resolves into loot or exploration.');
+  assert.equal(await page.locator('.play-pack .ab-item-board-art.activation-pulse').count(),0,'A settled battle cannot leave a stale activation pulse.');
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'After loot resolves, a cleared encounter is not shown as the next opponent.');
 }
 async function southFirstRun(page) {
@@ -515,6 +567,8 @@ async function inconclusiveRetryRun(page) {
   const fightsBefore=await page.locator('.play-pack .play-board button[data-item-id]').count();
   await page.getByRole('button',{name:'Fight',exact:true}).click();
   await page.locator('.play04[data-floor-phase="battle-problem"]').waitFor({state:'visible',timeout:20_000});
+  assert.equal(await page.locator('.play-pack .ab-item-cooldown').count(),0,'Inconclusive result clears all live item timing cues.');
+  assert.equal(await page.locator('.play-pack .ab-item-board-art.activation-pulse').count(),0,'Inconclusive result leaves no activation pulse on the board.');
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),'floor-guardian','A retryable simulator draw keeps its actual Gatekeeper target.');
   const stopped=page.locator('.play04');
   assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP','A draw restores the valid pre-fight HP rather than storing zero.');
