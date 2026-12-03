@@ -23,7 +23,7 @@ import type { MazeLawId, MazeLawProgress } from './types';
 import ActionGlyph, { actionGlyphForFamily, actionGlyphForSkill, type ActionGlyphKind } from './components/ActionGlyph';
 import { classPortraits } from './data/assetRegistry';
 import { resolveAssetUrl } from './services/assetUrl';
-import { isAutobattlerPreviewSearch } from './presentation/autobattler/previewRoute';
+import { isAutobattlerPreviewSearch, isAutobattlerStudioSearch } from './presentation/autobattler/previewRoute';
 
 const CLASS_IDS = Object.keys(CLASSES) as ClassType[];
 const FPSGameApp: React.FC = () => {
@@ -660,11 +660,16 @@ function biomeName(biome: string): string {
 }
 
 const AutobattlerPreviewRoute = React.lazy(() => import('./presentation/autobattler/AutobattlerPreview'));
+const AutobattlerStudioRoute = React.lazy(() => import('./presentation/autobattler/studio/ABStudio'));
 
 const App: React.FC = () => {
   const isAutobattlerPreview = typeof window !== 'undefined' && isAutobattlerPreviewSearch(window.location.search);
+  const isAutobattlerStudio = typeof window !== 'undefined' && isAutobattlerStudioSearch(window.location.search);
   if (isAutobattlerPreview) {
     return <Suspense fallback={<main className="ab-shell" aria-live="polite">Preparing fixture preview…</main>}><AutobattlerPreviewRoute /></Suspense>;
+  }
+  if (isAutobattlerStudio) {
+    return <Suspense fallback={<main className="ab-shell" aria-live="polite">Preparing Development Studio…</main>}><AutobattlerStudioRoute /></Suspense>;
   }
   return <FPSGameApp />;
 };

@@ -1,0 +1,813 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  canonicalJson,
+  type BaseCombatantStats,
+  type BattleSpec,
+  type CombatantSnapshot,
+  type ContentPackageInput,
+} from '../../../../autobattler/content';
+import {
+  createBattleSpec,
+  resolveCombatantSnapshot,
+} from '../../../../autobattler/build';
+import { serializeBattleResult, simulateBattle, type BattleEvent, type BattleResult } from '../../../../autobattler/combat';
+import { biomeVisuals, classPortraits, enemyVisuals } from '../../../../data/assetRegistry';
+import { resolveAssetUrl } from '../../../../services/assetUrl';
+import type { BattleSandboxProps, StudioSide } from '../contracts';
+import {
+  advanceBattleReplayTime,
+  battleOutcomeLabel,
+  buildBattleReplayTimeline,
+  deriveBattleReplayFrame,
+  formatBattleMilli,
+  replayTimerKey,
+  type BattleReplayBatch,
+  type BattleReplayFrame,
+  type BattleReplayTimeline,
+} from './replay';
+import {
+  makeSeedSequence,
+  sumSafeAggregate,
+  type SeedSweepProgress,
+  type SeedSweepReport,
+  type SeedSweepWorkerMessage,
+  type SeedSweepWorkerReply,
+} from './seedSweep';
+import { validateStudioWorkload } from './workload';
+import './battleSandbox.css';
+
+type BuildCheck = Readonly<{
+  ok: true;
+  hero: CombatantSnapshot;
+  opponent: CombatantSnapshot;
+}> | Readonly<{ ok: false; diagnostic: string }>;
+
+interface BattleSession {
+  readonly spec: BattleSpec;
+  readonly result: BattleResult;
+  readonly hero: CombatantSnapshot;
+  readonly opponent: CombatantSnapshot;
+  readonly setupRevision: number;
+  readonly setupIdentity: string;
+}
+
+type SweepState =
+  | Readonly<{ status: 'idle' }>
+  | Readonly<{ status: 'running' | 'cancelling'; progress: SeedSweepProgress }>
+  | Readonly<{ status: 'cancelled'; progress: SeedSweepProgress }>
+  | Readonly<{ status: 'complete'; report: SeedSweepReport }>
+  | Readonly<{ status: 'error'; diagnostic: string }>;
+
+type BattleSpeed = 1 | 2 | 4;
+type EventFilter = 'all' | 'combat' | 'activation' | 'status' | 'resources';
+
+const UINT32_MAX = 0xffff_ffff;
+const SWEEP_SIZES = [10, 50, 100] as const;
+const HERO_PORTRAIT = classPortraits.PALADIN;
+const OPPONENT_PORTRAIT = enemyVisuals['bronze_gateward']?.sprite ?? '/assets/maze/enemies/bronze_gateward.png';
+
+function safeNumber(value: string): number | undefined {
+  if (!/^\d+$/.test(value.trim())) return undefined;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
+function decimalToFixedUnits(rawValue: string, scale: number): number | undefined {
+  const value = rawValue.trim();
+  if (!/^-?\d+(?:\.\d*)?$/.test(value)) return undefined;
+  const negative = value.startsWith('-');
+  const unsigned = negative ? value.slice(1) : value;
+  const [wholeText, fractionText = ''] = unsigned.split('.');
+  const decimalPlaces = scale === 1_000 ? 3 : 2;
+  if (fractionText.length > decimalPlaces) return undefined;
+  const whole = BigInt(wholeText || '0');
+  const fraction = BigInt((fractionText + '0'.repeat(decimalPlaces)).slice(0, decimalPlaces) || '0');
+  const magnitude = whole * BigInt(scale) + fraction * BigInt(scale / (10 ** decimalPlaces));
+  const valueBig = negative ? -magnitude : magnitude;
+  if (valueBig > BigInt(Number.MAX_SAFE_INTEGER) || valueBig < BigInt(Number.MIN_SAFE_INTEGER)) return undefined;
+  return Number(valueBig);
+}
+
+function formatFixedUnits(value: number, scale: number, places: number): string {
+  const sign = value < 0 ? '-' : '';
+  const absolute = Math.abs(value);
+  const whole = Math.floor(absolute / scale);
+  const decimals = String(absolute % scale).padStart(places, '0').replace(/0+$/, '');
+  return `${sign}${whole}${decimals ? `.${decimals}` : ''}`;
+}
+
+function hashFingerprint(value: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < value.length; index++) hash = Math.imul(hash ^ value.charCodeAt(index), 0x01000193);
+  return `fnv1a32-${(hash >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function secondsLabel(milliseconds: number): string {
+  return `${(milliseconds / 1_000).toFixed(milliseconds % 1_000 === 0 ? 0 : 1)}s`;
+}
+
+function timestampLabel(milliseconds: number): string {
+  const whole = Math.floor(Math.max(0, milliseconds));
+  const minutes = Math.floor(whole / 60_000).toString().padStart(2, '0');
+  const seconds = Math.floor((whole % 60_000) / 1_000).toString().padStart(2, '0');
+  const fraction = (whole % 1_000).toString().padStart(3, '0');
+  return `${minutes}:${seconds}.${fraction}`;
+}
+
+function buildCheck(props: BattleSandboxProps): BuildCheck {
+  if (props.hero.combatantId === props.opponent.combatantId) {
+    return { ok: false, diagnostic: 'Hero and opponent require different combatant IDs.' };
+  }
+  const hero = resolveCombatantSnapshot({
+    combatantId: props.hero.combatantId, baseStats: props.hero.baseStats, inventory: props.hero.inventory,
+  }, props.content);
+  if (!hero.ok) return { ok: false, diagnostic: `${props.hero.label}: ${hero.code} — ${hero.diagnostic}` };
+  const opponent = resolveCombatantSnapshot({
+    combatantId: props.opponent.combatantId, baseStats: props.opponent.baseStats, inventory: props.opponent.inventory,
+  }, props.content);
+  if (!opponent.ok) return { ok: false, diagnostic: `${props.opponent.label}: ${opponent.code} — ${opponent.diagnostic}` };
+  return { ok: true, hero: hero.value, opponent: opponent.value };
+}
+
+function currentSetupIdentity(
+  content: BattleSandboxProps['content'],
+  hero: BattleSandboxProps['hero'],
+  opponent: BattleSandboxProps['opponent'],
+  seed: number,
+): string {
+  return canonicalJson({
+    contentVersion: content.contentVersion,
+    rulesetVersion: content.ruleset.version,
+    seed,
+    hero: { combatantId: hero.combatantId, baseStats: hero.baseStats, inventory: hero.inventory },
+    opponent: { combatantId: opponent.combatantId, baseStats: opponent.baseStats, inventory: opponent.inventory },
+  });
+}
+
+function contentPackageForWorker(content: BattleSandboxProps['content']): ContentPackageInput {
+  const ids = content.getDefinitionIds();
+  return {
+    contentVersion: content.contentVersion,
+    inventoryRules: content.inventoryRules,
+    inventoryDefinitions: ids.flatMap(id => {
+      const definition = content.getInventoryDefinition(id);
+      return definition ? [definition] : [];
+    }),
+    battleItems: ids.flatMap(id => {
+      const item = content.getBattleItem(id);
+      return item ? [item] : [];
+    }),
+    ruleset: content.ruleset,
+  };
+}
+
+function downloadText(filename: string, content: string, mimeType: string): void {
+  const blobUrl = URL.createObjectURL(new Blob([content], { type: mimeType }));
+  const anchor = document.createElement('a');
+  anchor.href = blobUrl;
+  anchor.download = filename;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 0);
+}
+
+function resultCsv(report: SeedSweepReport): string {
+  const lines = [
+    '# AB-R1C1 Seed Sweep',
+    `# schemaVersion,${report.schemaVersion}`,
+    `# contentVersion,${report.contentVersion}`,
+    `# rulesetVersion,${report.rulesetVersion}`,
+    `# setupFingerprint,${report.setupFingerprint}`,
+    `# startingSeed,${report.startingSeed}`,
+    `# seedWrap,${report.seedWrap}`,
+    `# seeds,${report.seeds.join(' ')}`,
+    `# attempted,${report.attempted}`,
+    `# victory,${report.outcomes.victory}`,
+    `# defeat,${report.outcomes.defeat}`,
+    `# draw,${report.outcomes.draw}`,
+    `# timeout,${report.outcomes.timeout}`,
+    `# error,${report.outcomes.error}`,
+    `# validCompletedBattles,${report.validCompletedBattles}`,
+    `# medianCompletedDurationMs,${report.medianCompletedDurationMs ?? ''}`,
+    'combatantId,itemInstanceId,definitionId,acceptedActivations,rejectedActivations,rawDamage,rawDamageUnit,effectiveDamage,effectiveDamageUnit,armorAbsorbed,armorAbsorbedUnit,effectiveHealing,effectiveHealingUnit,armorGenerated,armorGeneratedUnit,overkill,overkillUnit,overheal,overhealUnit,statusTicks,reactions',
+    ...report.itemTotals.map(row => [
+      row.combatantId, row.itemInstanceId, row.definitionId, row.acceptedActivations, row.rejectedActivations,
+      (row.rawDamageMilli / 1_000).toFixed(3), 'HP', (row.effectiveHpDamageMilli / 1_000).toFixed(3), 'HP',
+      (row.armorAbsorbedMilli / 1_000).toFixed(3), 'HP', (row.effectiveHealingMilli / 1_000).toFixed(3), 'HP',
+      (row.armorGeneratedMilli / 1_000).toFixed(3), 'HP', (row.overkillMilli / 1_000).toFixed(3), 'HP',
+      (row.overhealMilli / 1_000).toFixed(3), 'HP', row.statusTicks, row.reactions,
+    ].join(',')),
+  ];
+  return `${lines.join('\n')}\n`;
+}
+
+function eventCategory(event: BattleEvent): EventFilter {
+  if (event.type === 'activation' || event.type === 'activationRejected' || event.type === 'itemTimerScheduled') return 'activation';
+  if (event.type === 'statusApplied' || event.type === 'statusTick' || event.type === 'statusExpired' || event.type === 'modifierApplied' || event.type === 'modifierExpired' || event.type === 'reactionSuppressed') return 'status';
+  if (event.type === 'resourceChanged' || event.type === 'regeneration') return 'resources';
+  if (event.type === 'damage' || event.type === 'healing' || event.type === 'armorGained' || event.type === 'wrathTick' || event.type === 'battleEnd' || event.type === 'simulationError') return 'combat';
+  return 'all';
+}
+
+function eventText(
+  event: BattleEvent,
+  content: BattleSandboxProps['content'],
+  sideLabel: (combatantId: string) => string,
+): string {
+  const source = event.source && 'combatantId' in event.source ? event.source : undefined;
+  const itemName = source?.definitionId ? content.getInventoryDefinition(source.definitionId)?.name ?? source.definitionId : 'Battle';
+  const target = event.targetCombatantId ? sideLabel(event.targetCombatantId) : 'the arena';
+  const amount = (name: string) => typeof event.data[name] === 'number' ? formatBattleMilli(Number(event.data[name])) : undefined;
+  switch (event.type) {
+    case 'activation': return `${itemName} activated for ${sideLabel(source?.combatantId ?? '')}.`;
+    case 'activationRejected': return `${itemName} could not activate (${String(event.data.reason ?? 'rejected')}).`;
+    case 'damage': return `${itemName} dealt ${amount('effectiveHpDamageMilli') ?? amount('rawAmountMilli') ?? '—'} effective damage to ${target}.`;
+    case 'healing': return `${itemName} restored ${amount('effectiveHealingMilli') ?? '—'} health to ${target}.`;
+    case 'armorGained': return `${itemName} generated ${amount('amountMilli') ?? '—'} armor for ${target}.`;
+    case 'statusApplied': return `${String(event.data.status ?? 'Effect')} applied to ${target} (${String(event.data.stacksAdded ?? event.data.stacksTotal ?? 1)} stack).`;
+    case 'statusTick': return `${String(event.data.status ?? 'Status')} ticked on ${target} for ${amount('damageMilli') ?? '—'}.`;
+    case 'statusExpired': return `${String(event.data.status ?? 'Status')} expired on ${target}.`;
+    case 'modifierApplied': return `Activation-rate effect applied to ${target}.`;
+    case 'modifierExpired': return `Activation-rate effect expired on ${target}.`;
+    case 'resourceChanged': return `${sideLabel(event.targetCombatantId ?? source?.combatantId ?? '')} stamina changed to ${amount('staminaMilli') ?? '—'}.`;
+    case 'regeneration': return `${sideLabel(event.targetCombatantId ?? source?.combatantId ?? '')} regenerated stamina.`;
+    case 'reactionSuppressed': return `A reaction was suppressed by the simulator's safety rules.`;
+    case 'wrathTick': return `Wrath damage affected ${target}.`;
+    case 'simulationError': return `Simulator diagnostic: ${String(event.data.diagnostic ?? event.data.code ?? 'unknown error')}`;
+    case 'battleEnd': return `Battle ended: ${String(event.data.outcome ?? 'complete')}.`;
+    default: return `${event.type} · ${event.phase}`;
+  }
+}
+
+function useStatEditor(
+  label: string,
+  value: number,
+  scale: 1_000 | 100,
+  places: number,
+  invalidNegative: boolean,
+  onCommit: (next: number) => void,
+) {
+  const [draft, setDraft] = useState(() => formatFixedUnits(value, scale, places));
+  const [focused, setFocused] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!focused) setDraft(formatFixedUnits(value, scale, places));
+  }, [value, scale, places, focused]);
+  const commit = () => {
+    setFocused(false);
+    const parsed = decimalToFixedUnits(draft, scale);
+    if (parsed === undefined || (invalidNegative && parsed < 0)) {
+      setError(`${label} must use at most ${places} decimal places and stay within the supported integer range.`);
+      setDraft(formatFixedUnits(value, scale, places));
+      return;
+    }
+    setError('');
+    onCommit(parsed);
+  };
+  return { draft, setDraft, setFocused, commit, error };
+}
+
+function StatField({
+  label, value, unit, scale, places, allowNegative = false, onChange,
+}: {
+  label: string; value: number; unit: string; scale: 1_000 | 100; places: number;
+  allowNegative?: boolean; onChange: (value: number) => void;
+}) {
+  const state = useStatEditor(label, value, scale, places, !allowNegative, onChange);
+  return <label className="ab-studio-stat-field">
+    <span>{label}</span>
+    <span className="ab-studio-stat-input"><input
+      aria-label={`${label} (${unit})`}
+      inputMode="decimal"
+      value={state.draft}
+      onFocus={() => state.setFocused(true)}
+      onChange={event => state.setDraft(event.currentTarget.value)}
+      onBlur={state.commit}
+    /><small>{unit}</small></span>
+    {state.error && <small className="ab-studio-field-error">{state.error}</small>}
+  </label>;
+}
+
+function StatsEditor({
+  side, label, stats, disabled, onStatsChange,
+}: {
+  side: StudioSide; label: string; stats: BaseCombatantStats; disabled: boolean;
+  onStatsChange: BattleSandboxProps['onStatsChange'];
+}) {
+  const set = (key: keyof BaseCombatantStats, value: number) => onStatsChange(side, { ...stats, [key]: value });
+  return <fieldset className="ab-studio-stats-editor" disabled={disabled}>
+    <legend>{label} Base Stats</legend>
+    <div className="ab-studio-stat-grid">
+      <StatField label="Maximum health" value={stats.maxHpMilli} unit="HP" scale={1_000} places={3} onChange={value => set('maxHpMilli', value)} />
+      <StatField label="Starting health" value={stats.startingHpMilli} unit="HP" scale={1_000} places={3} onChange={value => set('startingHpMilli', value)} />
+      <StatField label="Maximum stamina" value={stats.maxStaminaMilli} unit="stamina" scale={1_000} places={3} onChange={value => set('maxStaminaMilli', value)} />
+      <StatField label="Starting stamina" value={stats.startingStaminaMilli} unit="stamina" scale={1_000} places={3} onChange={value => set('startingStaminaMilli', value)} />
+      <StatField label="Stamina regeneration" value={stats.staminaRegenerationPerSecondMilli} unit="/ second" scale={1_000} places={3} onChange={value => set('staminaRegenerationPerSecondMilli', value)} />
+      <StatField label="Starting armor" value={stats.startingArmorMilli} unit="armor" scale={1_000} places={3} onChange={value => set('startingArmorMilli', value)} />
+      <StatField label="Activation rate" value={stats.activationRateBps} unit="%" scale={100} places={2} allowNegative onChange={value => set('activationRateBps', value)} />
+    </div>
+  </fieldset>;
+}
+
+function ResourceLine({ label, current, max, kind }: { label: string; current: number; max: number; kind: 'health' | 'stamina' }) {
+  const ratio = max > 0 ? Math.max(0, Math.min(1, current / max)) : 0;
+  return <div className={`ab-studio-resource ${kind}`}>
+    <div><span>{label}</span><strong>{formatBattleMilli(current)} / {formatBattleMilli(max)}</strong></div>
+    <span className="ab-studio-resource-track"><span style={{ width: `${ratio * 100}%` }} /></span>
+  </div>;
+}
+
+function BattleCombatantCard({
+  snapshot, frame, timers, label, portrait, side, content, timeMs,
+}: {
+  snapshot: CombatantSnapshot; frame: BattleReplayFrame | undefined; timers: BattleReplayFrame['itemTimers'];
+  label: string; portrait: string; side: 'hero' | 'opponent'; content: BattleSandboxProps['content']; timeMs: number;
+}) {
+  const current = frame?.combatants[snapshot.combatantId];
+  const hp = current?.hpMilli ?? snapshot.resolvedStats.startingHpMilli;
+  const stamina = current?.staminaMilli ?? snapshot.resolvedStats.startingStaminaMilli;
+  const armor = current?.armorMilli ?? snapshot.resolvedStats.startingArmorMilli;
+  const statuses = current?.statuses ?? [];
+  return <article className={`ab-studio-duelist ${side}`}>
+    <div className="ab-studio-duelist-title"><span>{side === 'hero' ? 'PLAYER BUILD' : 'OPPOSING BUILD'}</span><strong>{label}</strong></div>
+    <div className="ab-studio-duelist-portrait"><img src={resolveAssetUrl(portrait)} alt={`${label} portrait`} /><span className="ab-studio-portrait-shade" /></div>
+    <ResourceLine label="Health" current={hp} max={current?.maxHpMilli ?? snapshot.resolvedStats.maxHpMilli} kind="health" />
+    <ResourceLine label="Stamina" current={stamina} max={current?.maxStaminaMilli ?? snapshot.resolvedStats.maxStaminaMilli} kind="stamina" />
+    <div className="ab-studio-combat-readout"><span>Armor <b>{formatBattleMilli(armor)}</b></span><span>Rate <b>{formatFixedUnits(current?.activationRateBps ?? snapshot.resolvedStats.activationRateBps, 100, 2)}%</b></span></div>
+    <div className="ab-studio-statuses" aria-label={`${label} active effects`}>
+      {statuses.length ? statuses.map(status => <span className={status.kind} key={status.key}>{status.label}{status.stacks > 1 ? ` ×${status.stacks}` : ''}{status.expiresAtMs !== undefined ? ` · ${Math.max(0, status.expiresAtMs - timeMs)}ms` : ''}</span>) : <i>No active effects</i>}
+    </div>
+    <div className="ab-studio-timers" aria-label={`${label} item activation timers`}>
+      <strong>ITEM TIMERS</strong>
+      {snapshot.activeItems.filter(item => item.cooldownMs !== undefined).map(item => {
+        const timer = timers[replayTimerKey(snapshot.combatantId, item.instanceId)];
+        const dueAt = timer?.dueAtMs ?? 0;
+        const duration = Math.max(1, timer?.durationMs ?? item.cooldownMs ?? 1);
+        const remaining = timer ? Math.max(0, dueAt - timeMs) : 0;
+        const ratio = timer ? Math.max(0, Math.min(1, remaining / duration)) : 0;
+        const name = content.getInventoryDefinition(item.definitionId)?.name ?? item.definitionId;
+        return <div className="ab-studio-timer" key={replayTimerKey(snapshot.combatantId, item.instanceId)}>
+          <span title={`${name} · ${item.instanceId}`}>{name}</span>
+          <span className="ab-studio-timer-track"><i style={{ width: `${ratio * 100}%` }} /></span>
+          <small>{timer && remaining > 0 ? secondsLabel(remaining) : 'Ready'}</small>
+        </div>;
+      })}
+      {!snapshot.activeItems.some(item => item.cooldownMs !== undefined) && <i>No timed items</i>}
+    </div>
+  </article>;
+}
+
+function outcomeClass(result: BattleResult, heroId: string): string {
+  if (result.outcome.type === 'simulationError') return 'error';
+  if (result.outcome.type === 'draw' || result.outcome.type === 'timeout') return 'neutral';
+  return result.outcome.winnerId === heroId ? 'victory' : 'loss';
+}
+
+function ResultSummary({
+  session, heroLabel, opponentLabel, content,
+}: { session: BattleSession; heroLabel: string; opponentLabel: string; content: BattleSandboxProps['content'] }) {
+  const { result } = session;
+  const metric = (combatantId: string, key: 'rawDamageMilli' | 'effectiveHpDamageMilli' | 'armorAbsorbedMilli' | 'effectiveHealingMilli' | 'armorGeneratedMilli' | 'overkillMilli' | 'overhealMilli' | 'acceptedActivations' | 'failedActivationAttempts' | 'statusTicks' | 'reactions') => {
+    return sumSafeAggregate(result.itemStats.filter(row => row.combatantId === combatantId).map(row => row[key]));
+  };
+  const showMetric = (value: number | undefined, fixedPoint: boolean) =>
+    value === undefined ? 'Exceeds safe integer range' : fixedPoint ? formatBattleMilli(value) : value.toLocaleString('en-US');
+  const sides = [
+    { id: session.hero.combatantId, label: heroLabel },
+    { id: session.opponent.combatantId, label: opponentLabel },
+  ];
+  return <section className="ab-studio-result" aria-label="Battle result">
+    <header className={`ab-studio-result-heading ${outcomeClass(result, session.hero.combatantId)}`}>
+      <div><span>SIMULATOR RESULT</span><strong>{battleOutcomeLabel(result, session.hero.combatantId)}</strong></div>
+      <small>{secondsLabel(result.durationMs)} · {result.durationMs.toLocaleString('en-US')} ms</small>
+    </header>
+    {result.outcome.type === 'simulationError' && <p className="ab-studio-diagnostic"><b>{result.outcome.code}</b> · {result.outcome.diagnostic}</p>}
+    <div className="ab-studio-result-sides">
+      {sides.map(side => <section key={side.id}>
+        <h4>{side.label}</h4>
+        <div className="ab-studio-result-metrics">
+          <span>Raw / effective damage <b>{showMetric(metric(side.id, 'rawDamageMilli'), true)} / {showMetric(metric(side.id, 'effectiveHpDamageMilli'), true)}</b></span>
+          <span>Armor absorbed / generated <b>{showMetric(metric(side.id, 'armorAbsorbedMilli'), true)} / {showMetric(metric(side.id, 'armorGeneratedMilli'), true)}</b></span>
+          <span>Effective healing <b>{showMetric(metric(side.id, 'effectiveHealingMilli'), true)}</b></span>
+          <span>Overkill / overheal <b>{showMetric(metric(side.id, 'overkillMilli'), true)} / {showMetric(metric(side.id, 'overhealMilli'), true)}</b></span>
+          <span>Accepted / rejected activations <b>{showMetric(metric(side.id, 'acceptedActivations'), false)} / {showMetric(metric(side.id, 'failedActivationAttempts'), false)}</b></span>
+          <span>Status ticks / reactions <b>{showMetric(metric(side.id, 'statusTicks'), false)} / {showMetric(metric(side.id, 'reactions'), false)}</b></span>
+        </div>
+        <div className="ab-studio-item-summary">
+          {result.itemStats.filter(row => row.combatantId === side.id).map(row => <div key={`${row.combatantId}:${row.itemInstanceId}`}>
+            <span>{content.getInventoryDefinition(row.definitionId)?.name ?? row.definitionId}<small>{row.itemInstanceId}</small></span>
+            <b>{formatBattleMilli(row.effectiveHpDamageMilli)} dmg · {row.acceptedActivations}/{row.failedActivationAttempts} act.</b>
+          </div>)}
+          {!result.itemStats.some(row => row.combatantId === side.id) && <small>No active item contributions.</small>}
+        </div>
+      </section>)}
+    </div>
+  </section>;
+}
+
+function EventTimeline({
+  batches, content, hero, opponent, onSeek,
+}: {
+  batches: readonly BattleReplayBatch[]; content: BattleSandboxProps['content'];
+  hero: BattleSandboxProps['hero']; opponent: BattleSandboxProps['opponent']; onSeek: (timeMs: number) => void;
+}) {
+  const [filter, setFilter] = useState<EventFilter>('all');
+  const labels = new Map([[hero.combatantId, hero.label], [opponent.combatantId, opponent.label]]);
+  const sideLabel = (id: string) => labels.get(id) ?? (id || 'combatant');
+  const recentCount = batches.reduce((total, batch) => total + batch.events.length, 0);
+  return <section className="ab-studio-event-timeline" aria-label="Combat event timeline">
+    <header><div><span>RECENT EVENT BATCHES</span><strong>Showing {recentCount} recent simulator events</strong></div>
+      <label>Filter<select aria-label="Event filter" value={filter} onChange={event => setFilter(event.currentTarget.value as EventFilter)}>
+        <option value="all">All</option><option value="combat">Combat</option><option value="activation">Activations</option><option value="status">Effects</option><option value="resources">Resources</option>
+      </select></label>
+    </header>
+    <div className="ab-studio-event-list">
+      {batches.map((batch, index) => {
+        const matching = filter === 'all' ? batch.events : batch.events.filter(event => eventCategory(event) === filter);
+        const shown = matching.slice(0, 16);
+        return <details className="ab-studio-event-batch" key={`${batch.timeMs}:${index}`} open={index === batches.length - 1}>
+          <summary className="ab-studio-event-seek" onClick={() => onSeek(batch.timeMs)}>
+            <time>{timestampLabel(batch.timeMs)}</time><span>{matching.length} simultaneous events</span><i>Seek here</i>
+          </summary>
+          <div className="ab-studio-event-batch-rows">
+            {shown.map(event => <article key={event.eventId}>
+              <button type="button" className="ab-studio-event-row" onClick={() => onSeek(event.timeMs)}>
+                <span>{eventText(event, content, sideLabel)}</span><small>{event.eventId}</small>
+              </button>
+              <details><summary>causal links</summary><small>event {event.eventId} · root {event.rootEventId}{event.parentEventId ? ` · parent ${event.parentEventId}` : ''}{event.targetCombatantId ? ` · target ${sideLabel(event.targetCombatantId)}` : ''}</small></details>
+            </article>)}
+            {matching.length > shown.length && <p className="ab-studio-muted">Showing {shown.length} of {matching.length} events in this timestamp batch.</p>}
+            {!matching.length && <p className="ab-studio-muted">No events match this filter in this batch.</p>}
+          </div>
+        </details>;
+      })}
+      {!batches.length && <p className="ab-studio-muted">No simulator events have occurred by this replay time.</p>}
+    </div>
+  </section>;
+}
+
+function recentEventBatches(timeline: BattleReplayTimeline | null, timeMs: number): readonly BattleReplayBatch[] {
+  if (!timeline?.batches.length) return [];
+  let low = 0;
+  let high = timeline.batches.length - 1;
+  let lastVisible = -1;
+  while (low <= high) {
+    const middle = (low + high) >>> 1;
+    if (timeline.batches[middle].timeMs <= timeMs) { lastVisible = middle; low = middle + 1; }
+    else high = middle - 1;
+  }
+  const recent: BattleReplayBatch[] = [];
+  let visibleRows = 0;
+  for (let index = lastVisible; index >= 0 && visibleRows < 100 && recent.length < 24; index--) {
+    const batch = timeline.batches[index];
+    recent.push(batch);
+    visibleRows += Math.min(batch.events.length, 16);
+  }
+  return recent.reverse();
+}
+
+function ResolvedBuildSummary({ label, snapshot }: { label: string; snapshot: CombatantSnapshot }) {
+  return <div className="ab-studio-resolved-build">
+    <strong>{label}</strong>
+    <span>{formatBattleMilli(snapshot.resolvedStats.startingHpMilli)} / {formatBattleMilli(snapshot.resolvedStats.maxHpMilli)} HP</span>
+    <span>{formatBattleMilli(snapshot.resolvedStats.startingStaminaMilli)} / {formatBattleMilli(snapshot.resolvedStats.maxStaminaMilli)} stamina</span>
+    <span>{formatBattleMilli(snapshot.resolvedStats.startingArmorMilli)} armor · {formatFixedUnits(snapshot.resolvedStats.activationRateBps, 100, 2)}% rate</span>
+  </div>;
+}
+
+export function BattleSandbox(props: BattleSandboxProps) {
+  const { content, hero, opponent, seed, setupRevision, onSeedChange, onStatsChange, onReplayLockChange } = props;
+  const [seedDraft, setSeedDraft] = useState(String(seed));
+  const [seedError, setSeedError] = useState('');
+  const [session, setSession] = useState<BattleSession | null>(null);
+  const [mode, setMode] = useState<'setup' | 'replay'>('setup');
+  const [technicalError, setTechnicalError] = useState('');
+  const [playing, setPlaying] = useState(false);
+  const [timeMs, setTimeMs] = useState(0);
+  const [speed, setSpeed] = useState<BattleSpeed>(1);
+  const [sweepState, setSweepState] = useState<SweepState>({ status: 'idle' });
+  const [sweepCount, setSweepCount] = useState<(typeof SWEEP_SIZES)[number]>(10);
+  const timeRef = useRef(0);
+  const workerRef = useRef<Worker | null>(null);
+  const activeSweepRef = useRef(0);
+  const replayLockRef = useRef(onReplayLockChange);
+
+  useEffect(() => { replayLockRef.current = onReplayLockChange; }, [onReplayLockChange]);
+  const build = useMemo(() => buildCheck(props), [content, hero, opponent]);
+  const identity = useMemo(() => currentSetupIdentity(content, hero, opponent, seed), [content, hero, opponent, seed]);
+  const setupFingerprint = useMemo(() => hashFingerprint(identity), [identity]);
+  const stale = Boolean(session && (session.setupRevision !== setupRevision || session.setupIdentity !== identity));
+  const replayLocked = Boolean(mode === 'replay' && session && !stale);
+  const contentPackage = useMemo(() => contentPackageForWorker(content), [content]);
+
+  useEffect(() => {
+    setSeedDraft(String(seed));
+    setSeedError('');
+  }, [seed]);
+
+  useEffect(() => {
+    replayLockRef.current(replayLocked);
+    return () => replayLockRef.current(false);
+  }, [replayLocked]);
+
+  useEffect(() => {
+    if (stale) {
+      setPlaying(false);
+      setMode('setup');
+      timeRef.current = 0;
+      setTimeMs(0);
+    }
+  }, [stale]);
+
+  useEffect(() => {
+    if (!workerRef.current || sweepState.status !== 'running') return;
+    const progress = sweepState.progress;
+    workerRef.current.postMessage({ type: 'cancel', runId: activeSweepRef.current } satisfies SeedSweepWorkerMessage);
+    setSweepState({ status: 'cancelling', progress });
+  }, [identity]);
+
+  useEffect(() => {
+    if (!playing || !session || !replayLocked) return undefined;
+    let request = 0;
+    let previous = 0;
+    let lastPublish = 0;
+    const tick = (now: number) => {
+      if (!previous) previous = now;
+      const elapsed = Math.max(0, now - previous);
+      previous = now;
+      const next = advanceBattleReplayTime(timeRef.current, elapsed, speed, session.result.durationMs);
+      timeRef.current = next;
+      if (now - lastPublish >= 40 || next >= session.result.durationMs) {
+        setTimeMs(next);
+        lastPublish = now;
+      }
+      if (next >= session.result.durationMs) {
+        setPlaying(false);
+        return;
+      }
+      request = window.requestAnimationFrame(tick);
+    };
+    request = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(request);
+  }, [playing, session, replayLocked, speed]);
+
+  useEffect(() => () => {
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    replayLockRef.current(false);
+  }, []);
+
+  const timeline = useMemo(() => {
+    if (!session) return null;
+    return buildBattleReplayTimeline(session.result, [session.hero, session.opponent]);
+  }, [session]);
+  const frame = useMemo<BattleReplayFrame | undefined>(() => {
+    if (!session || !timeline) return undefined;
+    return deriveBattleReplayFrame(timeline, timeMs, session.result.durationMs);
+  }, [session, timeline, timeMs]);
+  const recentBatches = useMemo(() => recentEventBatches(timeline, timeMs), [timeline, timeMs]);
+
+  const runBattle = () => {
+    setTechnicalError('');
+    if (seed < 0 || seed > UINT32_MAX || !Number.isSafeInteger(seed)) {
+      setTechnicalError('Battle seed must be an unsigned 32-bit integer.');
+      return;
+    }
+    if (!build.ok) {
+      setTechnicalError(build.diagnostic);
+      return;
+    }
+    const workload = validateStudioWorkload(content.ruleset, 1);
+    if (!workload.ok) {
+      setTechnicalError(workload.diagnostic);
+      return;
+    }
+    const specResult = createBattleSpec(seed, build.hero, build.opponent, content);
+    if (!specResult.ok) {
+      setTechnicalError(`${specResult.code}: ${specResult.diagnostic}`);
+      return;
+    }
+    const simulation = simulateBattle(specResult.value, content);
+    if (!simulation.ok) {
+      setTechnicalError(`${simulation.code}: ${simulation.diagnostic}`);
+      setSession(null);
+      setMode('setup');
+      return;
+    }
+    setSession(Object.freeze({
+      spec: specResult.value,
+      result: simulation.value,
+      hero: build.hero,
+      opponent: build.opponent,
+      setupRevision,
+      setupIdentity: identity,
+    }));
+    timeRef.current = 0;
+    setTimeMs(0);
+    setPlaying(false);
+    setMode('replay');
+  };
+
+  const setPlaybackTime = (next: number) => {
+    const duration = session?.result.durationMs ?? 0;
+    const clamped = Math.max(0, Math.min(next, duration));
+    timeRef.current = clamped;
+    setTimeMs(clamped);
+  };
+  const togglePlayback = () => {
+    if (!session || !replayLocked) return;
+    if (timeRef.current >= session.result.durationMs) setPlaybackTime(0);
+    setPlaying(value => !value);
+  };
+  const restartPlayback = () => {
+    if (!session || !replayLocked) return;
+    setPlaybackTime(0);
+    setPlaying(session.result.durationMs > 0);
+  };
+  const editSetup = () => {
+    setPlaying(false);
+    setMode('setup');
+  };
+
+  const finishSeedInput = () => {
+    const parsed = safeNumber(seedDraft);
+    if (parsed === undefined || parsed < 0 || parsed > UINT32_MAX) {
+      setSeedError('Seed must be an integer from 0 to 4,294,967,295.');
+      setSeedDraft(String(seed));
+      return;
+    }
+    setSeedError('');
+    onSeedChange(parsed);
+  };
+
+  const handleStatsChange: BattleSandboxProps['onStatsChange'] = (side, stats) => onStatsChange(side, stats);
+
+  const stopSweep = () => {
+    const worker = workerRef.current;
+    if (!worker || sweepState.status !== 'running') return;
+    const progress = sweepState.progress;
+    activeSweepRef.current++;
+    worker.terminate();
+    workerRef.current = null;
+    setSweepState({ status: 'cancelled', progress });
+  };
+
+  const startSweep = (count: (typeof SWEEP_SIZES)[number]) => {
+    if (!build.ok || mode === 'replay' || !Number.isSafeInteger(seed) || seed < 0 || seed > UINT32_MAX) return;
+    const workload = validateStudioWorkload(content.ruleset, count);
+    if (!workload.ok) {
+      setSweepState({ status: 'error', diagnostic: workload.diagnostic });
+      return;
+    }
+    workerRef.current?.terminate();
+    const runId = activeSweepRef.current + 1;
+    activeSweepRef.current = runId;
+    setSweepCount(count);
+    setSweepState({ status: 'running', progress: { completed: 0, total: count, currentSeed: seed } });
+    try { makeSeedSequence(seed, count); }
+    catch (error) {
+      setSweepState({ status: 'error', diagnostic: error instanceof Error ? error.message : 'Invalid seed sequence.' });
+      return;
+    }
+    const worker = new Worker(new URL('./sweepWorker.ts', import.meta.url), { type: 'module' });
+    workerRef.current = worker;
+    worker.onmessage = (event: MessageEvent<SeedSweepWorkerReply>) => {
+      if (event.data.runId !== activeSweepRef.current) return;
+      if (event.data.type === 'progress') {
+        const progress = event.data.progress;
+        setSweepState(current => current.status === 'cancelling'
+          ? { status: 'cancelling', progress }
+          : { status: 'running', progress });
+      } else if (event.data.type === 'complete') {
+        worker.terminate();
+        if (workerRef.current === worker) workerRef.current = null;
+        setSweepState({ status: 'complete', report: event.data.report });
+      } else if (event.data.type === 'cancelled') {
+        worker.terminate();
+        if (workerRef.current === worker) workerRef.current = null;
+        setSweepState({ status: 'cancelled', progress: event.data.progress });
+      } else {
+        worker.terminate();
+        if (workerRef.current === worker) workerRef.current = null;
+        setSweepState({ status: 'error', diagnostic: event.data.diagnostic });
+      }
+    };
+    worker.onerror = event => {
+      worker.terminate();
+      if (workerRef.current === worker) workerRef.current = null;
+      setSweepState({ status: 'error', diagnostic: event.message || 'Seed sweep worker failed.' });
+    };
+    worker.postMessage({
+      type: 'run', runId, content: contentPackage,
+      combatants: [build.hero, build.opponent], heroId: hero.combatantId,
+      setupFingerprint, startingSeed: seed, count,
+    } satisfies SeedSweepWorkerMessage);
+  };
+
+  const exportBattle = () => {
+    if (!session) return;
+    const contentText = JSON.stringify({
+      schemaVersion: 'ab-r1c1-battle-export-v1',
+      contentVersion: content.contentVersion,
+      rulesetVersion: content.ruleset.version,
+      spec: session.spec,
+      result: JSON.parse(serializeBattleResult(session.result)),
+    }, null, 2);
+    downloadText(`ab-r1c1-battle-${session.spec.seed}.json`, `${contentText}\n`, 'application/json');
+  };
+  const exportSweepJson = () => sweepState.status === 'complete' && downloadText(
+    `ab-r1c1-seed-sweep-${sweepState.report.startingSeed}-${sweepState.report.seedCount}.json`,
+    `${JSON.stringify(sweepState.report, null, 2)}\n`, 'application/json',
+  );
+  const exportSweepCsv = () => sweepState.status === 'complete' && downloadText(
+    `ab-r1c1-seed-sweep-${sweepState.report.startingSeed}-${sweepState.report.seedCount}.csv`, resultCsv(sweepState.report), 'text/csv',
+  );
+
+  const liveFrame = frame;
+  const previewError = build.ok ? '' : build.diagnostic;
+  const sweepStale = sweepState.status === 'complete' && sweepState.report.setupFingerprint !== setupFingerprint;
+
+  return <section className="ab-studio-battle-sandbox" aria-label="Battle simulator and replay">
+    <header className="ab-studio-battle-header">
+      <div><span>DETERMINISTIC SANDBOX</span><h2>{mode === 'replay' && session ? 'Battle Replay' : 'Battle Setup'}</h2></div>
+      <div className="ab-studio-battle-actions">
+        {mode === 'replay' && session && <button type="button" onClick={editSetup}>Return to Setup</button>}
+        {mode === 'setup' && <button type="button" className="primary" disabled={!build.ok} onClick={runBattle}>Run Battle</button>}
+      </div>
+    </header>
+
+    {technicalError && <p className="ab-studio-diagnostic" role="alert">Technical error · {technicalError}</p>}
+    {stale && session && <p className="ab-studio-diagnostic" role="status">This result belongs to an earlier build or content version. Run a new battle to replace it.</p>}
+
+    {mode === 'setup' && <div className="ab-studio-setup">
+      <div className="ab-studio-duel-preview">
+        <div className="ab-studio-portrait-pair"><img src={resolveAssetUrl(HERO_PORTRAIT)} alt="Hero class portrait" /><span>VS</span><img src={resolveAssetUrl(OPPONENT_PORTRAIT)} alt="Opponent portrait" /></div>
+        <div className="ab-studio-duel-copy"><span>BUILD TEST · NO EXPEDITION STATE</span><strong>{hero.label} <i>versus</i> {opponent.label}</strong><p>Only applied, board-placed items enter the R1B combat snapshots. Staging remains inactive.</p></div>
+      </div>
+      <div className="ab-studio-seed-row">
+        <label>Deterministic seed <span><input aria-label="Battle seed" inputMode="numeric" value={seedDraft} onChange={event => setSeedDraft(event.currentTarget.value)} onBlur={finishSeedInput} onKeyDown={event => event.key === 'Enter' && finishSeedInput()} /><small>uint32</small></span></label>
+        <p>Same content, builds and seed produce the same simulator result.</p>
+        {seedError && <small role="alert">{seedError}</small>}
+      </div>
+      <div className="ab-studio-resolved-grid">
+        {build.ok ? <><ResolvedBuildSummary label={hero.label} snapshot={build.hero} /><ResolvedBuildSummary label={opponent.label} snapshot={build.opponent} /></>
+          : <p className="ab-studio-diagnostic" role="alert">Build validation · {previewError}</p>}
+      </div>
+      <div className="ab-studio-base-stats">
+        <StatsEditor side="hero" label={hero.label} stats={hero.baseStats} disabled={false} onStatsChange={handleStatsChange} />
+        <StatsEditor side="opponent" label={opponent.label} stats={opponent.baseStats} disabled={false} onStatsChange={handleStatsChange} />
+      </div>
+      <section className="ab-studio-sweep" aria-label="Seed sweep analysis">
+        <div className="ab-studio-sweep-heading"><div><span>BOUNDED ANALYSIS</span><strong>Seed Sweep</strong></div><p>Uses the same immutable builds and real R1B simulator. Result aggregates do not retain event logs.</p></div>
+        <div className="ab-studio-sweep-actions">
+          {SWEEP_SIZES.map(count => <button type="button" key={count} disabled={!build.ok || sweepState.status === 'running' || sweepState.status === 'cancelling'} aria-pressed={sweepCount === count} onClick={() => startSweep(count)}>{count} seeds</button>)}
+          {(sweepState.status === 'running' || sweepState.status === 'cancelling') && <button type="button" className="danger" disabled={sweepState.status === 'cancelling'} onClick={stopSweep}>{sweepState.status === 'cancelling' ? 'Cancelling…' : 'Cancel'}</button>}
+        </div>
+        {sweepState.status === 'running' || sweepState.status === 'cancelling' ? <div className="ab-studio-sweep-progress" role="status">
+          <progress value={sweepState.progress.completed} max={sweepState.progress.total} />
+          <span>{sweepState.status === 'cancelling' ? 'Cancelling after the current battle' : 'Simulating'} · {sweepState.progress.completed}/{sweepState.progress.total} · next seed {sweepState.progress.currentSeed}</span>
+        </div> : null}
+        {sweepState.status === 'cancelled' && <p className="ab-studio-muted">Sweep cancelled after {sweepState.progress.completed} of {sweepState.progress.total} battles. Partial results are not presented as a completed sample.</p>}
+        {sweepState.status === 'error' && <p className="ab-studio-diagnostic" role="alert">Seed sweep error · {sweepState.diagnostic}</p>}
+        {sweepState.status === 'complete' ? <div className="ab-studio-sweep-results">
+          {sweepStale && <p className="ab-studio-diagnostic" role="status">This aggregate belongs to a previous build or content version.</p>}
+          <div className="ab-studio-sweep-result-bar"><b>{sweepState.report.attempted} seeds · denominator {sweepState.report.attempted}</b><span>{sweepState.report.validCompletedBattles} valid completed · median {sweepState.report.medianCompletedDurationMs === null ? '—' : `${sweepState.report.medianCompletedDurationMs.toLocaleString('en-US')} ms`}</span>
+            <div>{sweepState.report.outcomes.victory} W · {sweepState.report.outcomes.defeat} L · {sweepState.report.outcomes.draw} D · {sweepState.report.outcomes.timeout} timeout · {sweepState.report.outcomes.error} errors</div>
+          </div>
+          <div className="ab-studio-sweep-downloads"><button type="button" onClick={exportSweepJson}>Export JSON</button><button type="button" onClick={exportSweepCsv}>Export CSV</button></div>
+          <details><summary>First-seed direct comparison record · {sweepState.report.firstBattleSummary.seed}</summary><pre>{JSON.stringify(sweepState.report.firstBattleSummary, null, 2)}</pre></details>
+          {sweepState.report.technicalErrorSamples.length > 0 && <details><summary>Technical failure samples ({sweepState.report.technicalErrorSamples.length})</summary>{sweepState.report.technicalErrorSamples.map(sample => <p key={`${sample.seed}:${sample.code}`}>Seed {sample.seed} · {sample.code} · {sample.diagnostic}</p>)}</details>}
+          {sweepState.report.itemTotals.length > 0 && <details><summary>Per-item aggregate · milli values converted in export</summary><div className="ab-studio-sweep-items">{sweepState.report.itemTotals.map(row => <p key={`${row.combatantId}:${row.itemInstanceId}`}>{row.combatantId} · {row.itemInstanceId} · {formatBattleMilli(row.effectiveHpDamageMilli)} effective damage · {row.acceptedActivations}/{row.rejectedActivations} activations</p>)}</div></details>}
+        </div> : null}
+      </section>
+    </div>}
+
+    {mode === 'replay' && session && <div className="ab-studio-replay">
+      <div className="ab-studio-replay-topline"><span>SEED {session.spec.seed} · {session.spec.contentVersion}</span><span className={session.result.outcome.type === 'simulationError' ? 'error' : ''}>{battleOutcomeLabel(session.result, session.hero.combatantId)}</span></div>
+      <div className="ab-studio-arena" style={{
+        '--ab-studio-arena-wall': `url("${resolveAssetUrl(biomeVisuals.dungeon.wall)}")`,
+        '--ab-studio-arena-floor': `url("${resolveAssetUrl(biomeVisuals.dungeon.floor)}")`,
+      } as React.CSSProperties}>
+        <BattleCombatantCard snapshot={session.hero} frame={liveFrame} timers={liveFrame?.itemTimers ?? {}} label={hero.label} portrait={HERO_PORTRAIT} side="hero" content={content} timeMs={timeMs} />
+        <div className="ab-studio-arena-center"><span className="ab-studio-arena-sigil">✦</span><strong>{timestampLabel(timeMs)}</strong><small>SIMULATOR CLOCK</small></div>
+        <BattleCombatantCard snapshot={session.opponent} frame={liveFrame} timers={liveFrame?.itemTimers ?? {}} label={opponent.label} portrait={OPPONENT_PORTRAIT} side="opponent" content={content} timeMs={timeMs} />
+      </div>
+      <div className="ab-studio-playback">
+        <div className="ab-studio-playback-buttons">
+          <button type="button" onClick={restartPlayback} disabled={!replayLocked || session.result.durationMs === 0}>Restart</button>
+          <button type="button" className="primary" onClick={togglePlayback} disabled={!replayLocked || session.result.durationMs === 0}>{playing ? 'Pause' : 'Play'}</button>
+          {([1, 2, 4] as const).map(value => <button type="button" key={value} aria-pressed={speed === value} onClick={() => setSpeed(value)}>{value}×</button>)}
+          <button type="button" onClick={exportBattle}>Export Battle JSON</button>
+        </div>
+        <label className="ab-studio-seek"><span>{timestampLabel(timeMs)}</span><input aria-label="Seek battle replay" type="range" min={0} max={Math.max(1, session.result.durationMs)} step={1} value={Math.min(timeMs, session.result.durationMs)} onChange={event => { setPlaybackTime(Number(event.currentTarget.value)); setPlaying(false); }} /><span>{timestampLabel(session.result.durationMs)}</span></label>
+      </div>
+      <ResultSummary session={session} heroLabel={hero.label} opponentLabel={opponent.label} content={content} />
+      <EventTimeline batches={recentBatches} content={content} hero={hero} opponent={opponent} onSeek={next => { setPlaybackTime(next); setPlaying(false); }} />
+      <div className="ab-studio-replay-footnote">Replay is a presentation of one immutable result. Playback speed and seeking do not change simulation output.</div>
+    </div>}
+
+    {mode === 'setup' && session && !stale && <div className="ab-studio-previous-result">
+      <span>LAST RUN · {battleOutcomeLabel(session.result, session.hero.combatantId)} · seed {session.spec.seed}</span>
+      <button type="button" onClick={() => { setMode('replay'); setPlaying(false); setPlaybackTime(0); }}>Open last replay</button>
+    </div>}
+  </section>;
+}

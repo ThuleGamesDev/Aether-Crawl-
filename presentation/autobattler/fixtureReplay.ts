@@ -61,6 +61,12 @@ export interface FixtureReplay {
   readonly battleResult: BattleResult;
 }
 
+export interface FixtureInventories {
+  readonly content: ContentRegistry;
+  readonly heroInventory: InventoryState;
+  readonly enemyInventory: InventoryState;
+}
+
 function requireValue<T>(result: { ok: true; value: T } | { ok: false; code: string; diagnostic: string }, label: string): T {
   if (!result.ok) throw new Error(`${label}: ${result.code} — ${result.diagnostic}`);
   return result.value;
@@ -99,10 +105,16 @@ function buildInventory(
   return state;
 }
 
-export function createFixtureReplay(): FixtureReplay {
+/** Creates the canonical R1C0 inventory fixture without running a battle. */
+export function createFixtureInventories(): FixtureInventories {
   const content = requireValue(FIXTURE_CONTENT, 'R1B fixture content');
   const heroInventory = buildInventory(content, HERO_PLACEMENTS, HERO_STAGING, [{ x: 5, y: 0 }, { x: 5, y: 3 }]);
   const enemyInventory = buildInventory(content, ENEMY_PLACEMENTS, []);
+  return Object.freeze({ content, heroInventory, enemyInventory });
+}
+
+export function createFixtureReplay(): FixtureReplay {
+  const { content, heroInventory, enemyInventory } = createFixtureInventories();
   const defaultStats = createDefaultBaseCombatantStats(content.ruleset);
   const hero = requireValue(resolveCombatantSnapshot({
     combatantId: HERO_COMBATANT_ID, baseStats: defaultStats, inventory: heroInventory,
