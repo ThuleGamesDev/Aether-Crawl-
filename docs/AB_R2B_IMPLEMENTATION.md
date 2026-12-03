@@ -111,7 +111,7 @@ Captured and run twice from the unchanged tree of `5fc6329d21b72d578db4952b2954f
 - **Combat & Status Engineer:** authored the R2B simulator/status integration and `tests/abR2bCombat.test.ts`, including `autobattler/combat/simulator.ts`, `model.ts`, and `cooldown.ts`. Review confirmed lethal reaction waves drain accepted extra-activation facts before terminal checks and identified the status-ledger charging gap; that gap is now covered by deterministic charging and targeted regressions.
 - **Studio & UX Engineer:** extended `ABStudio`, `BattleSandbox`, replay/seed sweep/worker, Content Editor, `InventoryEditor`, tooltips, and `tests/abR2bStudio.test.ts` for versioned fixture selection, typed editing, resolver-backed target highlights, replay/status/chain/results, and export/sweep data.
 - **QA Engineer:** authored `tests/abR2bIntegration.test.ts` and `scripts/ab-r2b-browser-smoke.cjs`; the smoke exercises root and `/r2b/`, direct/worker parity, linked/unlinked builds, 50-seed completion, 100-seed cancellation, save isolation, responsive views, and real simulator events. Independent review found the 10-seed report assertions and selected-target screenshot missing. The smoke now checks `seedCount`/`attempted` and captures the resolver-backed marked target.
-- Independent final review findings resolved: status-ledger work charging including final-state materialization, lethal-wave terminal ordering, selector work budget, Studio target-highlight evidence, 10-seed report assertions, and the final documentation log. Copilot review will be checked after the PR is created.
+- Independent final review findings resolved: status-ledger work charging including final-state materialization, lethal-wave terminal ordering, selector work budget, Studio target-highlight evidence, 10-seed report assertions, and the final documentation log. Copilot review feedback is being checked on the open PR.
 
 ### Profiling boundaries
 
@@ -135,7 +135,7 @@ Review screenshots and imported JSON are ignored under `artifacts/ab-r2b/root/` 
 
 The focused and full browser suites were executed; a human playtest, GPU profiling, and heap profiling were not executed. The known Vite chunk-size warning is documented above. Google AI Studio was not tested.
 
-Pull request: to be linked after creation. Merge remains for the repository maintainers.
+Pull request: https://github.com/ThuleGamesDev/Aether-Crawl-/pull/45 (open; not merged). Merge remains for the repository maintainers.
 
 ### Known limits and handoff
 
