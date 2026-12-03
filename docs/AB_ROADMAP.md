@@ -20,6 +20,7 @@ Diese Roadmap folgt dem [GDD v0.1](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md). Zahl
 | AB-R8 | Expeditionsergebnis und dauerhafte Meta-Progression | Erst nach der Offline-Slice; Meta-Währung und Unlock-Regeln separat entscheiden | Geplant |
 | AB-R9 | Minotaur, vererbte Einflüsse und finale Guardian-Folge | Endgame-Progression gegen tatsächliche Build-Diversität prüfen | Geplant |
 | AB-R10 | Inhaltsausbau, Balance, Produktionsgrafik, Audio, Onboarding und Release-QA | Keine Release-Aussage ohne integrierte Akzeptanz- und Performance-Daten | Geplant |
+| AB-PLAY04 | Frühe vollständige erste Labyrinthetage mit R1A-Rucksack, R2B-Kämpfen, Charon, Ariadnes Faden und Wächter-Ausgang | Vorab-Slice; lässt die übrige R3/R4-Sequenz und deren Umfang unverändert | Review-PR |
 
 ## Sequenz und Leitplanken
 
@@ -32,6 +33,7 @@ Diese Roadmap folgt dem [GDD v0.1](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md). Zahl
 - Nach AB-R1C1 folgt AB-R2 in getrennten PRs. R2A wertet deklarierte Affinity- und räumliche Regeln statisch aus; R2B ergänzt generische dynamische Trigger und Status-/Reaktionsketten. R3 bleibt Economy und Crafting und beginnt erst nach diesen Resolver-Waves.
 - AB-R4 liefert bereits einen vollständigen einzelnen Floor. Spielbarkeit wird nicht bis AB-R6 aufgeschoben.
 - AB-PLAY01 ist ein vorgezogener, spielbarer Mini-Slice vor der weiteren R3/R4-Arbeit. Er nutzt das R1A-Inventar und den R2B-Kampfsimulator mit zwei festen Begegnungen und einem formbaren Loot-Gegenstand. Der übrige Sequenzstatus bleibt unverändert. Umsetzung und Abnahme stehen in [AB-PLAY01 Implementation](AB_PLAY01_IMPLEMENTATION.md).
+- AB-PLAY04 erweitert denselben Menüeinstieg zu einer kompakten vollständigen ersten Etage: Nord-/Südrouten, sichere Punkte, einmalige Beute, ein fester Charon-Kauf, fünf Faden-Knoten, gemeinsamer Wächter und Ausgang. Das ist ein vorgezogener spielbarer Slice; es setzt R3/R4 nicht stillschweigend um oder ändert deren restlichen Sequenzumfang. Details und Abnahmen stehen in [AB-PLAY04 Implementation](AB_PLAY04_IMPLEMENTATION.md).
 - Offline-Echo-Fixtures dürfen in R4/R5 auftauchen und werden klar als Simulation angezeigt. Online-PvP beginnt nicht vor AB-R7.
 - Kein neuer Dependency-, Framework- oder Engine-Wechsel ohne eigenen belegten Bedarf und PR.
 - Die alte FPS-Entwicklung bleibt im Repository dokumentiert und erhalten. Sie wird nicht durch diese Roadmap gelöscht oder automatisch migriert.
