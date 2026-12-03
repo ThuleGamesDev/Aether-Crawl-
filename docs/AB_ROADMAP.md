@@ -10,7 +10,7 @@ Diese Roadmap folgt dem [GDD v0.1](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md). Zahl
 | AB-R1B-HF1 | Statische PNGs im FPS-Renderer, Asset-Lifecycle-Fix, neue Gegnergrafiken und Browser-Regressionen | Sichtbare verzögerte Texturen, sechs Biome, alle 27 statischen Gegner; kein Battle- oder Inventory-Change | Gemergt (#40) |
 | AB-R1C0 | UI Layout Foundation mit wiederverwendbaren Produktionskomponenten | Nutzt R1A/R1B-Domänenmodule und bestehende Fixtures; keine parallele Gameplay-Implementierung | Gemergt (#41) |
 | AB-R1C1 | Internes Item Studio / Build Sandbox | Zwei R1A-Boards, R1B-konforme Content-Entwürfe, versionierter Austausch, echter Simulator und begrenzte Seed-Sweeps; kein öffentlicher Spielmodus | Gemergt (#43) |
-| AB-R2A | Statische räumliche Synergien und Affinity Resolver | Ein deterministischer Resolver für Authoring, Highlight, Tooltip und validierte Snapshots; getrennt versionierte Fixtures; keine dynamischen Reaktionsketten | PR offen |
+| AB-R2A | Statische räumliche Synergien und Affinity Resolver | Ein deterministischer Resolver für Authoring, Highlight, Tooltip und validierte Snapshots; getrennt versionierte Fixtures; keine dynamischen Reaktionsketten | PR offen (#44) |
 | AB-R2B | Generische dynamische Trigger, Conditions, Status-Interaktionen und sichere Aktivierungsketten | Beginnt nach R2A; verwendet den stabilisierten Content-/Resolver-Vertrag und erweitert Extreme-Build-Tests | Geplant |
 | AB-R3 | Drachmas, Loot, Charon-Markt, Fusion, Rezepte und Bag-Erweiterung | Atomare Transaktionen; keine Gratis-Rerolls oder Gewinnschleifen | Geplant |
 | AB-R4 | Tile-Exploration und Encounter-State-Integration | Erster vollständiger Single-Floor-Loop; Erreichbarkeit, Kollision, Save/Resume und keine doppelten Encounter | Geplant |
