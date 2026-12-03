@@ -244,6 +244,16 @@ async function collectLoot(page,itemName,rotation=0) {
 }
 async function fightAndLoot(page,itemName,screenshotName) {
   await page.getByRole('button',{name:'Fight',exact:true}).waitFor({state:'visible',timeout:5_000});
+  await page.setViewportSize({width:1920,height:1080});
+  const desktopPanel=await page.evaluate(()=>{const c=document.querySelector('.play-scene canvas').getBoundingClientRect(),p=document.querySelector('.play-overlay').getBoundingClientRect(),s=document.querySelector('.play-scene').getBoundingClientRect(),l=document.querySelector('.play-layout').getBoundingClientRect();return {panelTop:p.top,canvasBottom:c.bottom,sceneWidth:s.width,layoutWidth:l.width,scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth};});
+  assert.equal(desktopPanel.scrollWidth,desktopPanel.clientWidth,'Encounter layout fits 1920px without horizontal overflow.');
+  assert.ok(desktopPanel.panelTop>=desktopPanel.canvasBottom-1,'Fight panel is below the rendered world at desktop size.');
+  assert.ok(desktopPanel.sceneWidth/desktopPanel.layoutWidth>0.4,'The world keeps approximately 48% of the desktop width.');
+  await page.setViewportSize({width:390,height:844});
+  const phonePanel=await page.evaluate(()=>{const c=document.querySelector('.play-scene canvas').getBoundingClientRect(),p=document.querySelector('.play-overlay').getBoundingClientRect();return {panelTop:p.top,canvasBottom:c.bottom,scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth};});
+  assert.equal(phonePanel.scrollWidth,phonePanel.clientWidth,'Encounter layout fits 390px without horizontal overflow.');
+  assert.ok(phonePanel.panelTop>=phonePanel.canvasBottom-1,'Fight panel is below the world at 390px.');
+  await page.setViewportSize({width:1560,height:980});
   await page.getByRole('button',{name:'Fight',exact:true}).click();
   assert.ok(await page.locator('.play-pack .play-board button[aria-disabled="true"][data-item-id]').count()>0,'The build must lock during R2B combat.');
   await page.locator('.battle-overlay').getByText(/Hoplite ·/).first().waitFor({state:'visible',timeout:7_000});
@@ -623,6 +633,16 @@ async function run() {
   await page.getByRole('button',{name:'Play Autobattler Demo'}).waitFor({state:'visible'});
   await enterDemo(page,'kopis');
   await page.locator('.play-scene canvas').waitFor({state:'visible'});
+  await page.setViewportSize({width:1920,height:1080});
+  const desktopLayout=await page.evaluate(()=>{const box=s=>{const r=document.querySelector(s).getBoundingClientRect();return {x:r.x,width:r.width,height:r.height,top:r.top,bottom:r.bottom};};const scene=box('.play-scene'),canvas=box('.play-scene canvas'),pack=box('.play-pack'),enemy=box('.play-enemy'),layout=box('.play-layout'),c=document.querySelector('.play-scene canvas');return {width:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,scene,canvas,pack,enemy,layout,naturalRatio:c.width/c.height,renderRatio:canvas.width/canvas.height};});
+  assert.equal(desktopLayout.width,desktopLayout.client,'1920px layout has no horizontal overflow.');
+  assert.ok(desktopLayout.pack.x < desktopLayout.scene.x && desktopLayout.enemy.x > desktopLayout.scene.x,'Desktop uses the three-column pack/world/enemy layout.');
+  assert.ok(desktopLayout.scene.width/desktopLayout.layout.width>0.4,'The central scene receives about half of the desktop layout width.');
+  assert.ok(Math.abs(desktopLayout.renderRatio-desktopLayout.naturalRatio)<0.01,'World canvas keeps its intrinsic aspect ratio.');
+  await page.setViewportSize({width:390,height:844});
+  const phoneLayout=await page.evaluate(()=>({width:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,scene:document.querySelector('.play-scene').getBoundingClientRect().toJSON(),canvas:document.querySelector('.play-scene canvas').getBoundingClientRect().toJSON(),pack:document.querySelector('.play-pack').getBoundingClientRect().toJSON(),enemy:document.querySelector('.play-enemy').getBoundingClientRect().toJSON()}));
+  assert.equal(phoneLayout.width,phoneLayout.client,'390px layout has no horizontal overflow.');
+  await page.setViewportSize({width:1560,height:980});
   await page.waitForFunction(()=>Object.values(window.__abPlay04DrawSources??{}).some(entry=>entry.calls>0),null,{timeout:10_000});
   await rotateAndCheckInputScope(page);
   const reducedMotion=await checkReducedMotion(page);
