@@ -1,11 +1,12 @@
 import { validateInventoryState } from '../inventory';
 import {
-  BASIS_POINT_SCALE, canonicalJson, compareStableIds, deepFreeze, hasOnly, isIdentifier, isRecord,
+  BASIS_POINT_SCALE, R2A_RULESET_VERSION, canonicalJson, compareStableIds, deepFreeze, hasOnly, isIdentifier, isRecord,
   isSafeInteger, validationFailure, validationSuccess,
-  type BaseCombatantStats, type BattleSpec, type CombatantBuildInput, type CombatantSnapshot,
+  type BaseCombatantStats, type BattleEffect, type BattleSpec, type CombatAction, type CombatantBuildInput, type CombatantSnapshot,
   type BattleRuleset, type ValidationResult,
 } from '../content/model';
 import type { ContentRegistry } from '../content/registry';
+import { resolveSynergyLayout } from '../synergy';
 
 const BASE_STAT_KEYS = [
   'maxHpMilli', 'startingHpMilli', 'maxStaminaMilli', 'startingStaminaMilli',
@@ -17,6 +18,48 @@ function safeSum(values: readonly number[]): number | undefined {
   for (const value of values) total += BigInt(value);
   if (total > BigInt(Number.MAX_SAFE_INTEGER) || total < BigInt(Number.MIN_SAFE_INTEGER)) return undefined;
   return Number(total);
+}
+
+function scaleActionAmount(amountMilli: number, bonusBps: number): number | undefined {
+  const scaled = BigInt(amountMilli) * (BigInt(BASIS_POINT_SCALE) + BigInt(bonusBps)) / BigInt(BASIS_POINT_SCALE);
+  return scaled > BigInt(Number.MAX_SAFE_INTEGER) ? undefined : Number(scaled);
+}
+
+function scaleAction(action: CombatAction, bonuses: NonNullable<CombatantSnapshot['activeItems'][number]['synergyBonuses']>): CombatAction | undefined {
+  if (action.type === 'damage') {
+    const bonus = bonuses.damageBonusBps;
+    if ('amountMilli' in action) {
+      const amountMilli = scaleActionAmount(action.amountMilli, bonus);
+      return amountMilli === undefined ? undefined : { ...action, amountMilli };
+    }
+    const minAmountMilli = scaleActionAmount(action.minAmountMilli, bonus);
+    const maxAmountMilli = scaleActionAmount(action.maxAmountMilli, bonus);
+    return minAmountMilli === undefined || maxAmountMilli === undefined
+      ? undefined
+      : { ...action, minAmountMilli, maxAmountMilli };
+  }
+  if (action.type === 'grantArmor') {
+    const amountMilli = scaleActionAmount(action.amountMilli, bonuses.armorBonusBps);
+    return amountMilli === undefined ? undefined : { ...action, amountMilli };
+  }
+  if (action.type === 'heal') {
+    const amountMilli = scaleActionAmount(action.amountMilli, bonuses.healingBonusBps);
+    return amountMilli === undefined ? undefined : { ...action, amountMilli };
+  }
+  return { ...action };
+}
+
+function scaleEffects(
+  effects: readonly BattleEffect[],
+  bonuses: NonNullable<CombatantSnapshot['activeItems'][number]['synergyBonuses']>,
+): ValidationResult<readonly BattleEffect[]> {
+  const resolved: BattleEffect[] = [];
+  for (const effect of effects) {
+    const action = scaleAction(effect.action, bonuses);
+    if (!action) return validationFailure('INVALID_SNAPSHOT', 'A synergy-scaled action exceeds the safe integer range.');
+    resolved.push({ id: effect.id, trigger: effect.trigger, action });
+  }
+  return validationSuccess(resolved);
 }
 
 function validateBaseStats(value: unknown): ValidationResult<BaseCombatantStats> {
@@ -62,6 +105,12 @@ function resolve(input: unknown, content: ContentRegistry): ValidationResult<Com
   const inventory = validateInventoryState(input.inventory, content.inventoryRegistry, content.inventoryRules);
   if (!inventory.ok) return validationFailure('INVALID_SNAPSHOT', 'Inventory rejected: ' + inventory.diagnostic);
 
+  const usesSpatialSynergies = content.ruleset.version === R2A_RULESET_VERSION;
+  const synergyResolution = usesSpatialSynergies ? resolveSynergyLayout(inventory.value, content) : undefined;
+  if (synergyResolution && !synergyResolution.ok) {
+    return validationFailure('INVALID_SNAPSHOT', 'Spatial synergy resolution failed: ' + synergyResolution.diagnostic);
+  }
+
   const instances = new Map(inventory.value.instances.map(instance => [instance.instanceId, instance]));
   const activeItems: CombatantSnapshot['activeItems'][number][] = [];
   const armorBonuses: number[] = [];
@@ -82,6 +131,19 @@ function resolve(input: unknown, content: ContentRegistry): ValidationResult<Com
     };
     armorBonuses.push(passiveBonuses.startingArmorMilli);
     rateBonuses.push(passiveBonuses.activationRateBps);
+    const synergyItem = synergyResolution?.ok
+      ? synergyResolution.value.items.find(resolution => resolution.instanceId === instance.instanceId)
+      : undefined;
+    const synergyBonuses = synergyItem?.bonuses ?? {
+      activationRateBps: 0,
+      damageBonusBps: 0,
+      armorBonusBps: 0,
+      healingBonusBps: 0,
+    };
+    const effects = usesSpatialSynergies
+      ? scaleEffects(tier.effects, synergyBonuses)
+      : validationSuccess(tier.effects.map(effect => ({ id: effect.id, trigger: effect.trigger, action: { ...effect.action } })));
+    if (!effects.ok) return effects;
     activeItems.push({
       instanceId: instance.instanceId,
       definitionId: instance.definitionId,
@@ -91,7 +153,11 @@ function resolve(input: unknown, content: ContentRegistry): ValidationResult<Com
       ...(tier.cooldownMs !== undefined && { cooldownMs: tier.cooldownMs }),
       ...(tier.initialDelayMs !== undefined && { initialDelayMs: tier.initialDelayMs }),
       staminaCostMilli: tier.staminaCostMilli ?? 0,
-      effects: tier.effects.map(effect => ({ id: effect.id, trigger: effect.trigger, action: { ...effect.action } })),
+      effects: effects.value,
+      ...(usesSpatialSynergies && {
+        synergyBonuses,
+        synergyContributions: synergyItem?.contributions ?? [],
+      }),
     });
   }
   activeItems.sort((left, right) => compareStableIds(left.instanceId, right.instanceId));

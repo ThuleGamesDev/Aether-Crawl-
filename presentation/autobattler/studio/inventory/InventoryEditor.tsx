@@ -10,7 +10,12 @@ import {
   type ItemInstance,
   type Rotation,
 } from '../../../../autobattler/inventory';
+import { resolveEffectiveCooldownMs } from '../../../../autobattler/combat';
+import type { BattleItemTier, ResolvedBattleItem } from '../../../../autobattler/content';
+import { resolveSynergyLayout } from '../../../../autobattler/synergy';
+import type { SynergyMarkerState, SynergyRuleResolution } from '../../../../autobattler/synergy';
 import { makeFootprintPreview, makeInventoryBoardView, type BoardItemView } from '../../inventoryPresentation';
+import { makeItemTooltipData } from '../../itemTooltipData';
 import { FIXTURE_ITEM_ARTWORK, itemArtworkPath } from '../../itemArtwork';
 import { resolveAssetUrl } from '../../../../services/assetUrl';
 import type { InventoryEditorProps } from '../contracts';
@@ -31,6 +36,7 @@ interface RotationPreview {
   readonly anchor?: Cell;
   readonly valid: boolean;
   readonly diagnostic?: string;
+  readonly synergyDelta?: string;
 }
 interface DragState {
   readonly instanceId: string;
@@ -44,9 +50,18 @@ interface DragState {
   readonly target?: Cell;
   readonly valid?: boolean;
   readonly diagnostic?: string;
+  readonly synergyDelta?: string;
 }
 
 const cellKey = ({ x, y }: Cell) => `${x},${y}`;
+
+function formatBasisPoints(value: number | bigint): string {
+  const amount = typeof value === 'bigint' ? value : BigInt(value);
+  const sign = amount < 0n ? '-' : '+';
+  const absolute = amount < 0n ? -amount : amount;
+  const fraction = String(absolute % 100n).padStart(2, '0').replace(/0+$/, '');
+  return `${sign}${absolute / 100n}${fraction ? `.${fraction}` : ''}%`;
+}
 
 function itemMap(state: InventoryState): Map<string, ItemInstance> {
   return new Map(state.instances.map(instance => [instance.instanceId, instance]));
@@ -113,7 +128,7 @@ function ItemIcon({ definition, compact = false }: { definition: InventoryItemDe
   const path = (definition.iconAssetId && FIXTURE_ITEM_ARTWORK[definition.iconAssetId]) || itemArtworkPath(definition.id);
   return path
     ? <img className={`ab-studio-item-art ${compact ? 'is-compact' : ''}`} src={resolveAssetUrl(path)} alt="" draggable={false} />
-    : <span className="ab-studio-item-fallback" aria-hidden="true">{definition.name.slice(0, 1)}</span>;
+    : <span className="ab-studio-item-fallback" data-art-source="local-studio-placeholder" title="Local studio preview-art placeholder" aria-label="Local studio preview-art placeholder">{definition.name.slice(0, 1)}</span>;
 }
 
 function FootprintGlyph({ definition, rotation }: { definition: InventoryItemDefinition; rotation: Rotation }) {
@@ -157,6 +172,8 @@ export function InventoryEditor({
   label,
   content,
   state,
+  synergyResolution,
+  resolvedSnapshot,
   readOnly,
   resetToken,
   onStateChange,
@@ -192,6 +209,9 @@ export function InventoryEditor({
   const stagingCapacity = content.inventoryRules.stagingCapacity;
   const selectedInstance = selectedId ? instanceById.get(selectedId) : undefined;
   const selectedDefinition = selectedInstance ? content.getInventoryDefinition(selectedInstance.definitionId) : undefined;
+  const selectedTier: BattleItemTier | undefined = selectedInstance
+    ? content.getBattleItem(selectedInstance.definitionId)?.tiers.find(itemTier => itemTier.tier === selectedInstance.tier)
+    : undefined;
   const selectedLocation = selectedId ? mapLocation(state, selectedId) : undefined;
   const selectedPlacement = selectedId ? placements.get(selectedId) : undefined;
   const placementRotation = selectedId ? (rotationPreview?.instanceId === selectedId ? rotationPreview.rotation : selectedPlacement?.rotation ?? 0) : 0;
@@ -201,6 +221,103 @@ export function InventoryEditor({
     return cell ? [item.instance.instanceId, cellKey(cell)] as const : [item.instance.instanceId, ''] as const;
   })), [boardView.items]);
   const markerByCell = boardView.markerOwners;
+  const resolvedSynergies = synergyResolution.ok ? synergyResolution.value : undefined;
+  const selectedSourceRules = resolvedSynergies?.rules.filter(rule => rule.sourceInstanceId === selectedId) ?? [];
+  const selectedSynergyItem = resolvedSynergies?.items.find(item => item.instanceId === selectedId);
+  const selectedResolvedItem: ResolvedBattleItem | undefined = resolvedSnapshot?.activeItems.find(item => item.instanceId === selectedId);
+  const selectedContributions = selectedSynergyItem?.contributions ?? [];
+  const incomingRuleKeys = new Set(selectedContributions.map(entry => JSON.stringify([entry.sourceInstanceId, entry.ruleId])));
+  const relatedRules = resolvedSynergies?.rules.filter(rule =>
+    rule.sourceInstanceId === selectedId || incomingRuleKeys.has(JSON.stringify([rule.sourceInstanceId, rule.ruleId]))) ?? [];
+  const relatedSourceIds = new Set(relatedRules.map(rule => rule.sourceInstanceId));
+  const markerStateByCell = new Map<string, { status: SynergyMarkerState; sourceInstanceId: string; ruleId: string; targetInstanceId?: string }>();
+  const matchedCellsByItem = new Map<string, Set<string>>();
+  const selectedMatchIds = new Set<string>();
+  const statePriority: Record<SynergyMarkerState, number> = { matched: 5, filtered: 4, empty: 3, locked: 2, outOfBounds: 1 };
+  for (const rule of relatedRules) {
+    for (const marker of rule.markerCells) {
+      const key = cellKey(marker.cell);
+      const old = markerStateByCell.get(key);
+      if (!old || statePriority[marker.status] > statePriority[old.status]) {
+        markerStateByCell.set(key, { status: marker.status, sourceInstanceId: rule.sourceInstanceId, ruleId: rule.ruleId, ...(marker.targetInstanceId && { targetInstanceId: marker.targetInstanceId }) });
+      }
+    }
+    const relevantMatches = rule.sourceInstanceId === selectedId
+      ? rule.matches
+      : rule.matches.filter(match => match.instanceId === selectedId);
+    for (const match of relevantMatches) {
+      selectedMatchIds.add(match.instanceId);
+      const cells = matchedCellsByItem.get(match.instanceId) ?? new Set<string>();
+      match.cells.forEach(cell => cells.add(cellKey(cell)));
+      matchedCellsByItem.set(match.instanceId, cells);
+    }
+  }
+  const actionApplicability = (instanceId: string, stat: string): string | undefined => {
+    const instance = instanceById.get(instanceId);
+    const tier = instance && content.getBattleItem(instance.definitionId)?.tiers.find(itemTier => itemTier.tier === instance.tier);
+    if (!tier) return 'Not applicable · no active tier data.';
+    if (stat === 'activationRateBps') return tier.cooldownMs === undefined ? 'Not applicable · no item timer.' : undefined;
+    if (stat === 'damageBonusBps') return tier.effects.some(effect => effect.action.type === 'damage') ? undefined : 'Not applicable · no direct damage action.';
+    if (stat === 'armorBonusBps') return tier.effects.some(effect => effect.action.type === 'grantArmor') ? undefined : 'Not applicable · no armor action.';
+    if (stat === 'healingBonusBps') return tier.effects.some(effect => effect.action.type === 'heal') ? undefined : 'Not applicable · no healing action.';
+    return undefined;
+  };
+  const markerReason = (status: SynergyMarkerState): string => {
+    switch (status) {
+      case 'matched': return 'Accepted by the shared synergy resolver.';
+      case 'filtered': return 'Target did not pass all declared AND filters.';
+      case 'empty': return 'No item occupies this marked cell.';
+      case 'locked': return 'This marker overlaps a locked inventory cell.';
+      case 'outOfBounds': return 'This marker lies outside the inventory board.';
+    }
+  };
+  const effectiveCooldownMs = selectedTier?.cooldownMs !== undefined && resolvedSnapshot
+    ? (() => {
+      const timer = resolveEffectiveCooldownMs(
+        selectedTier.cooldownMs,
+        resolvedSnapshot.resolvedStats.activationRateBps,
+        selectedSynergyItem?.bonuses.activationRateBps ?? 0,
+        content.ruleset.minCooldownMs,
+      );
+      return timer.ok ? timer.value : undefined;
+    })()
+    : undefined;
+  const selectedTooltip = selectedDefinition && selectedTier
+    ? makeItemTooltipData(selectedDefinition, selectedTier, placementRotation, {
+      rules: selectedSourceRules,
+      contributions: resolvedSynergies?.contributions.filter(entry => entry.sourceInstanceId === selectedId) ?? [],
+      bonuses: selectedSynergyItem?.bonuses,
+      resolvedItem: selectedResolvedItem,
+      globalActivationRateBps: resolvedSnapshot?.resolvedStats.activationRateBps,
+      effectiveCooldownMs,
+      staged: selectedLocation === 'staging',
+    })
+    : undefined;
+  const describeSynergyDelta = (candidateState: InventoryState): string => {
+    const candidateResolution = resolveSynergyLayout(candidateState, content);
+    if (!candidateResolution.ok) return `Synergy preview unavailable: ${candidateResolution.diagnostic}`;
+    const before = new Map((resolvedSynergies?.items ?? []).map(item => [item.instanceId, item.bonuses]));
+    const after = new Map(candidateResolution.value.items.map(item => [item.instanceId, item.bonuses]));
+    const stats = [
+      ['activationRateBps', 'item-local rate'],
+      ['damageBonusBps', 'direct damage'],
+      ['armorBonusBps', 'armor actions'],
+      ['healingBonusBps', 'healing actions'],
+    ] as const;
+    const changes: string[] = [];
+    for (const id of [...new Set([...before.keys(), ...after.keys()])].sort()) {
+      const old = before.get(id);
+      const next = after.get(id);
+      for (const [stat, label] of stats) {
+        const difference = (next?.[stat] ?? 0) - (old?.[stat] ?? 0);
+        if (difference) {
+          const sign = difference > 0 ? '+' : '';
+          changes.push(`${content.getInventoryDefinition(instanceById.get(id)?.definitionId ?? '')?.name ?? id} ${label} ${sign}${(difference / 100).toFixed(Math.abs(difference) % 100 ? 2 : 0)}%`);
+        }
+      }
+    }
+    return changes.length ? `Synergy preview · ${changes.join(' · ')}` : 'Synergy preview · no resolved item values change.';
+  };
   const ghostCells = useMemo(() => {
     const dragInstance = drag ? instanceById.get(drag.instanceId) : undefined;
     const dragDefinition = dragInstance ? content.getInventoryDefinition(dragInstance.definitionId) : undefined;
@@ -253,12 +370,19 @@ export function InventoryEditor({
   };
 
   const commitRelocation = (id: string, anchor: Cell, rotation: Rotation, historyLabel: string) => {
+    const candidate = applyRelocation(state, id, anchor, rotation, content.inventoryRegistry, content.inventoryRules, true);
+    if (!candidate.ok) {
+      setDiagnostic(`${candidate.code}: ${candidate.diagnostic}`);
+      return false;
+    }
+    const synergyDelta = describeSynergyDelta(candidate.state);
     const result = applyRelocation(state, id, anchor, rotation, content.inventoryRegistry, content.inventoryRules, false);
     if (!result.ok) {
       setDiagnostic(`${result.code}: ${result.diagnostic}`);
       return false;
     }
     pushState(result.state, historyLabel);
+    setDiagnostic(synergyDelta);
     return true;
   };
 
@@ -315,7 +439,7 @@ export function InventoryEditor({
     if (!instance || !definition) return;
     const nextRotation = ((placementRotation + 1) % 4) as Rotation;
     if (selectedLocation !== 'board' || !selectedPlacement) {
-      setRotationPreview({ instanceId: selectedId, rotation: nextRotation, valid: true });
+      setRotationPreview({ instanceId: selectedId, rotation: nextRotation, valid: true, synergyDelta: 'Staged item has no active synergy until it is placed.' });
       setDiagnostic('Rotation preview ready. Choose an open board cell to place this staged item.');
       return;
     }
@@ -335,8 +459,9 @@ export function InventoryEditor({
       setDiagnostic(`${candidate.code}: ${candidate.diagnostic}`);
       return;
     }
-    setRotationPreview({ instanceId: selectedId, rotation: nextRotation, anchor, valid: true });
-    setDiagnostic(`Rotation preview · ${nextRotation * 90}°. Apply to keep the grabbed cell anchored.`);
+    const synergyDelta = describeSynergyDelta(candidate.state);
+    setRotationPreview({ instanceId: selectedId, rotation: nextRotation, anchor, valid: true, synergyDelta });
+    setDiagnostic(`Rotation preview · ${nextRotation * 90}°. ${synergyDelta} Apply to keep the grabbed cell anchored.`);
   };
 
   const applyRotationPreview = () => {
@@ -403,13 +528,18 @@ export function InventoryEditor({
           target: anchor,
           valid: candidate.ok,
           diagnostic: candidate.ok ? undefined : `${candidate.code}: ${candidate.diagnostic}`,
+          synergyDelta: candidate.ok ? describeSynergyDelta(candidate.state) : undefined,
         };
       }
     } else if (target?.type === 'staging') {
       const result = current.source === 'board'
         ? previewCommand(state, { type: 'Board-to-Staging', instanceId: current.instanceId }, content.inventoryRegistry, content.inventoryRules)
         : { ok: true as const, state };
-      updated = { ...updated, valid: result.ok, diagnostic: result.ok ? undefined : `${result.code}: ${result.diagnostic}` };
+      updated = {
+        ...updated, valid: result.ok,
+        diagnostic: result.ok ? undefined : `${result.code}: ${result.diagnostic}`,
+        synergyDelta: result.ok ? describeSynergyDelta(result.state) : undefined,
+      };
     } else {
       updated = { ...updated, valid: false, diagnostic: 'Drop onto an open board cell or the staging area.' };
     }
@@ -486,9 +616,17 @@ export function InventoryEditor({
       if (occupiedByCell.has(cellKey(cell)) && occupiedByCell.get(cellKey(cell)) !== selectedId) {
         const secondId = occupiedByCell.get(cellKey(cell))!;
         if (selectedLocation === 'board' && placements.has(secondId) && !rotationPreview) {
-          if (commitCommand({ type: 'Swap', firstId: selectedId, secondId }, 'Swap inventory items')) {
+          const command: InventoryCommand = { type: 'Swap', firstId: selectedId, secondId };
+          const candidate = previewCommand(state, command, content.inventoryRegistry, content.inventoryRules);
+          if (!candidate.ok) {
+            setDiagnostic(`${candidate.code}: ${candidate.diagnostic}`);
+            return;
+          }
+          const synergyDelta = describeSynergyDelta(candidate.state);
+          if (commitCommand(command, 'Swap inventory items')) {
             setSelectedId(selectedId);
             setSelectedAnchor({ localCell: grab, boardCell: cell });
+            setDiagnostic(synergyDelta);
           }
           return;
         }
@@ -504,11 +642,19 @@ export function InventoryEditor({
       const definition = content.getInventoryDefinition(catalogId);
       if (!definition) return;
       const instance: ItemInstance = { instanceId: nextInstanceId(state, side, definition.id), definitionId: definition.id, tier: catalogTier };
-      if (commitCommand({ type: 'Place', instance, anchor: cell, rotation: catalogRotation }, `Place ${definition.name}`)) {
+      const command: InventoryCommand = { type: 'Place', instance, anchor: cell, rotation: catalogRotation };
+      const candidate = previewCommand(state, command, content.inventoryRegistry, content.inventoryRules);
+      if (!candidate.ok) {
+        setDiagnostic(`${candidate.code}: ${candidate.diagnostic}`);
+        return;
+      }
+      const synergyDelta = describeSynergyDelta(candidate.state);
+      if (commitCommand(command, `Place ${definition.name}`)) {
         setSelectedId(instance.instanceId);
         const localCell = definition.footprint[0] ?? { x: 0, y: 0 };
         const transformed = rotatedGrabCell(definition, localCell, catalogRotation);
         setSelectedAnchor({ localCell, boardCell: { x: cell.x + transformed.x, y: cell.y + transformed.y } });
+        setDiagnostic(synergyDelta);
       }
       return;
     }
@@ -547,14 +693,29 @@ export function InventoryEditor({
       setDiagnostic('This item is already in staging. Choose a board cell to return it to the inventory.');
       return;
     }
-    commitCommand({ type: 'Board-to-Staging', instanceId: selectedId }, 'Move item to staging');
+    const command: InventoryCommand = { type: 'Board-to-Staging', instanceId: selectedId };
+    const candidate = previewCommand(state, command, content.inventoryRegistry, content.inventoryRules);
+    if (!candidate.ok) {
+      setDiagnostic(`${candidate.code}: ${candidate.diagnostic}`);
+      return;
+    }
+    const synergyDelta = describeSynergyDelta(candidate.state);
+    if (commitCommand(command, 'Move item to staging')) setDiagnostic(synergyDelta);
   };
 
   const removeSelected = () => {
     if (!selectedId) return;
-    if (commitCommand({ type: 'Remove', instanceId: selectedId }, 'Remove inventory item')) {
+    const command: InventoryCommand = { type: 'Remove', instanceId: selectedId };
+    const candidate = previewCommand(state, command, content.inventoryRegistry, content.inventoryRules);
+    if (!candidate.ok) {
+      setDiagnostic(`${candidate.code}: ${candidate.diagnostic}`);
+      return;
+    }
+    const synergyDelta = describeSynergyDelta(candidate.state);
+    if (commitCommand(command, 'Remove inventory item')) {
       setSelectedId(null);
       setSelectedAnchor(null);
+      setDiagnostic(synergyDelta);
     }
   };
 
@@ -649,6 +810,15 @@ export function InventoryEditor({
           const boardItem = itemId ? boardView.items.find(value => value.instance.instanceId === itemId) : undefined;
           const item = itemId ? instanceById.get(itemId) : undefined;
           const markerOwners = markerByCell.get(key) ?? [];
+          const synergyMarker = markerStateByCell.get(key);
+          const targetContact = Boolean(itemId && matchedCellsByItem.get(itemId)?.has(key));
+          const matchedItem = Boolean(itemId && selectedMatchIds.has(itemId));
+          const sourceItem = Boolean(itemId && relatedSourceIds.has(itemId));
+          const matchState = synergyMarker?.status ?? (targetContact ? 'matched' : undefined);
+          const matchRuleId = synergyMarker?.ruleId ?? (targetContact && itemId
+            ? relatedRules.find(rule => rule.matches.some(match => match.instanceId === itemId && match.cells.some(point => cellKey(point) === key)))?.ruleId
+            : undefined);
+          const matchAnnotation = matchState ? ` · synergy ${matchState}${matchRuleId ? ` (${matchRuleId})` : ''}` : '';
           const isGhost = ghostCells.has(key);
           const ghostValid = drag?.valid ?? rotationPreview?.valid;
           const dropLabel = item ? `${boardItem?.definition.name ?? item.definitionId} item cell` : unlocked ? 'Open' : 'Sealed';
@@ -659,15 +829,17 @@ export function InventoryEditor({
             key={key}
             type="button"
             role="gridcell"
-            className={`ab-studio-board-cell ${unlocked ? 'is-open' : 'is-locked'} ${selected ? 'is-selected' : ''} ${isGhost ? 'is-ghost' : ''} ${isGhost ? ghostValid ? 'ghost-valid' : 'ghost-invalid' : ''} ${hideDragged ? 'is-drag-hidden' : ''}`}
+            className={`ab-studio-board-cell ${unlocked ? 'is-open' : 'is-locked'} ${selected ? 'is-selected' : ''} ${sourceItem ? 'is-synergy-source' : ''} ${matchedItem ? 'is-synergy-target' : ''} ${targetContact ? 'is-synergy-contact' : ''} ${matchState ? `match-${matchState}` : ''} ${isGhost ? 'is-ghost' : ''} ${isGhost ? ghostValid ? 'ghost-valid' : 'ghost-invalid' : ''} ${hideDragged ? 'is-drag-hidden' : ''}`}
             style={{ gridColumn: cell.x + 1, gridRow: cell.y + 1 }}
-            aria-label={`Row ${cell.y + 1}, column ${cell.x + 1}: ${dropLabel}${markerOwners.length ? ', geometric marker' : ''}`}
+            aria-label={`Row ${cell.y + 1}, column ${cell.x + 1}: ${dropLabel}${markerOwners.length ? ', geometric marker' : ''}${matchAnnotation}`}
             aria-pressed={selected}
             data-studio-cell
             data-studio-action={selectedId || catalogId ? 'place-or-move' : 'select-cell'}
             data-cell-x={cell.x}
             data-cell-y={cell.y}
             data-item-id={itemId}
+            data-match-state={matchState}
+            data-synergy-rule-id={matchRuleId}
             tabIndex={focusedCell.x === cell.x && focusedCell.y === cell.y ? 0 : -1}
             onFocus={() => setFocusedCell(cell)}
             onClick={event => clickCell(event, cell)}
@@ -680,12 +852,19 @@ export function InventoryEditor({
             {unlocked && !itemId && !isGhost && <span className="ab-studio-cell-rune" aria-hidden="true">◇</span>}
             {!unlocked && <span className="ab-studio-cell-lock" aria-hidden="true">·</span>}
             {item && boardItem && !hideDragged && <BoardItemCell item={item} boardItem={boardItem} artwork={artwork} selected={selected} />}
-            {markerOwners.length > 0 && <span className="ab-studio-marker" title={`Geometric marker from ${markerOwners.join(', ')}`} aria-label="Geometric marker" />}
+            {(markerOwners.length > 0 || synergyMarker) && <span
+              className={`ab-studio-marker ${synergyMarker ? `marker-${synergyMarker.status}` : ''}`}
+              data-match-state={synergyMarker?.status}
+              data-synergy-rule-id={synergyMarker?.ruleId}
+              data-filter-reason={synergyMarker?.status === 'filtered' ? markerReason(synergyMarker.status) : undefined}
+              title={synergyMarker ? `${synergyMarker.status} marker for ${synergyMarker.ruleId} · ${markerReason(synergyMarker.status)}` : `Geometric marker from ${markerOwners.join(', ')}`}
+              aria-label={synergyMarker ? `${synergyMarker.status} synergy marker · ${markerReason(synergyMarker.status)}` : 'Geometric marker'}
+            >{synergyMarker && <b aria-hidden="true">{synergyMarker.status === 'matched' ? '✓' : synergyMarker.status === 'filtered' ? '×' : synergyMarker.status === 'locked' ? '▧' : synergyMarker.status === 'outOfBounds' ? '↗' : '○'}</b>}</span>}
             {isGhost && <span className={`ab-studio-ghost ${ghostValid ? 'is-valid' : 'is-invalid'}`} aria-hidden="true" />}
           </button>;
         })}
       </div>
-      <div className="ab-studio-board-legend"><span><i className="open" /> Open</span><span><i className="sealed" /> Sealed</span><span><i className="marker" /> Geometric target only</span></div>
+      <div className="ab-studio-board-legend"><span><i className="open" /> Open</span><span><i className="sealed" /> Sealed</span><span><i className="marker" /> Marker</span><span><i className="synergy-hit" /> Match</span><span><i className="synergy-filtered">×</i> Filtered</span></div>
     </div>
     {selectedInstance && selectedDefinition && <div className="ab-studio-selection" aria-live="polite">
       <ItemIcon definition={selectedDefinition} compact />
@@ -693,6 +872,58 @@ export function InventoryEditor({
       <div><strong>{selectedDefinition.name}</strong><span>Tier {selectedInstance.tier} · {selectedDefinition.rarity} · {selectedLocation === 'staging' ? 'staged' : 'on board'}</span></div>
       {rotationPreview && <b className={rotationPreview.valid ? 'preview-good' : 'preview-bad'}>{rotationPreview.rotation * 90}° preview</b>}
     </div>}
+    {selectedInstance && selectedDefinition && selectedTier && selectedTooltip && <section className="ab-studio-item-details" aria-label={`${selectedDefinition.name} resolved item details`} data-item-id={selectedInstance.instanceId}>
+      <div className="ab-studio-item-details-head"><strong>Selected Item · Tier {selectedTooltip.tier}</strong><span>{selectedTooltip.affinities.join(' / ') || 'No affinity'}</span></div>
+      {!((selectedDefinition.iconAssetId && FIXTURE_ITEM_ARTWORK[selectedDefinition.iconAssetId]) || itemArtworkPath(selectedDefinition.id)) && <small className="ab-studio-art-note" data-art-source="local-studio-placeholder">LOCAL STUDIO PREVIEW ART · placeholder glyph pending a dedicated illustration</small>}
+      <div className="ab-studio-item-detail-values">
+        {selectedTooltip.damage && <span>Damage <b>{selectedTooltip.damage} {selectedTooltip.damageType}</b></span>}
+        {selectedTooltip.initialDelay && <span>First delay <b>{selectedTooltip.initialDelay}</b></span>}
+        {selectedTooltip.staminaCost && <span>Stamina <b>{selectedTooltip.staminaCost}</b></span>}
+        {selectedTooltip.armor && <span>Armor <b>{selectedTooltip.armor}</b></span>}
+        {selectedTooltip.healing && <span>Healing <b>{selectedTooltip.healing}</b></span>}
+        {selectedTooltip.activationRate && <span data-resolved-stat="activationRateBps" data-base-bps="0" data-bonus-bps={selectedSynergyItem?.bonuses.activationRateBps ?? 0} data-effective-bps={selectedSynergyItem?.bonuses.activationRateBps ?? 0}>Rate <b>{selectedTooltip.activationRate}</b></span>}
+        {selectedTooltip.effectiveCooldown && <span data-resolved-stat="cooldownMs" data-base-ms={selectedTier.cooldownMs} data-effective-ms={effectiveCooldownMs}>Cooldown <b>{selectedTooltip.effectiveCooldown}</b></span>}
+      </div>
+      {selectedResolvedItem && <div className="ab-studio-item-resolved-stats" aria-label="Resolved item modifiers">
+        {(['activationRateBps', 'damageBonusBps', 'armorBonusBps', 'healingBonusBps'] as const).map(stat => {
+          const bonus = selectedResolvedItem.synergyBonuses?.[stat] ?? 0;
+          const notApplicable = bonus > 0 ? actionApplicability(selectedInstance.instanceId, stat) : undefined;
+          const effectiveBonus = notApplicable ? 0 : bonus;
+          const label = stat === 'activationRateBps' ? 'Item-local rate' : stat === 'damageBonusBps' ? 'Direct damage' : stat === 'armorBonusBps' ? 'Armor actions' : 'Healing actions';
+          return <span key={stat} data-resolved-stat={stat} data-item-id={selectedInstance.instanceId} data-base-bps="0" data-bonus-bps={bonus} data-effective-bps={effectiveBonus} aria-label={`${label}: base 0%, bonus ${formatBasisPoints(bonus)}, effective ${formatBasisPoints(effectiveBonus)}${notApplicable ? `, ${notApplicable}` : ''}`}>
+            {label} <b>0% → {formatBasisPoints(bonus)}</b>{notApplicable && <em>{notApplicable}</em>}
+          </span>;
+        })}
+      </div>}
+      {selectedTooltip.effectiveCooldown && <p className="ab-studio-effective-cooldown" data-resolved-stat="cooldownMs" data-item-id={selectedInstance.instanceId} data-base-ms={selectedTier.cooldownMs} data-effective-ms={effectiveCooldownMs}>
+        Timer preview uses the simulator formula and the global rate plus this item’s local rate: {selectedTooltip.effectiveCooldown}.
+      </p>}
+      {selectedTooltip.actionValues.length > 0 && <div className="ab-studio-action-values"><strong>Base → effective actions</strong>{selectedTooltip.actionValues.map(value => <span key={value}>{value}</span>)}</div>}
+      <div className="ab-studio-synergy-details" aria-label="Spatial synergy resolution">
+        <strong>Spatial Rules</strong>
+        {selectedLocation === 'staging' ? <p>Staged items cannot source or receive synergy bonuses.</p> : selectedSourceRules.length ? selectedSourceRules.map(rule => {
+          const definitionRule = selectedTier.synergies?.find(value => value.id === rule.ruleId);
+          const contributions = (resolvedSynergies?.contributions ?? []).filter(entry => entry.sourceInstanceId === rule.sourceInstanceId && entry.ruleId === rule.ruleId);
+          const appliedTotal = contributions.reduce((sum, entry) => sum + BigInt(entry.amountBps), 0n);
+          const sourceNotApplicable = definitionRule ? actionApplicability(rule.sourceInstanceId, definitionRule.modifier.stat) : undefined;
+          const recipientText = definitionRule?.recipient === 'source'
+            ? `${formatBasisPoints(appliedTotal)} configured for source${sourceNotApplicable ? ` · ${sourceNotApplicable}` : ''}`
+            : contributions.length
+              ? contributions.map(entry => {
+                const notApplicable = actionApplicability(entry.recipientInstanceId, entry.stat);
+                return `${entry.recipientInstanceId} ${formatBasisPoints(entry.amountBps)}${notApplicable ? ` · ${notApplicable}` : ''}`;
+              }).join(' · ')
+              : `+${formatBasisPoints(definitionRule?.modifier.amountBps ?? 0)} per matching item`;
+          return <article key={`${rule.sourceInstanceId}:${rule.ruleId}`} data-synergy-rule-id={rule.ruleId} data-match-count={rule.matches.length} data-status={rule.status} aria-label={`${rule.ruleId}: ${rule.status}, ${rule.matches.length} matches${rule.reason ? `, ${rule.reason}` : ''}`}>
+            <div><b>{rule.ruleId}</b><span>{rule.status === 'active' ? `${rule.matches.length} match${rule.matches.length === 1 ? '' : 'es'} · ${recipientText}` : `Inactive · ${rule.reason ?? 'No matching placed item.'}`}</span></div>
+            {rule.markerCells.length > 0 && <small>Markers: {rule.markerCells.map(marker => marker.status).join(' · ')}</small>}
+          </article>;
+        }) : <p>{selectedLocation === 'board' ? 'No active rules on this item. Check recipient contributions below.' : 'No active spatial rules.'}</p>}
+        {selectedContributions.length > 0 && <div className="ab-studio-received-synergies"><b>Received from</b>{selectedContributions.map((entry, index) => <span key={`${entry.sourceInstanceId}:${entry.ruleId}:${entry.matchedInstanceId}:${index}`}>
+          {entry.sourceInstanceId} · {entry.ruleId} · match {entry.matchedInstanceId} · {formatBasisPoints(entry.amountBps)} {entry.stat}
+        </span>)}</div>}
+      </div>
+    </section>}
     <section className="ab-studio-staging" aria-label={`${label} staging area`} data-studio-stage-drop>
       <div className="ab-studio-staging-head"><h3>Staging Area</h3><span>{boardView.stagedItems.length}/{stagingCapacity} · dormant in battle</span></div>
       <div className="ab-studio-stage-slots">
@@ -723,7 +954,7 @@ export function InventoryEditor({
       <p>Items in staging are saved with the build and excluded from combat snapshots.</p>
     </section>
     <div className={`ab-studio-inventory-status ${diagnostic ? 'has-diagnostic' : ''}`} data-studio-inventory-status role="status" aria-live="polite">
-      {drag?.diagnostic ?? rotationPreview?.diagnostic ?? diagnostic ?? (readOnly ? 'Boards are locked while this replay is active.' : 'Select an item, then choose a board cell. Drag to move; press R to preview rotation.')}
+      {drag?.diagnostic ?? drag?.synergyDelta ?? rotationPreview?.diagnostic ?? rotationPreview?.synergyDelta ?? diagnostic ?? (readOnly ? 'Boards are locked while this replay is active.' : 'Select an item, then choose a board cell. Drag to move; press R to preview rotation.')}
     </div>
   </section>;
 }

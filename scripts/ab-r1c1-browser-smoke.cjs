@@ -248,7 +248,7 @@ async function runBasePath() {
   assert.equal(await heroBoard.locator('[data-studio-stage-slot].is-empty').count(), 0, 'Board-to-staging should use the freed slot.');
   const stagedAmbrosia = heroBoard.getByRole('button', { name: 'Ambrosia Flask, tier 1, staged' });
   await stagedAmbrosia.click();
-  const protectedTarget = heroBoard.locator('[data-studio-cell][data-item-id="xiphos"]').first();
+  const protectedTarget = heroBoard.locator('[data-studio-cell][data-item-id="storm-xiphos"]').first();
   await protectedTarget.click();
   assert.match(await heroBoard.locator('.ab-studio-inventory-status').innerText(), /OVERLAP/i, 'An invalid staged drop should report the real R1A conflict.');
   assert.equal(await heroBoard.getByRole('button', { name: 'Ambrosia Flask, tier 1, staged' }).count(), 1, 'A failed staged drop must not consume the instance.');

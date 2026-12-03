@@ -3,6 +3,8 @@ import {
   ContentRegistry,
   type BattleEffect,
   type BattleItemTier,
+  type BattleSynergyRule,
+  type BattleSynergyStat,
   type CombatAction,
   type ContentPackageInput,
   type EffectTrigger,
@@ -28,6 +30,7 @@ const MAX_IMPORT_BYTES = 1_048_576;
 const SUPPORTED_TRIGGERS: readonly EffectTrigger[] = ['onActivate', 'onOwnHit', 'onDamageTaken'];
 const ACTION_TYPES = ['damage', 'heal', 'grantArmor', 'applyStatus', 'modifyStat', 'gainResource'] as const;
 type ActionType = typeof ACTION_TYPES[number];
+const SYNERGY_STATS: readonly BattleSynergyStat[] = ['activationRateBps', 'damageBonusBps', 'armorBonusBps', 'healingBonusBps'];
 
 function safeId(value: string) {
   return value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'test_item';
@@ -59,8 +62,20 @@ function cloneBattleItem(item: NonNullable<ReturnType<typeof findBattleItem>>, d
     tiers: item.tiers.map(tier => ({
       ...tier,
       ...(tier.passiveBonuses && { passiveBonuses: { ...tier.passiveBonuses } }),
+      ...(tier.synergies && { synergies: tier.synergies.map(rule => ({
+        ...rule, selector: { ...rule.selector }, modifier: { ...rule.modifier },
+      })) }),
       effects: tier.effects.map(effect => ({ ...effect, action: { ...effect.action } as CombatAction })),
     })),
+  };
+}
+
+function newSynergy(id: string): BattleSynergyRule {
+  return {
+    id,
+    selector: { geometry: 'adjacent' },
+    recipient: 'source',
+    modifier: { stat: 'activationRateBps', operation: 'addPerMatch', amountBps: 500 },
   };
 }
 
@@ -269,7 +284,12 @@ export function ContentEditor({ draft, appliedVersion, validation: parentValidat
     const nextTier = [1, 2, 3, 4, 5].find(candidate => !selectedBattleItem.tiers.some(existing => existing.tier === candidate));
     if (!nextTier) return;
     const source = selectedBattleItem.tiers.find(candidate => candidate.tier === nextTier - 1) ?? selectedBattleItem.tiers[selectedBattleItem.tiers.length - 1];
-    const newTier = source ? { ...source, tier: nextTier, effects: source.effects.map(effect => ({ ...effect, action: { ...effect.action } as CombatAction })) } : {
+    const newTier = source ? {
+      ...source,
+      tier: nextTier,
+      ...(source.synergies && { synergies: source.synergies.map(rule => ({ ...rule, selector: { ...rule.selector }, modifier: { ...rule.modifier } })) }),
+      effects: source.effects.map(effect => ({ ...effect, action: { ...effect.action } as CombatAction })),
+    } : {
       tier: nextTier, cooldownMs: 1_000, initialDelayMs: 0, staminaCostMilli: 0, effects: [],
     };
     updateDraft({ ...draft, battleItems: draft.battleItems.map(item => item.definitionId !== selected.id ? item : { ...item, tiers: [...item.tiers, newTier].sort((a, b) => a.tier - b.tier) }) });
@@ -287,6 +307,19 @@ export function ContentEditor({ draft, appliedVersion, validation: parentValidat
   const removeEffect = (index: number) => {
     if (!tier) return;
     updateTier({ effects: tier.effects.filter((_, effectIndex) => effectIndex !== index) });
+  };
+  const updateSynergy = (index: number, next: BattleSynergyRule) => {
+    if (!tier) return;
+    updateTier({ synergies: (tier.synergies ?? []).map((rule, ruleIndex) => ruleIndex === index ? next : rule) });
+  };
+  const addSynergy = () => {
+    if (!tier) return;
+    const rules = tier.synergies ?? [];
+    updateTier({ synergies: [...rules, newSynergy(`synergy_${rules.length + 1}`)] });
+  };
+  const removeSynergy = (index: number) => {
+    if (!tier) return;
+    updateTier({ synergies: (tier.synergies ?? []).filter((_, ruleIndex) => ruleIndex !== index) });
   };
   const appendCopy = () => {
     if (!selected) return;
@@ -333,7 +366,7 @@ export function ContentEditor({ draft, appliedVersion, validation: parentValidat
 
   return <section className="abce-panel" aria-label="Item content studio">
     <header className="abce-header">
-      <div><span className="abce-eyebrow">TEST CONTENT · LOCAL DRAFT</span><h2>Item Studio</h2><p>R1B-supported item data only. Draft changes stay unapplied until validated.</p></div>
+      <div><span className="abce-eyebrow">TEST CONTENT · LOCAL DRAFT</span><h2>Item Studio</h2><p>Validated R2A static synergy rules and R1B combat actions. Draft changes stay unapplied until applied.</p></div>
       <div className="abce-top-actions">
         <button type="button" onClick={createItem} disabled={readOnly}>New item</button>
         <button type="button" onClick={appendCopy} disabled={readOnly || !selected}>Duplicate</button>
@@ -373,7 +406,7 @@ export function ContentEditor({ draft, appliedVersion, validation: parentValidat
               <label className="abce-field"><span>Rarity</span><select value={selected.rarity} disabled={readOnly} onChange={event => updateDefinition({ rarity: event.target.value as InventoryItemDefinition['rarity'] })}>{RARITIES.map(rarity => <option key={rarity} value={rarity}>{rarity}</option>)}</select></label>
               <label className="abce-field"><span>Local icon ID</span><select value={selected.iconAssetId ?? ''} disabled={readOnly} onChange={event => updateDefinition({ iconAssetId: event.target.value || undefined })}><option value="">Fallback art</option>{Object.keys(FIXTURE_ITEM_ARTWORK).map(id => <option key={id} value={id}>{id}</option>)}</select><small className="abce-unit-hint">Registered local preview/game icons only</small></label>
             </div>
-            <fieldset className="abce-affinities"><legend>Affinities <small>geometric labels only in R1C1</small></legend><div>{AFFINITIES.map(affinity => <label key={affinity}><input type="checkbox" checked={selected.affinities.includes(affinity)} disabled={readOnly} onChange={() => toggleAffinity(affinity)} />{affinity}</label>)}</div></fieldset>
+            <fieldset className="abce-affinities"><legend>Affinities <small>tags used only by declared rules</small></legend><div>{AFFINITIES.map(affinity => <label key={affinity}><input type="checkbox" checked={selected.affinities.includes(affinity)} disabled={readOnly} onChange={() => toggleAffinity(affinity)} />{affinity}</label>)}</div></fieldset>
             <div className="abce-shape-tools">
               <div><strong>Footprint editor</strong><small>Connected integer cells · no mirroring</small></div>
               <div className="abce-shape-modes"><button type="button" aria-pressed={geometryMode === 'shape'} disabled={readOnly} onClick={() => setGeometryMode('shape')}>Shape</button><button type="button" aria-pressed={geometryMode === 'markers'} disabled={readOnly} onClick={() => setGeometryMode('markers')}>Markers</button></div>
@@ -389,11 +422,11 @@ export function ContentEditor({ draft, appliedVersion, validation: parentValidat
             </div>
             <div className="abce-shape-footer"><span>{shape.length} shape cells · {(markers ?? []).length} markers · 90° rotations supported</span><button type="button" disabled={readOnly || !currentGeometry?.ok} onClick={applyGeometry}>Apply geometry</button></div>
             {currentGeometry && !currentGeometry.ok && <p className="abce-error" role="alert">Geometry rejected: {currentGeometry.diagnostic}</p>}
-            <p className="abce-static-note">Markers are geometry only. R1C1 does not apply affinity or marker bonuses.</p>
+            <p className="abce-static-note">Markers define target cells for marked rules. They award no automatic bonus by themselves.</p>
           </section>
 
           <section className="abce-section">
-            <div className="abce-section-title"><h3>Battle data</h3><span>R1B validator</span></div>
+            <div className="abce-section-title"><h3>Battle data</h3><span>versioned content validator</span></div>
             {!selectedBattleItem || !tier ? <p className="abce-error">No matching battle item or tier. Add a linked item record before applying this draft.</p> : <>
               <div className="abce-tier-row"><div className="abce-tier-tabs" role="tablist" aria-label="Item tier">{[1, 2, 3, 4, 5].map(level => <button key={level} type="button" role="tab" aria-selected={tierNumber === level} className={tierNumber === level ? 'is-active' : ''} disabled={!selectedBattleItem.tiers.some(itemTier => itemTier.tier === level)} onClick={() => setTierNumber(level)}>Tier {['I', 'II', 'III', 'IV', 'V'][level - 1]}</button>)}</div><button type="button" className="abce-quiet" disabled={readOnly || selectedBattleItem.tiers.length >= 5} onClick={addTier}>Add tier</button></div>
               <div className="abce-mode-row"><button type="button" aria-pressed={tier.cooldownMs !== undefined} disabled={readOnly} onClick={() => toggleTimed(true)}>Timed item</button><button type="button" aria-pressed={tier.cooldownMs === undefined} disabled={readOnly} onClick={() => toggleTimed(false)}>Passive item</button></div>
@@ -410,7 +443,24 @@ export function ContentEditor({ draft, appliedVersion, validation: parentValidat
                 <MilliField label="Starting armor" value={tier.passiveBonuses?.startingArmorMilli ?? 0} onValue={startingArmorMilli => updateTier({ passiveBonuses: { ...tier.passiveBonuses, startingArmorMilli } })} />
                 <PercentField label="Activation rate" value={tier.passiveBonuses?.activationRateBps ?? 0} onValue={activationRateBps => updateTier({ passiveBonuses: { ...tier.passiveBonuses, activationRateBps } })} allowNegative />
               </div>}
-              <p className="abce-static-note">Tier records are explicit. Passive tiers cannot carry timers, stamina costs, or triggered actions.</p>
+              <div className="abce-effects-heading abce-synergies-heading"><strong>Static spatial synergies <small>R2A · no reaction chains</small></strong><button type="button" className="abce-quiet" disabled={readOnly} onClick={addSynergy}>Add rule</button></div>
+              {(tier.synergies ?? []).map((rule, index) => <article className="abce-effect abce-synergy-rule" key={`${selected.id}-${tierNumber}-${rule.id}-${index}`} data-synergy-rule={rule.id} data-synergy-rule-id={rule.id}>
+                <div className="abce-effect-head"><strong>Synergy {rule.id || `rule ${index + 1}`}</strong><button type="button" className="abce-quiet" disabled={readOnly} onClick={() => removeSynergy(index)} aria-label={`Remove synergy ${rule.id || index + 1}`}>Remove</button></div>
+                <div className="abce-form-grid abce-synergy-grid">
+                  <label className="abce-field"><span>Rule ID</span><input value={rule.id} disabled={readOnly} onChange={event => updateSynergy(index, { ...rule, id: event.target.value })} aria-label={`Synergy ${index + 1} rule ID`} /></label>
+                  <label className="abce-field"><span>Geometry</span><select value={rule.selector.geometry} disabled={readOnly} onChange={event => updateSynergy(index, { ...rule, selector: { ...rule.selector, geometry: event.target.value as BattleSynergyRule['selector']['geometry'] } })}><option value="adjacent">Adjacent</option><option value="marked">Marked cells</option><option value="global">Global</option></select></label>
+                  <label className="abce-field"><span>Affinity filter</span><select value={rule.selector.affinity ?? ''} disabled={readOnly} onChange={event => updateSynergy(index, { ...rule, selector: { ...rule.selector, ...(event.target.value ? { affinity: event.target.value as typeof AFFINITIES[number] } : { affinity: undefined }) } })}><option value="">Any affinity</option>{AFFINITIES.map(affinity => <option key={affinity} value={affinity}>{affinity}</option>)}</select></label>
+                  <label className="abce-field"><span>Kind filter</span><select value={rule.selector.kind ?? ''} disabled={readOnly} onChange={event => updateSynergy(index, { ...rule, selector: { ...rule.selector, ...(event.target.value ? { kind: event.target.value as InventoryItemDefinition['kind'] } : { kind: undefined }) } })}><option value="">Any kind</option>{KINDS.map(kind => <option key={kind} value={kind}>{kind}</option>)}</select></label>
+                  <label className="abce-field"><span>Definition filter</span><select value={rule.selector.definitionId ?? ''} disabled={readOnly} onChange={event => updateSynergy(index, { ...rule, selector: { ...rule.selector, ...(event.target.value ? { definitionId: event.target.value } : { definitionId: undefined }) } })}><option value="">Any definition</option>{definitions.map(definition => <option key={definition.id} value={definition.id}>{definition.name}</option>)}</select></label>
+                  <label className="abce-field"><span>Recipient</span><select value={rule.recipient} disabled={readOnly} onChange={event => updateSynergy(index, { ...rule, recipient: event.target.value as BattleSynergyRule['recipient'] })}><option value="source">Source · per match</option><option value="eachMatch">Each matching item</option></select></label>
+                  <label className="abce-field"><span>Modifier</span><select value={rule.modifier.stat} disabled={readOnly} onChange={event => updateSynergy(index, { ...rule, modifier: { ...rule.modifier, stat: event.target.value as BattleSynergyStat } })}>{SYNERGY_STATS.map(stat => <option key={stat} value={stat}>{stat === 'activationRateBps' ? 'Item activation rate' : stat === 'damageBonusBps' ? 'Direct damage' : stat === 'armorBonusBps' ? 'Armor actions' : 'Healing actions'}</option>)}</select></label>
+                  <PercentField label="Bonus per match" value={rule.modifier.amountBps} onValue={amountBps => updateSynergy(index, { ...rule, modifier: { ...rule.modifier, operation: 'addPerMatch', amountBps } })} />
+                </div>
+                {rule.selector.geometry === 'marked' && !selected.synergyMarkers?.length && <p className="abce-rule-diagnostic" role="status">This rule requires at least one source marker. Add markers above, then apply geometry.</p>}
+                <p className="abce-rule-help">Filters combine with AND. Matches are unique item instances on this board; staged items are ignored. Action bonuses apply only to their matching action type.</p>
+              </article>)}
+              {!(tier.synergies ?? []).length && <p className="abce-static-note">No spatial rules on this tier. Affinity tags and markers have no effect without a declared rule.</p>}
+              <p className="abce-static-note">Tier records are explicit. Passive tiers cannot carry timers, stamina costs, or triggered actions. R2B trigger chains are not exposed here.</p>
             </>}
           </section>
         </>}
@@ -419,7 +469,7 @@ export function ContentEditor({ draft, appliedVersion, validation: parentValidat
 
     <footer className="abce-footer">
       <div className="abce-validation" role="status" aria-live="polite">
-        {validation?.ok ? <span className="is-valid">Draft validates against R1B schema</span> : <span className="is-invalid">{validation?.diagnostic ?? 'Draft validation pending'}</span>}
+        {validation?.ok ? <span className="is-valid">Draft validates against versioned content rules</span> : <span className="is-invalid">{validation?.diagnostic ?? 'Draft validation pending'}</span>}
         <small>Applied: {appliedVersion}</small>
       </div>
       {(applyDiagnostics.length > 0) && <ul className="abce-diagnostics">{applyDiagnostics.map((diagnostic, index) => <li key={`${index}-${diagnostic}`}>{diagnostic}</li>)}</ul>}

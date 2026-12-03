@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   canonicalJson,
   type BaseCombatantStats,
+  type BattleItemTier,
+  type BattleSynergyStat,
   type BattleSpec,
   type CombatantSnapshot,
   type ContentPackageInput,
@@ -10,7 +12,7 @@ import {
   createBattleSpec,
   resolveCombatantSnapshot,
 } from '../../../../autobattler/build';
-import { serializeBattleResult, simulateBattle, type BattleEvent, type BattleResult } from '../../../../autobattler/combat';
+import { resolveEffectiveCooldownMs, serializeBattleResult, simulateBattle, type BattleEvent, type BattleResult } from '../../../../autobattler/combat';
 import { biomeVisuals, classPortraits, enemyVisuals } from '../../../../data/assetRegistry';
 import { resolveAssetUrl } from '../../../../services/assetUrl';
 import type { BattleSandboxProps, StudioSide } from '../contracts';
@@ -34,6 +36,7 @@ import {
   type SeedSweepWorkerReply,
 } from './seedSweep';
 import { validateStudioWorkload } from './workload';
+import { makeItemTooltipData } from '../../itemTooltipData';
 import './battleSandbox.css';
 
 type BuildCheck = Readonly<{
@@ -41,6 +44,31 @@ type BuildCheck = Readonly<{
   hero: CombatantSnapshot;
   opponent: CombatantSnapshot;
 }> | Readonly<{ ok: false; diagnostic: string }>;
+
+export interface SynergyModifierPresentation {
+  readonly applicable: boolean;
+  readonly effectiveBps: number;
+  readonly reason?: string;
+}
+
+/** Preserves the resolver bonus for inspection while showing zero where the item cannot apply it. */
+export function resolveSynergyModifierPresentation(
+  tier: BattleItemTier | undefined,
+  stat: BattleSynergyStat,
+  bonusBps: number,
+): SynergyModifierPresentation {
+  let reason: string | undefined;
+  if (!tier) reason = 'item tier data is unavailable.';
+  else if (stat === 'activationRateBps' && tier.cooldownMs === undefined) reason = 'item has no timer.';
+  else if (stat === 'damageBonusBps' && !tier.effects.some(effect => effect.action.type === 'damage')) reason = 'item has no direct damage action.';
+  else if (stat === 'armorBonusBps' && !tier.effects.some(effect => effect.action.type === 'grantArmor')) reason = 'item has no armor action.';
+  else if (stat === 'healingBonusBps' && !tier.effects.some(effect => effect.action.type === 'heal')) reason = 'item has no healing action.';
+  return {
+    applicable: reason === undefined,
+    effectiveBps: reason === undefined ? bonusBps : 0,
+    ...(reason && bonusBps !== 0 && { reason: `Not applicable · ${reason}` }),
+  };
+}
 
 interface BattleSession {
   readonly spec: BattleSpec;
@@ -172,7 +200,7 @@ function downloadText(filename: string, content: string, mimeType: string): void
 
 function resultCsv(report: SeedSweepReport): string {
   const lines = [
-    '# AB-R1C1 Seed Sweep',
+    '# AB-R2A Seed Sweep',
     `# schemaVersion,${report.schemaVersion}`,
     `# contentVersion,${report.contentVersion}`,
     `# rulesetVersion,${report.rulesetVersion}`,
@@ -345,8 +373,11 @@ function BattleCombatantCard({
         const remaining = timer ? Math.max(0, dueAt - timeMs) : 0;
         const ratio = timer ? Math.max(0, Math.min(1, remaining / duration)) : 0;
         const name = content.getInventoryDefinition(item.definitionId)?.name ?? item.definitionId;
-        return <div className="ab-studio-timer" key={replayTimerKey(snapshot.combatantId, item.instanceId)}>
-          <span title={`${name} · ${item.instanceId}`}>{name}</span>
+        const localRate = item.synergyBonuses?.activationRateBps ?? 0;
+        return <div className="ab-studio-timer" key={replayTimerKey(snapshot.combatantId, item.instanceId)} data-item-id={item.instanceId} data-local-activation-rate-bps={localRate}>
+          <span title={`${name} · ${item.instanceId} · global ${formatFixedUnits(snapshot.resolvedStats.activationRateBps, 100, 2)}% + local ${formatFixedUnits(localRate, 100, 2)}%`}>
+            {name}<small>{localRate ? `local +${formatFixedUnits(localRate, 100, 2)}%` : 'global rate only'}</small>
+          </span>
           <span className="ab-studio-timer-track"><i style={{ width: `${ratio * 100}%` }} /></span>
           <small>{timer && remaining > 0 ? secondsLabel(remaining) : 'Ready'}</small>
         </div>;
@@ -465,12 +496,60 @@ function recentEventBatches(timeline: BattleReplayTimeline | null, timeMs: numbe
   return recent.reverse();
 }
 
-function ResolvedBuildSummary({ label, snapshot }: { label: string; snapshot: CombatantSnapshot }) {
+function ResolvedBuildSummary({ label, snapshot, content }: { label: string; snapshot: CombatantSnapshot; content: BattleSandboxProps['content'] }) {
+  const resolvedItems = snapshot.activeItems.map(item => {
+    const definition = content.getInventoryDefinition(item.definitionId);
+    const tier = content.getBattleItem(item.definitionId)?.tiers.find(record => record.tier === item.tier);
+    const bonuses = item.synergyBonuses ?? { activationRateBps: 0, damageBonusBps: 0, armorBonusBps: 0, healingBonusBps: 0 };
+    const cooldown = item.cooldownMs === undefined
+      ? undefined
+      : resolveEffectiveCooldownMs(item.cooldownMs, snapshot.resolvedStats.activationRateBps, bonuses.activationRateBps, content.ruleset.minCooldownMs);
+    const tooltip = definition && tier ? makeItemTooltipData(definition, tier, item.placement.rotation, {
+      bonuses,
+      contributions: item.synergyContributions,
+      resolvedItem: item,
+      globalActivationRateBps: snapshot.resolvedStats.activationRateBps,
+      effectiveCooldownMs: cooldown?.ok ? cooldown.value : undefined,
+    }) : undefined;
+    return { item, definition, tier, bonuses, cooldown, tooltip };
+  });
   return <div className="ab-studio-resolved-build">
     <strong>{label}</strong>
     <span>{formatBattleMilli(snapshot.resolvedStats.startingHpMilli)} / {formatBattleMilli(snapshot.resolvedStats.maxHpMilli)} HP</span>
     <span>{formatBattleMilli(snapshot.resolvedStats.startingStaminaMilli)} / {formatBattleMilli(snapshot.resolvedStats.maxStaminaMilli)} stamina</span>
-    <span>{formatBattleMilli(snapshot.resolvedStats.startingArmorMilli)} armor · {formatFixedUnits(snapshot.resolvedStats.activationRateBps, 100, 2)}% rate</span>
+    <span>{formatBattleMilli(snapshot.resolvedStats.startingArmorMilli)} armor · {formatFixedUnits(snapshot.resolvedStats.activationRateBps, 100, 2)}% global rate</span>
+    {resolvedItems.some(({ item }) => item.synergyBonuses) && <details className="ab-studio-resolved-items" open>
+      <summary>Resolved spatial modifiers · {resolvedItems.filter(({ item }) => item.synergyBonuses).length} placed items</summary>
+      {resolvedItems.filter(({ item }) => item.synergyBonuses).map(({ item, definition, tier, bonuses, cooldown, tooltip }) => <article key={item.instanceId} data-item-id={item.instanceId}>
+        <strong>{definition?.name ?? item.definitionId}</strong>
+        {([
+          ['activationRateBps', 'Item-local rate'],
+          ['damageBonusBps', 'Direct damage'],
+          ['armorBonusBps', 'Armor actions'],
+          ['healingBonusBps', 'Healing actions'],
+        ] as const).map(([stat, label]) => {
+          const value = bonuses[stat];
+          const presentation = resolveSynergyModifierPresentation(tier, stat, value);
+          const stored = `${value > 0 ? '+' : ''}${formatFixedUnits(value, 100, 2)}%`;
+          const effective = `${presentation.effectiveBps > 0 ? '+' : ''}${formatFixedUnits(presentation.effectiveBps, 100, 2)}%`;
+          return <span key={stat}
+            data-resolved-stat={stat}
+            data-applicability={presentation.applicable ? 'applicable' : 'not-applicable'}
+            data-base-bps="0"
+            data-bonus-bps={value}
+            data-effective-bps={presentation.effectiveBps}
+            aria-label={`${label}: base 0%, stored bonus ${stored}, effective ${effective}${presentation.reason ? `, ${presentation.reason}` : ''}`}>
+            {label} · base 0% + stored bonus {stored} → effective {effective}
+            {presentation.reason && <small className="is-not-applicable">{presentation.reason}</small>}
+          </span>;
+        })}
+        {item.cooldownMs !== undefined && cooldown?.ok && <span data-resolved-stat="cooldownMs" data-base-ms={item.cooldownMs} data-effective-ms={cooldown.value}>Timer · {formatFixedUnits(item.cooldownMs, 1_000, 3)}s → {formatFixedUnits(cooldown.value, 1_000, 3)}s</span>}
+        {tooltip?.actionValues.map(value => <small key={value}>{value}</small>)}
+        {item.synergyContributions?.map((entry, index) => <small key={`${entry.sourceInstanceId}:${entry.ruleId}:${entry.matchedInstanceId}:${index}`}>
+          {entry.sourceInstanceId} · {entry.ruleId} · {entry.matchedInstanceId} → {entry.recipientInstanceId} · {formatFixedUnits(entry.amountBps, 100, 2)}% {entry.stat}
+        </small>)}
+      </article>)}
+    </details>}
   </div>;
 }
 
@@ -741,7 +820,7 @@ export function BattleSandbox(props: BattleSandboxProps) {
     {mode === 'setup' && <div className="ab-studio-setup">
       <div className="ab-studio-duel-preview">
         <div className="ab-studio-portrait-pair"><img src={resolveAssetUrl(HERO_PORTRAIT)} alt="Hero class portrait" /><span>VS</span><img src={resolveAssetUrl(OPPONENT_PORTRAIT)} alt="Opponent portrait" /></div>
-        <div className="ab-studio-duel-copy"><span>BUILD TEST · NO EXPEDITION STATE</span><strong>{hero.label} <i>versus</i> {opponent.label}</strong><p>Only applied, board-placed items enter the R1B combat snapshots. Staging remains inactive.</p></div>
+        <div className="ab-studio-duel-copy"><span>BUILD TEST · NO EXPEDITION STATE</span><strong>{hero.label} <i>versus</i> {opponent.label}</strong><p>Board-placed items enter versioned R2A snapshots. The same spatial resolver supplies item bonuses; staging remains inactive.</p></div>
       </div>
       <div className="ab-studio-seed-row">
         <label>Deterministic seed <span><input aria-label="Battle seed" inputMode="numeric" value={seedDraft} onChange={event => setSeedDraft(event.currentTarget.value)} onBlur={finishSeedInput} onKeyDown={event => event.key === 'Enter' && finishSeedInput()} /><small>uint32</small></span></label>
@@ -749,7 +828,7 @@ export function BattleSandbox(props: BattleSandboxProps) {
         {seedError && <small role="alert">{seedError}</small>}
       </div>
       <div className="ab-studio-resolved-grid">
-        {build.ok ? <><ResolvedBuildSummary label={hero.label} snapshot={build.hero} /><ResolvedBuildSummary label={opponent.label} snapshot={build.opponent} /></>
+        {build.ok ? <><ResolvedBuildSummary label={hero.label} snapshot={build.hero} content={content} /><ResolvedBuildSummary label={opponent.label} snapshot={build.opponent} content={content} /></>
           : <p className="ab-studio-diagnostic" role="alert">Build validation · {previewError}</p>}
       </div>
       <div className="ab-studio-base-stats">
@@ -757,7 +836,7 @@ export function BattleSandbox(props: BattleSandboxProps) {
         <StatsEditor side="opponent" label={opponent.label} stats={opponent.baseStats} disabled={false} onStatsChange={handleStatsChange} />
       </div>
       <section className="ab-studio-sweep" aria-label="Seed sweep analysis">
-        <div className="ab-studio-sweep-heading"><div><span>BOUNDED ANALYSIS</span><strong>Seed Sweep</strong></div><p>Uses the same immutable builds and real R1B simulator. Result aggregates do not retain event logs.</p></div>
+        <div className="ab-studio-sweep-heading"><div><span>BOUNDED ANALYSIS</span><strong>Seed Sweep</strong></div><p>Uses the same immutable R2A builds and deterministic simulator. Result aggregates do not retain event logs.</p></div>
         <div className="ab-studio-sweep-actions">
           {SWEEP_SIZES.map(count => <button type="button" key={count} disabled={!build.ok || sweepState.status === 'running' || sweepState.status === 'cancelling'} aria-pressed={sweepCount === count} onClick={() => startSweep(count)}>{count} seeds</button>)}
           {(sweepState.status === 'running' || sweepState.status === 'cancelling') && <button type="button" className="danger" disabled={sweepState.status === 'cancelling'} onClick={stopSweep}>{sweepState.status === 'cancelling' ? 'Cancelling…' : 'Cancel'}</button>}

@@ -7,6 +7,8 @@ export const COMBAT_STAT_SCALE = 1_000;
 export const BASIS_POINT_SCALE = 10_000;
 export const CONTENT_VERSION = 'ab-r1b-fixtures-v1';
 export const RULESET_VERSION = 'ab-r1b-rules-v1';
+export const R2A_CONTENT_VERSION = 'ab-r2a-spatial-fixtures-v1';
+export const R2A_RULESET_VERSION = 'ab-r2a-spatial-rules-v1';
 
 export type DamageType = 'physical' | 'magic' | 'true';
 export type ActionTarget = 'self' | 'opponent';
@@ -39,6 +41,47 @@ export interface BattleEffect {
   readonly action: CombatAction;
 }
 
+export type BattleSynergyGeometry = 'adjacent' | 'marked' | 'global';
+export type BattleSynergyStat = 'activationRateBps' | 'damageBonusBps' | 'armorBonusBps' | 'healingBonusBps';
+export type BattleSynergyRecipient = 'source' | 'eachMatch';
+
+/** Declarative, same-board selector. Multiple filters are combined with AND. */
+export interface BattleSynergySelector {
+  readonly geometry: BattleSynergyGeometry;
+  readonly affinity?: InventoryItemDefinition['affinities'][number];
+  readonly kind?: InventoryItemDefinition['kind'];
+  readonly definitionId?: string;
+}
+
+export interface BattleSynergyRule {
+  /** Stable and unique within this item tier. */
+  readonly id: string;
+  readonly selector: BattleSynergySelector;
+  readonly recipient: BattleSynergyRecipient;
+  readonly modifier: Readonly<{
+    stat: BattleSynergyStat;
+    operation: 'addPerMatch';
+    /** Nonnegative basis points; activation rate is item-local. */
+    amountBps: number;
+  }>;
+}
+
+export interface BattleSynergyContribution {
+  readonly sourceInstanceId: string;
+  readonly ruleId: string;
+  readonly matchedInstanceId: string;
+  readonly recipientInstanceId: string;
+  readonly stat: BattleSynergyStat;
+  readonly amountBps: number;
+}
+
+export interface BattleSynergyBonusTotals {
+  readonly activationRateBps: number;
+  readonly damageBonusBps: number;
+  readonly armorBonusBps: number;
+  readonly healingBonusBps: number;
+}
+
 export interface PassiveBonuses {
   readonly activationRateBps: number;
   readonly startingArmorMilli: number;
@@ -50,6 +93,7 @@ export interface BattleItemTier {
   readonly initialDelayMs?: number;
   readonly staminaCostMilli?: number;
   readonly passiveBonuses?: Partial<PassiveBonuses>;
+  readonly synergies?: readonly BattleSynergyRule[];
   readonly effects: readonly BattleEffect[];
 }
 
@@ -111,6 +155,9 @@ export interface ResolvedBattleItem {
   readonly initialDelayMs?: number;
   readonly staminaCostMilli: number;
   readonly effects: readonly BattleEffect[];
+  /** Present only in the explicitly versioned R2A package. */
+  readonly synergyBonuses?: BattleSynergyBonusTotals;
+  readonly synergyContributions?: readonly BattleSynergyContribution[];
 }
 
 export interface CombatantSnapshot {

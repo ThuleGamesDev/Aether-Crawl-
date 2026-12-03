@@ -74,6 +74,11 @@ export function copyPackage(input: ContentPackageInput): ContentPackageInput {
       tiers: item.tiers.map(tier => ({
         ...tier,
         ...(tier.passiveBonuses && { passiveBonuses: { ...tier.passiveBonuses } }),
+        ...(tier.synergies && { synergies: tier.synergies.map(rule => ({
+          ...rule,
+          selector: { ...rule.selector },
+          modifier: { ...rule.modifier },
+        })) }),
         effects: tier.effects.map(effect => ({ ...effect, action: { ...effect.action } as CombatAction })),
       })),
     })),
