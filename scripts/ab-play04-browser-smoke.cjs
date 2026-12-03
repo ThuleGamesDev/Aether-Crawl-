@@ -516,7 +516,7 @@ async function fightAndLoot(page,itemName,screenshotName) {
   await page.setViewportSize({width:1560,height:980});
   await page.locator('.battle-overlay').getByText(/Hoplite ·/).first().waitFor({state:'visible',timeout:7_000});
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),expectedEnemy,'Battle resolution does not switch to another encounter.');
-  await page.locator('.play-cues').getByText(/SLASH|POISON|SPELL|HIT/).first().waitFor({state:'visible',timeout:7_000});
+  await page.locator('.play-world-vfx-cue').first().waitFor({state:'visible',timeout:7_000});
   await page.waitForFunction(()=>[...document.querySelectorAll('.play-world-vfx-cue')].some(node=>{
     const img=node.querySelector('img'),style=getComputedStyle(node),rect=node.getBoundingClientRect();
     return node.dataset.eventId&&node.dataset.vfxKind&&node.dataset.sourceId&&node.dataset.targetId&&Number.isFinite(Number(node.dataset.timeMs))&&img?.complete&&img.naturalWidth>0&&Number(style.opacity)>0&&rect.width>0&&rect.height>0;
@@ -536,6 +536,7 @@ async function fightAndLoot(page,itemName,screenshotName) {
   await finalCue.waitFor({state:'visible',timeout:2_000});
   const finalEventId=await finalCue.getAttribute('data-event-id');
   assert.ok(finalEventId&&await finalCue.count()===1,'The settlement retains exactly one final event effect.');
+  assert.equal(await finalCue.getAttribute('data-target-id'),expectedEnemy,'The final cue targets the actual defeated encounter.');
   assert.ok((await page.evaluate(id=>window.__abPlay05B2VfxEvidence?.has(id),finalEventId)),'The terminal cue is present in the observed timeline of real simulator events.');
   assert.equal(await finalCue.evaluate(node=>getComputedStyle(node).animationName),'none','The terminal hit is held visibly without replaying or delaying battle resolution.');
   if(!vfxFinalEvidenceCaptured){await capture(page,'combat-vfx-final-hit.png','allow');vfxFinalEvidenceCaptured=true;}
@@ -611,6 +612,8 @@ async function inconclusiveRetryRun(page) {
   const fightsBefore=await page.locator('.play-pack .play-board button[data-item-id]').count();
   await page.getByRole('button',{name:'Fight',exact:true}).click();
   await page.locator('.play04[data-floor-phase="battle-problem"]').waitFor({state:'visible',timeout:20_000});
+  assert.equal(await page.locator('.play-world-vfx-cue').count(),0,'A long simulator draw cannot revive an earlier hit as a terminal cue.');
+  assert.equal(await page.locator('.play-world-vfx-cue[data-final="true"]').count(),0,'Draw, timeout, and simulator-error outcomes never hold a final-hit cue.');
   assert.equal(await page.locator('.play-pack .ab-item-cooldown').count(),0,'Inconclusive result clears all live item timing cues.');
   assert.equal(await page.locator('.play-pack .ab-item-board-art.activation-pulse').count(),0,'Inconclusive result leaves no activation pulse on the board.');
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),'floor-guardian','A retryable simulator draw keeps its actual Gatekeeper target.');

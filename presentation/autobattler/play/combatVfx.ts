@@ -1,22 +1,12 @@
 import type { BattleEvent } from '../../../autobattler/combat';
 
-export type CombatVfxKind = 'slash' | 'spell' | 'poison' | 'block';
+export type CombatVfxKind = 'slash' | 'spell' | 'poison' | 'block' | 'hit';
 
 export interface CombatVfxCue {
   readonly event: BattleEvent;
   readonly kind: CombatVfxKind;
   readonly asset: string;
   readonly label: string;
-}
-
-export interface ProjectileAttackProfile {
-  readonly kind: 'PROJECTILE';
-  readonly projectileSpeed: number;
-}
-
-/** A projectile needs explicit source-definition metadata; damage type or range alone is not enough. */
-export function supportsProjectileVisual(profile: { readonly kind: string; readonly projectileSpeed?: number } | undefined): profile is ProjectileAttackProfile {
-  return profile?.kind === 'PROJECTILE' && typeof profile.projectileSpeed === 'number' && profile.projectileSpeed > 0;
 }
 
 function causalStatusForDamage(event: BattleEvent, eventsById: ReadonlyMap<string, BattleEvent>): string | undefined {
@@ -59,15 +49,44 @@ export function deriveCombatVfx(events: readonly BattleEvent[]): CombatVfxCue[] 
       kind = 'spell'; asset = 'oracle_spark.png';
     } else if (event.data.damageType === 'physical') {
       kind = 'slash'; asset = 'bronze_impact.png';
+    } else {
+      kind = 'hit'; asset = 'bronze_impact.png';
     }
-    if (!kind || !asset) continue;
 
     const hpLabel = effective > 0 ? `−${(effective / 1000).toLocaleString('en-US',{maximumFractionDigits:3})} HP` : '';
     const blockedLabel = absorbed > 0 ? `${(absorbed / 1000).toLocaleString('en-US',{maximumFractionDigits:3})} blocked` : '';
     const label = kind === 'block'
       ? `BLOCK${hpLabel ? ` · ${hpLabel}` : ''}${blockedLabel ? ` · ${blockedLabel}` : ''}`
-      : `${kind === 'slash' ? 'SLASH' : kind === 'poison' ? 'POISON' : 'SPELL'}${hpLabel ? ` · ${hpLabel}` : ''}${blockedLabel ? ` · ${blockedLabel}` : ''}`;
+      : `${kind === 'slash' ? 'SLASH' : kind === 'poison' ? 'POISON' : kind === 'spell' ? 'SPELL' : 'HIT'}${hpLabel ? ` · ${hpLabel}` : ''}${blockedLabel ? ` · ${blockedLabel}` : ''}`;
     cues.push({ event, kind, asset, label });
   }
   return cues;
+}
+
+export function latestCombatVfxPerTarget(cues: readonly CombatVfxCue[]): CombatVfxCue[] {
+  const latest = new Map<string, CombatVfxCue>();
+  for (const cue of cues) {
+    const targetId = cue.event.targetCombatantId;
+    if (targetId) latest.set(targetId, cue);
+  }
+  return [...latest.values()];
+}
+
+export function deriveTerminalCombatVfx(
+  events: readonly BattleEvent[],
+  winnerId: string | undefined,
+  loserId: string | undefined,
+  loserHpMilli: number | undefined,
+): CombatVfxCue | undefined {
+  if (!winnerId || !loserId || loserHpMilli !== 0) return undefined;
+  const battleEnd = [...events].reverse().find(event => event.type === 'battleEnd' && event.data.outcome === 'victory' && event.data.winnerId === winnerId);
+  if (!battleEnd) return undefined;
+  const lethalIds = new Set(events.filter(event => event.type === 'damage' && event.timeMs === battleEnd.timeMs &&
+    event.targetCombatantId === loserId && Number(event.data.effectiveHpDamageMilli ?? 0) > 0 && Number(event.data.hpAfterBatchMilli ?? 1) === 0)
+    .map(event => event.eventId));
+  if (lethalIds.size === 0) return undefined;
+  const cues = deriveCombatVfx(events).filter(cue => lethalIds.has(cue.event.eventId));
+  const overkill = cues.filter(cue => Number(cue.event.data.overkillMilli ?? 0) > 0);
+  const candidates = overkill.length > 0 ? overkill : cues;
+  return candidates[candidates.length - 1];
 }

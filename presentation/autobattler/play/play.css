@@ -42,6 +42,7 @@
 .play-status{font-size:12px;color:#e2ca8e;min-height:0}.play-status:empty{display:none}
 .play-cues{position:absolute;z-index:5;right:10px;top:10px;display:flex;flex-direction:column;gap:5px;pointer-events:none;max-width:50%;text-align:right}
 .play-cues>div{align-self:flex-end;padding:5px 8px;background:#151a16e8;border:1px solid #b58250;color:#f5d291;font:bold 12px/1.2 monospace;text-shadow:0 1px #000;animation:play-cue-arrive 1.8s ease-out both}
+.play-cues>div.text-damage-cue{position:absolute;width:1px;height:1px;padding:0;border:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;clip-path:inset(50%)}
 .play-cues .to-hero{border-color:#c16d5b;color:#ffbba7}.play-cues .to-enemy{border-color:#c59e5d;color:#ffe39c}
 .play-cues span{font-size:16px}.play-compass{z-index:2}
 .play-world-vfx{position:absolute;inset:0;z-index:4;overflow:hidden;pointer-events:none}
