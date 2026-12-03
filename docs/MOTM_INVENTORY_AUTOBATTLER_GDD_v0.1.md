@@ -31,9 +31,25 @@
 - Waffen, Rüstungen, Schilde und andere Items haben weiterhin Basisdefinition, Polyomino-Form und Tier; dazu kommen getrennt Seltenheit und Verzauberungen. Wenige nachvollziehbare Präfixe/Suffixe zuerst; kompatible Pools nach Typ/Stufe und von Diablo-/Path-of-Exile-artiger Itemvielfalt inspiriert, ohne deren Systeme zu kopieren.
 - Affix-Würfe deterministisch aus dem Run-/Reward-Seed; eine erzeugte Instanz behält sie nach Platzieren, Kauf, Rückkehr und Replay. Keine Neuwürfe durch Schließen, Retry oder Wiedereintritt. Rarität ersetzt nicht den Platzaufwand. Lesbare Effekte im Tooltip, klare Symbole bei kleinem Raster.
 
+## Verbindlicher Nachtrag: Endlose Tiefe und der Minotaurus
+
+### Der Run hat keinen Endboss
+
+- Der Minotaurus ist **vorerst kein angreifbarer Gegner**, hat kein Inventar und ist kein Ziel am Ende einer Etage. Das Ziel ist, möglichst tief ins Labyrinth vorzudringen. Etagenwächter bleiben echte Gegner und öffnen jeweils den weiteren Abstieg. Die erste Drei-Etagen-Slice ist ein Testumfang, keine Grenze für das Spiel.
+- Nach den ersten handgebauten Etagen folgt ein prinzipiell unbegrenzter, seed-basierter Abstieg aus geprüften Segmenten, Routen und Begegnungspools. Mit der Tiefe wachsen Umfang, Entscheidungsspielraum und Herausforderung; nicht jede Etage muss linear größer werden. Längere Etagen sollen mehr Entscheidungen und Ereignisse haben, nicht mehr leere Gänge. Beispielbiome, noch kein fester Katalog: Palastfundamente, überflutete Zisternen, Pilzgrotten, Lavagänge und Unterwelt-Nekropolen. Jedes Biom bekommt eigene Gegner, Eliten, Wächter, Beute, Ereignisse und mindestens eine spielerische Eigenheit. Rotation, Schwierigkeitsbänder und Layoutregeln halten tiefe Runs abwechslungsreich und der Ausgang muss immer erreichbar bleiben.
+- An Kreuzungen sind die nächsten Stationen als Auswahl erkennbar. Gewählte Routen führen ausschließlich vorwärts, alle nicht gewählten Abzweige bleiben danach geschlossen. Die Ego-/Tile-Bewegung bleibt auf der Route. Ariadnes Faden erlaubt einen erneuten Versuch an der aktuellen Station oder ihrem Sicherheitspunkt; er öffnet keine früheren Zweige und wiederholt keine Belohnungen. Save/Continue erhält Seed, Tiefe, gewählte Route, Build und Belohnungsstand.
+- Inhalt nach der ersten Slice erweitern: deutlich mehr Itemfamilien, Tiers, Affixe, Status- und Synergieeffekte, Rezepte und Shops, biomabhängige Monsterfamilien, visuell unterscheidbare Eliten und Wächter, handgeschriebene Ereignisse und göttliche Einflüsse. Neue Gegner sollen andere Entscheidungen erfordern, nicht nur mehr HP haben. Gelegentliche, gekennzeichnete **optionale** Echos fremder Builds; zunächst offline, später als asynchrones PvP mit dem gleichen Simulator. Zwischen Runs Meta-Fortschritt mit Freischaltungen, z. B. neue Helden, Startersets oder Item-Pools. Exakte Ökonomie und Häufigkeiten entscheiden Playtests.
+
+### Der Minotaurus beendet Pattsituationen
+
+- Ein normaler Kampf läuft unverändert bis zu einem im Ruleset konfigurierten Zeitpunkt. Kurz davor kündigt ein klarer Bild-/Tonhinweis das Eingreifen an. Dann erscheint der Minotaurus als sichtbare **Umweltgefahr** und verursacht an beiden Kämpfern in gleichzeitigen, regelmäßig getakteten Impulsen stetig ansteigenden Schaden. Sobald der Kampf entschieden ist, endet der Schaden und der Minotaurus verschwindet. Er lässt keine Beute fallen und zählt nicht als besiegter Gegner.
+- Der Schaden umgeht Block, passive Rüstung und Resistenzen, kann nicht reflektiert werden und löst keine Treffer-, Heil- oder Lebensraub-Ketten aus. Normales Heilen, Angreifen und andere Item-Aktivierungen laufen weiter. Der Anstieg und ein garantierter Endpunkt im Ruleset stellen sicher, dass auch zwei Dauerheiler nicht endlos kämpfen. Warnzeit, Startzeit, Tickrate und Steigerung sind Balancingwerte, keine festen Vorgaben. Defensive Builds müssen vor dem Eingreifen genügend Zeit für ihre Strategie haben.
+- Gibt es im selben aufgelösten Ereignisbündel zwei tödliche Treffer, braucht der Kampf trotzdem einen eindeutigen Sieger. **Vorgeschlagene Tiebreak-Regel:** höhere relative Rest-HP unmittelbar vor dem entscheidenden Bündel, bei exakter Gleichheit eine reproduzierbare, aus dem Kampf-Seed abgeleitete Entscheidung ohne Spieler- oder Seitenbonus. Den Grund im Ergebnis kurz anzeigen. Technische Abbrüche oder Simulationsfehler sind weiterhin kein regulärer Sieg oder eine Niederlage und kosten weder Faden noch geben sie XP oder Beute. Diese Regeln sind ein Zielbild; die Demo nutzt noch ihre vorhandenen Draw-/Retry-Regeln.
+- Abnahme: gewöhnliche Kämpfe enden ohne Eingriff; zwei Dauerheiler, Schadensimmunität, simultaner K. o. und ein letzter Treffer terminieren sauber; gleiche Seeds und Replays liefern dasselbe Ergebnis; Rollenwechsel erzeugt keinen festen Seitenvorteil. Warnung, steigende Schadensimpulse und Verschwinden sind sichtbar, auf dem Handy und mit reduzierter Bewegung.
+
 ## 1. Product Vision
 
-Maze of the Minotaur ist ein düsteres, griechisch-mythologisches First-Person Dungeon-Crawling Roguelite mit räumlichem Inventarmanagement, zeitbasierten automatischen Kämpfen und später asynchronem PvP. Der Spieler erkundet das Labyrinth unter Knossos eigenständig, stellt seinen Build aus geformten Gegenständen zusammen und begegnet Monstern, Geistern anderer Abenteurer sowie göttlichen und weltlichen Dienstleistern. Das Ziel einer Expedition ist, den Minotaur zu erreichen und zu besiegen.
+Maze of the Minotaur ist ein düsteres, griechisch-mythologisches First-Person Dungeon-Crawling Roguelite mit räumlichem Inventarmanagement, zeitbasierten automatischen Kämpfen und später asynchronem PvP. Der Spieler erkundet das Labyrinth unter Knossos eigenständig, stellt seinen Build aus geformten Gegenständen zusammen und begegnet Monstern, Geistern anderer Abenteurer sowie göttlichen und weltlichen Dienstleistern. Das Ziel einer Expedition ist, möglichst tief in die wechselnden Biome vorzudringen. Der Minotaurus ist kein Endboss, sondern eine zeitabhängige Kampfgefahr.
 
 Referenzen: Dungeonbound (Erkundung und Encounter-Loop), Backpack Battles / Backpack Brawl (Inventar und automatische Kämpfe), Titan Quest (mythologische Klassen und Buildcrafting). Diese sind mechanische Referenzen; keine fremden Assets, Texte, UI-Layouts oder Item-Kataloge kopieren.
 
@@ -59,7 +75,7 @@ Choose Hero → Enter Labyrinth → Explore → Discover Encounter
           → Prepare Inventory → Automatic Battle / Service
           → Loot / Buy / Craft / Rearrange → Explore
           → Floor Guardian → Divine Choice → Descend
-          → ... → Minotaur → Expedition Result
+          → Next Biome → Deeper Floors → Expedition Result
 ```
 
 ### Expedition states
@@ -73,9 +89,9 @@ Händler, Schmiede, Schreine und Verzauberungen sind eigene Encounter-Services. 
 - Ein Hero, eine Klasse und ein Seed pro Expedition.
 - Gegner und Belohnungen sind aus dem Run-Seed und stabilen Encounter-IDs reproduzierbar.
 - Nach einem regulären PvE-Sieg werden die HP vollständig aufgefüllt; bei Niederlage/Herausforderung gelten die Fadenknoten- und Rückkehrregeln aus dem Nachtrag. Stamina, kampfinterne temporäre Werte und Item-Timer werden beim nächsten Kampf definiert neu initialisiert. Nach einem Kampf enden temporäre Status-Effekte. Heilung außerhalb des Kampfes nur durch ausdrücklich definierte Belohnungen/Dienste. Startwerte werden aus dem aktuellen Build berechnet; bei einer Max-HP-Erhöhung wird fehlende HP nicht kostenlos aufgefüllt.
-- Niederlage gegen ein gewöhnliches Monster oder einen Guardian beendet zunächst den Run. Freiwillige Echo-Kämpfe dürfen später abweichende, vorab sichtbare Konsequenzen haben; bis dahin gelten dieselben Regeln für sämtliche Kämpfe.
-- Floor Guardians sperren den Abstieg, bis sie besiegt sind. Der finale Minotaur ist ein späteres Release-Ziel, nicht Teil der ersten Slice.
-- Erster Prototyp: drei Floors, dritter Guardian als vorläufiger Run-Abschluss; kein Anspruch auf finale Kampagnenlänge.
+- Eine echte Niederlage kostet einen Fadenknoten; ohne verbleibende Versuche endet der Run. Freiwillige Echo-Kämpfe dürfen später abweichende, vorher sichtbare Konsequenzen haben.
+- Floor Guardians sperren den Abstieg, bis sie besiegt sind. Es gibt vorerst keinen finalen Minotaurus-Boss.
+- Erste Inhaltsscheibe: drei Floors. Der dritte Guardian markiert nur das Ende des verfügbaren Testinhalts, nicht das Ende der Expedition im Zielbild.
 - Save/Continue muss nach einem Neustart denselben Run fortsetzen. Ein begonnener Kampf wird mit dem gespeicherten Snapshot und Seed deterministisch neu abgespielt oder aus validiertem Checkpoint fortgesetzt; kein kostenloses Rerolling. Belohnungen sind idempotent.
 
 ## 3. Exploration & encounter design
@@ -89,7 +105,7 @@ Bestehende 23×23-Labyrintharchitektur als Ausgangspunkt prüfen, nicht als unve
 - Sichtbare Encounter-Identität und erkennbare Risikostufe, Detailvorschau vor verbindlichem Kampf.
 - Ein blockierender Gegner wird nicht durchlaufen. Optionaler Pfad kann umgangen werden; Hauptpfad und Guardian müssen erreichbar bleiben.
 - Begegnungen werden nach Abschluss persistent als erledigt markiert. Nicht durch Hin- und Herlaufen regenerieren.
-- Rückwege bleiben zunächst erlaubt. Risiko entsteht aus HP-Verlust, knappen Ressourcen und alternativen Wegen. Kein künstlicher Echtzeit-Hunger-/Schritttimer in der ersten Slice.
+- Ziel der nächsten Exploration-Ausbaustufe: ab einer Kreuzung nur vorwärts auf der verbindlich gewählten Route. Kein künstlicher Echtzeit-Hunger-/Schritttimer.
 - Später anhand von Playtests prüfen, ob eine weitergehende Expeditions-Ressource nötig ist. Keine Bestrafung bloßen Erkundens ohne belegten Designbedarf.
 
 | Encounter | Rolle | MVP |
@@ -221,7 +237,7 @@ Ein reiner, deterministischer, headless Battle Simulator ohne React, Three.js, D
 
 ### Time & ordering
 
-Event-driven Scheduling mit integer Millisekunden. Bei gleichem Zeitstempel werden reguläre Aktivierungen beider Seiten als Batch aus vorher gültigem State bestimmt; Reihenfolge innerhalb der Phasen über explizite stabile Prioritäten und IDs, nicht JS-Objektreihenfolge. Initiale Phasen: scheduled tick / activation intentions → Ressourcenprüfung → primäre Actions → derived events / reactions → terminal-state check. Präzise Regeln einschließlich gleichzeitiger Heilung und Schaden in AB-R1B dokumentieren und testen. Kein genereller Player-first-Tie-Vorteil. Bei gleichzeitigem Tod Draw; PvE-Run behandelt Draw zunächst als Niederlage, Echo-Draw später als neutralen Ausgang prüfen.
+Event-driven Scheduling mit integer Millisekunden. Bei gleichem Zeitstempel werden reguläre Aktivierungen beider Seiten als Batch aus vorher gültigem State bestimmt; Reihenfolge innerhalb der Phasen über explizite stabile Prioritäten und IDs, nicht JS-Objektreihenfolge. Initiale Phasen: scheduled tick / activation intentions → Ressourcenprüfung → primäre Actions → derived events / reactions → terminal-state check. Präzise Regeln einschließlich gleichzeitiger Heilung und Schaden in AB-R1B dokumentieren und testen. Kein genereller Player-first-Tie-Vorteil. Im Ziel-Ruleset endet auch ein simultaner K. o. mit einer reproduzierbaren Entscheidung gemäß Minotaurus-Nachtrag. Die erste Demo behandelt Draws weiterhin als wiederholbare, nicht verbuchte Kämpfe.
 
 Cooldown-Prototyp: `effectiveCooldown = max(50ms, ceil(baseCooldown / (1 + totalActivationRateBonus)))`. Negative Rate-Modifikatoren über klar definierte Multiplikatoren mit positivem Nenner. Rate beeinflusst nachfolgende Timer ab Aktivierung; dynamische Timer-Reskalierung während eines laufenden Cooldowns ist zunächst nicht Teil der Engine. UI muss diese Semantik abbilden.
 
@@ -271,7 +287,7 @@ Generische Actions: `damage`, `heal`, `grantArmor`, `modifyStat`, `applyStatus`,
 - Engine-Minimalintervall (initial 50 ms), endliche Zahlen und sichere Integer-/Fixed-point-Arithmetik; kein Infinity, NaN oder Wraparound.
 - Jede Reaction besitzt Root-/Parent-Provenance. Derselbe Listener darf standardmäßig nicht mehrfach auf derselben kausalen Linie reagieren; explizite wiederholbare Ketten nur über definierte bounded repeat primitive. Separater Root bei einer später regulär getakteten Aktivierung. Reflexions- und Proc-Events können per Tags von weiteren Triggern ausgenommen sein.
 - Reaktive Ketten pro Root und Ereignisbudget pro Battle als deterministische Sicherheitsgrenzen; Budgetüberschreitung ist `simulationError`, kein stiller Sieg oder legitimer PvP-Loss. Diagnostik zeigt verursachende Items. Technische Grenzen anhand Stress-Tests einstellen und beobachten, nicht als normale Balance-Hebel verwenden.
-- Maximale Kampfdauer initial 120 Sekunden; ab 60 Sekunden deterministisch ansteigender, nicht reflektierbarer True Damage auf beide Seiten (*Wrath of the Maze*). Werte sind Tuning-Vorschläge. So bleiben Tank-Builds möglich, ohne dauerhafte Kämpfe.
+- Das eingreifende Minotaurus-Ereignis übernimmt die geplante *Wrath of the Maze*-Eskalation. Beginn, Steigerung und garantierter Endpunkt werden konfiguriert; siehe verbindlicher Nachtrag.
 - Snapshot-/Content-Validierung vor Simulation; ungültige Kombinationen sind nicht ausführbar. Content-Version während eines Runs fixieren oder explizit migrieren.
 
 ### Combat presentation
@@ -321,7 +337,7 @@ Das frühere Living-Labyrinth-System bleibt als thematische und technische Basis
 | Pact of Hades | Better Spirit offerings | More Echo encounters |
 | Gift of Hephaestus | Cheaper crafting | More armored enemies |
 
-Ariadne's Thread: begrenzte Charges, sichtbare vorbereitete Anchors, sichere Reveal/Seal-Operationen mit Reachability-Checks. Nicht notwendig für AB-R1. Maze Chronicle dokumentiert Wahl, entdeckte Rezepte und Synergien. Finale Minotaur Inheritance übernimmt ausgewählte Einflüsse mit vorab nachvollziehbaren Regeln; kein automatischer Hard Counter gegen den besten Spielerstat.
+Ariadne's Thread: begrenzte Charges, sichtbare vorbereitete Anchors, sichere Reveal/Seal-Operationen mit Reachability-Checks. Nicht notwendig für AB-R1. Maze Chronicle dokumentiert Wahl, entdeckte Rezepte und Synergien. Ausgewählte Einflüsse wirken nachvollziehbar auf spätere Biome und Begegnungen; kein automatischer Hard Counter gegen den besten Spielerstat.
 
 ## 10. Asynchronous PvP — Echoes of the Fallen
 
@@ -432,7 +448,7 @@ Integrated slice acceptance: ordinary fresh run with each of 3 classes, multiple
 | AB-R6 | Divine Influences, adapted Thread Anchors and three-floor slice acceptance |
 | AB-R7 | Asynchronous PvP backend, snapshot validation and matching (after offline loop is fun) |
 | AB-R8 | Expedition outcome and permanent meta-progression |
-| AB-R9 | Minotaur, inherited influences, final guardian progression |
+| AB-R9 | Unbegrenzte Tiefe: Biom-/Wächterrotation, längere Etagen und Skalierung; kein Minotaurus-Endboss |
 | AB-R10 | Content expansion, balance, production art, audio, onboarding and release-oriented QA |
 
 Offline Echo fixtures can enter AB-R4/AB-R5; AB-R7 is online expansion only. Do not postpone all playability until AB-R6: AB-R1C must already support real build experiments and AB-R4 a complete single-floor loop. Each wave is independently reviewable; no one giant migration PR.
