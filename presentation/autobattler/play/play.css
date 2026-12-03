@@ -104,6 +104,8 @@
 .play-board button.play-loot-preview-cell{border:2px solid transparent;box-shadow:inset 0 0 0 1px #fff8}
 .play-board button.play-loot-preview-cell.valid{background-color:#62a34755!important;border-color:#bce891;box-shadow:inset 0 0 0 1px #d9f7b4}
 .play-board button.play-loot-preview-cell.invalid{background-color:#a63a3a4d!important;border-color:#ed8c7f;box-shadow:inset 0 0 0 1px #ffd0bd}
+.play-board button.drag-source{opacity:.48}.play-board button.drag-over{outline:3px solid #d9b967;outline-offset:-3px;background-color:#a98a4255!important}
+.play-board button[data-item-id]{touch-action:pan-y}.play-loot-options button[draggable]{touch-action:pan-y}
 .ab-item-board-art.loot-preview-art img{opacity:.62;filter:drop-shadow(0 0 2px #f4e3b4)}
 .ab-item-board-art.loot-preview-art.invalid img{opacity:.36;filter:sepia(.7) saturate(1.7) hue-rotate(300deg)}
 @media(max-width:760px){.play-loot-tray{padding:8px}.play-loot-place-row{align-items:stretch;flex-direction:column}.play-loot-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.play-loot-actions button{min-width:0;margin:2px;min-height:44px}}

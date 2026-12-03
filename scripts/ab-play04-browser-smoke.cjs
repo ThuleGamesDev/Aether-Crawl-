@@ -142,6 +142,13 @@ async function rotateAndCheckInputScope(page) {
   assert.equal(scope.contextPrevented,false,'Context menus outside the inventory remain available.');
   const empty=page.locator('.play-pack .play-board button:not([data-item-id])').first();
   assert.equal(await empty.evaluate(element=>element.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}))),true,'Empty pack cells keep the normal context menu.');
+  const kopis=page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first();
+  await kopis.dragTo(page.locator('.play-pack .play-board button[data-cell="5,4"]'));
+  assert.equal(await page.locator('.play-pack .play-board button[data-cell="1,1"][data-item-id="bronze_kopis"]').count(),1,'Invalid pack drag leaves the original footprint in place.');
+  await kopis.dragTo(page.locator('.play-pack .play-board button[data-cell="4,2"]'));
+  await page.waitForFunction(()=>document.querySelectorAll('.play-pack .play-board button[data-item-id="bronze_kopis"]').length===2);
+  assert.equal(await page.locator('.play-pack .play-board button[data-cell="4,2"][data-item-id="bronze_kopis"]').count(),1,'Pointer drag moves a placed item through the validated R1A Move command.');
+  assert.equal(await page.locator('.play-pack .play-board button[data-cell="4,3"][data-item-id="bronze_kopis"]').count(),1,'Moved polyomino keeps its full footprint exactly once.');
 }
 async function checkReducedMotion(page) {
   await page.emulateMedia({reducedMotion:'reduce'});
@@ -179,6 +186,11 @@ async function collectLoot(page,itemName,rotation=0) {
   assert.ok(art.complete && art.width>0 && art.height>0,`${itemName} artwork is visible before selecting the item.`);
   if(itemName==='Bronze Xiphos'){
     await capture(page,'23-north-loot-tray-before-pack-click.png');
+    await option.dragTo(page.locator('.play-pack .play-board button[data-cell="5,4"]'),{sourcePosition:{x:100,y:48}});
+    assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','An out-of-bounds drag drop keeps the loot decision open.');
+    assert.ok(!(await page.locator('.play04').getAttribute('data-claimed')).includes(spec.encounter),'An invalid drag cannot claim loot.');
+    assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${spec.id}"]`).count(),0,'Invalid drag inserts no loot instance.');
+    await tray.getByRole('button',{name:'Back',exact:true}).click();
     await option.click();
     await tray.getByRole('heading',{name:'Place item'}).waitFor({state:'visible'});
     assert.ok((await tray.locator('.play-loot-touch-details').innerText()).includes('Tier 3'),'Item stats are visible after selection for touch users.');
@@ -230,7 +242,10 @@ async function collectLoot(page,itemName,rotation=0) {
   }
   assert.ok(target,`${itemName} should show at least one valid R1A placement preview.`);
   if(itemName==='Bronze Xiphos')await capture(page,'25-valid-placement-preview.png');
-  await target.click();
+  if(itemName==='Bronze Xiphos'){
+    await tray.getByRole('button',{name:'Back',exact:true}).click();
+    await option.dragTo(target,{sourcePosition:{x:100,y:48}});
+  } else await target.click();
   await page.waitForFunction(id=>document.querySelectorAll(`.play-pack .play-board button[data-item-id="${id}"]`).length>0,spec.id,{timeout:5_000});
   assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${spec.id}"]`).count(),spec.cells,`${itemName} must occupy its full R1A footprint exactly once.`);
   assert.ok(await page.locator('.play-pack .play-board button[data-item-id]').count()>before,`${itemName} must be inserted into the pack.`);

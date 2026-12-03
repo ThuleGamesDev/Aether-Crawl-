@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { content } from '../../../autobattler/run/play01';
 import { occupiedCells, type Cell, type InventoryItemDefinition, type InventoryState, type ItemInstance, type Rotation } from '../../../autobattler/inventory';
 import { ItemArtworkLayer, type BoardArtworkItem } from '../ItemArtworkLayer';
@@ -43,12 +43,14 @@ export function boardItemTooltip(item: BoardItemView): string {
   return inventoryItemTooltip(item.definition,item.instance,item.occupiedCells);
 }
 
-export function Board({state, selected, lootableInstanceIds, preview, onCell, onRotate, onRotatePreview, onItemHover, onCellHover}: {
+export function Board({state, selected, lootableInstanceIds, preview, onCell, onDragItem, onDropLoot, onRotate, onRotatePreview, onItemHover, onCellHover}: {
   state: InventoryState;
   selected?: string;
   lootableInstanceIds?: readonly string[];
   preview?: {instance: ItemInstance; definition: InventoryItemDefinition; anchor: Cell; rotation: Rotation; valid: boolean};
   onCell?: (cell: Cell, id?: string) => void;
+  onDragItem?: (instanceId: string) => void;
+  onDropLoot?: (sourceInstanceId: string, cell: Cell) => void;
   onRotate?: (id: string) => void;
   onRotatePreview?: () => void;
   onItemHover?: (id: string | undefined) => void;
@@ -73,6 +75,7 @@ export function Board({state, selected, lootableInstanceIds, preview, onCell, on
     className:`loot-preview-art ${preview.valid?'valid':'invalid'}`,
   }] : artworkItems;
   const itemById = new Map(view.items.map(item => [item.instance.instanceId, item]));
+  const suppressClick = useRef(false);
   return <div className="play-board-wrap">
     <div className="play-board" style={{
       gridTemplateColumns:'repeat('+view.width+',minmax(0,1fr))',
@@ -97,7 +100,7 @@ export function Board({state, selected, lootableInstanceIds, preview, onCell, on
         const hasMarker = view.markerOwners.has(key);
         const tone = item ? rarityTone[item.definition.rarity] ?? rarityTone.common : undefined;
         const previewed = previewCells.has(key);
-        return <button key={i} data-cell={key} data-item-id={id} data-lootable={lootable ? 'true' : undefined}
+        return <button key={i} draggable={Boolean(item && onCell)} data-cell={key} data-item-id={id} data-lootable={lootable ? 'true' : undefined}
           data-loot-preview={previewed ? preview?.valid ? 'valid' : 'invalid' : undefined}
           disabled={!onCell && !item}
           aria-disabled={!onCell || undefined}
@@ -108,7 +111,12 @@ export function Board({state, selected, lootableInstanceIds, preview, onCell, on
           title={tooltip}
           data-tooltip={tooltip}
           data-tooltip-align={x >= Math.ceil(view.width/2) ? 'right' : 'left'}
-          onClick={() => onCell?.({x,y},id)}
+          onClick={() => {if(suppressClick.current){suppressClick.current=false;return;}onCell?.({x,y},id);}}
+          onDragStart={event=>{if(!id||!item||!onCell){event.preventDefault();return;}event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-motm-pack-item',id);onDragItem?.(id);event.currentTarget.classList.add('drag-source');}}
+          onDragEnd={event=>event.currentTarget.classList.remove('drag-source')}
+          onDragOver={event=>{if(event.dataTransfer.types.includes('application/x-motm-pack-item')||event.dataTransfer.types.includes('application/x-motm-loot-item')){event.preventDefault();event.dataTransfer.dropEffect='move';event.currentTarget.classList.add('drag-over');onCellHover?.({x,y});}}}
+          onDragLeave={event=>event.currentTarget.classList.remove('drag-over')}
+          onDrop={event=>{const packItem=event.dataTransfer.getData('application/x-motm-pack-item');const lootItem=event.dataTransfer.getData('application/x-motm-loot-item');if(!packItem&&!lootItem)return;event.preventDefault();event.currentTarget.classList.remove('drag-over');suppressClick.current=true;if(lootItem)onDropLoot?.(lootItem,{x,y});else onCell?.({x,y},undefined);}}
           onPointerEnter={() => {onItemHover?.(id);onCellHover?.({x,y});}}
           onPointerLeave={() => {onItemHover?.(undefined);onCellHover?.(undefined);}}
           onFocus={() => onCellHover?.({x,y})}
