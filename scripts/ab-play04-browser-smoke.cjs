@@ -348,9 +348,12 @@ async function collectLoot(page,itemName,rotation=0) {
     await tray.getByRole('heading',{name:'Place item'}).waitFor({state:'visible'});
     const lootInfoTrigger=tray.getByRole('button',{name:'Item details: Bronze Xiphos'});
     await lootInfoTrigger.focus();
+    assert.deepEqual(await lootInfoTrigger.evaluate(trigger=>({focused:document.activeElement===trigger,expanded:trigger.getAttribute('aria-expanded')})),{focused:true,expanded:'true'},'Keyboard focus on the selected loot info control opens its card without selecting or committing loot.');
     const lootInfoCard=page.locator('body > .play-item-info-portal').filter({hasText:'Bronze Xiphos'});
     await lootInfoCard.waitFor({state:'visible',timeout:3_000});
     assert.ok(await lootInfoCard.getByText('Damage',{exact:true}).count(),'Keyboard focus opens loot item stats without committing the loot choice.');
+    const focusedLootBounds=await lootInfoCard.boundingBox();
+    assert.ok(focusedLootBounds&&focusedLootBounds.x>=0&&focusedLootBounds.y>=0&&focusedLootBounds.x+focusedLootBounds.width<=1560&&focusedLootBounds.y+focusedLootBounds.height<=980,'Keyboard-opened loot details are positioned inside the desktop viewport.');
     await capture(page,'23b-loot-item-tooltip.png');
     await lootInfoCard.getByRole('button',{name:/Close Bronze Xiphos details/}).focus();
     await page.keyboard.press('Enter');

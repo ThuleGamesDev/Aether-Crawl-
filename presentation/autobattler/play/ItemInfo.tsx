@@ -23,33 +23,39 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
     const card=cardRef.current;
     if(!card)return;
     let frame=0;
+    const applyPosition=()=>{
+      const element=cardRef.current;
+      if(!element)return;
+      const rect=element.getBoundingClientRect();
+      const width=document.documentElement.clientWidth||window.innerWidth;
+      const height=window.visualViewport?.height??window.innerHeight;
+      const margin=8;
+      const cardWidth=Math.min(rect.width,width-margin*2);
+      const cardHeight=Math.min(rect.height,height-margin*2);
+      const anchorRect=anchor?.getBoundingClientRect();
+      const centered=window.matchMedia('(hover: none), (pointer: coarse)').matches;
+      const left=centered||!anchorRect ? (width-cardWidth)/2 : Math.min(Math.max(anchorRect.left+(anchorRect.width-cardWidth)/2,margin),width-cardWidth-margin);
+      let top=(height-cardHeight)/2;
+      if(!centered&&anchorRect){
+        const below=anchorRect.bottom+7;
+        const above=anchorRect.top-cardHeight-7;
+        if(below+cardHeight<=height-margin)top=below;
+        else if(above>=margin)top=above;
+        else top=(height-cardHeight)/2;
+      }
+      top=Math.min(Math.max(top,margin),height-cardHeight-margin);
+      setPosition({position:'fixed',left,top,maxHeight:`${height-margin*2}px`,visibility:'visible'});
+    };
     const positionCard=()=>{
       if(frame)cancelAnimationFrame(frame);
       frame=requestAnimationFrame(()=>{
-        const element=cardRef.current;
-        if(!element)return;
-        const rect=element.getBoundingClientRect();
-        const width=document.documentElement.clientWidth||window.innerWidth;
-        const height=window.visualViewport?.height??window.innerHeight;
-        const margin=8;
-        const cardWidth=Math.min(rect.width,width-margin*2);
-        const cardHeight=Math.min(rect.height,height-margin*2);
-        const anchorRect=anchor?.getBoundingClientRect();
-        const centered=window.matchMedia('(hover: none), (pointer: coarse)').matches;
-        const left=centered||!anchorRect ? (width-cardWidth)/2 : Math.min(Math.max(anchorRect.left+(anchorRect.width-cardWidth)/2,margin),width-cardWidth-margin);
-        let top=(height-cardHeight)/2;
-        if(!centered&&anchorRect){
-          const below=anchorRect.bottom+7;
-          const above=anchorRect.top-cardHeight-7;
-          if(below+cardHeight<=height-margin)top=below;
-          else if(above>=margin)top=above;
-          else top=(height-cardHeight)/2;
-        }
-        top=Math.min(Math.max(top,margin),height-cardHeight-margin);
-        setPosition({position:'fixed',left,top,maxHeight:`${height-margin*2}px`,visibility:'visible'});
+        frame=0;
+        applyPosition();
       });
     };
-    positionCard();
+    // The first keyboard-focused card must not spend a frame at its hidden,
+    // unanchored portal position. Subsequent viewport/anchor changes can batch.
+    applyPosition();
     const observer=typeof ResizeObserver==='undefined'?undefined:new ResizeObserver(positionCard);
     observer?.observe(card);
     if(anchor)observer?.observe(anchor);

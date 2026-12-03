@@ -479,7 +479,12 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   useEffect(() => { window.dispatchEvent(new Event('motm:item-info-close-all')); },[phase]);
   useEffect(() => {
     if (phase !== 'loot') return;
-    const frame = window.requestAnimationFrame(() => lootHeading.current?.focus({preventScroll:true}));
+    const focusAtSchedule = document.activeElement;
+    const frame = window.requestAnimationFrame(() => {
+      const focusedNow = document.activeElement;
+      if (focusedNow !== focusAtSchedule && focusedNow !== document.body) return;
+      lootHeading.current?.focus({preventScroll:true});
+    });
     return () => window.cancelAnimationFrame(frame);
   },[phase,lootSelection]);
   useEffect(() => {
