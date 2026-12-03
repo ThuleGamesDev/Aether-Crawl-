@@ -35,6 +35,17 @@ Die öffentliche Menüoption **Play Autobattler Demo** startet bis zur Abnahme d
 
 Danach die verbliebenen Economy-/Exploration-Aufgaben aus AB-R3/R4 (z. B. Fusion, Rezepte und Save/Resume, soweit noch nicht geliefert), dann Klassen/Content und die Drei-Etagen-Slice. Asynchrones PvP und Meta bleiben hinter dem Offline-Playtest. Jedes Paket bleibt ein eigener Review-PR; nach einem bestätigten Merge wird der private Sites-Spielstand aktualisiert.
 
+## Heldenentwicklung und Umstieg auf Autobattler-only
+
+Diese Anforderungen gelten zusätzlich zum Playtest-Plan oben; die exakten Regeln stehen im [GDD-Nachtrag](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md#verbindlicher-nachtrag-spielmodus-ressourcen-und-heldenentwicklung).
+
+| Reihenfolge | Paket | Abnahmekriterien |
+| --- | --- | --- |
+| Mit PLAY05A | AB-MODE: Autobattler als reguläres Spiel | Altes Echtzeit-FPS im normalen Menü ausblenden; tilebasiertes Labyrinth behalten. Vorhandene Heldenauswahl und Werte in den Autobattler führen; FPS-Saves unverändert lassen. Interne Preview und Studio sind keine weiteren Spielmodi. |
+| Mit/vor PLAY05B | AB-RES: Ausdauer und Mana | Schläge und aktive Schildblocks kosten Stamina, Zauber kosten Mana; beide regenerieren im Kampf. Echte Ressourcenknappheit und separate Wartezustände auf beiden Boards; überladener Waffen-Build löst im Dauerbetrieb seltener aus. |
+| Danach | AB-HERO: XP, Level und automatisch wachsende Werte | Pro abgeschlossenem Kampf XP einmalig verbuchen; STR/INT/DEX/VIT wachsen beim Levelup und wirken in folgenden Kämpfen. Heldenpanel, Ergebnisanzeige und Checkpoint-Rückkehr prüfen. |
+| Danach | AB-AFFIX: Raritäten und Verzauberungen | Basisitem, Tier, Seltenheit und Affixe getrennt; mit kleinem deterministischem Pool starten, dann Ausrüstung, Pools und Balance ausbauen. Kein Re-Roll durch Wiederholung oder UI. |
+
 ## Sequenz und Leitplanken
 
 - AB-R1A bleibt ein headless Domain-Paket. Die FPS-App und ihre v8-Saves werden nicht an das neue Inventory gekoppelt.
@@ -48,4 +59,4 @@ Danach die verbliebenen Economy-/Exploration-Aufgaben aus AB-R3/R4 (z. B. Fusion
 - AB-PLAY01 ist ein vorgezogener, spielbarer Mini-Slice vor der weiteren R3/R4-Arbeit. Er nutzt das R1A-Inventar und den R2B-Kampfsimulator mit zwei festen Begegnungen und einem formbaren Loot-Gegenstand. Der aktuelle Sequenzstatus und die aus den Playtests abgeleiteten Pakete stehen oben. Umsetzung und Abnahme stehen in [AB-PLAY01 Implementation](AB_PLAY01_IMPLEMENTATION.md).
 - Offline-Echo-Fixtures dürfen in R4/R5 auftauchen und werden klar als Simulation angezeigt. Online-PvP beginnt nicht vor AB-R7.
 - Kein neuer Dependency-, Framework- oder Engine-Wechsel ohne eigenen belegten Bedarf und PR.
-- Die alte FPS-Entwicklung bleibt im Repository dokumentiert und erhalten. Sie wird nicht durch diese Roadmap gelöscht oder automatisch migriert.
+- Die alte FPS-Entwicklung bleibt historisch nachvollziehbar, ist aber kein aktiver Spielmodus mehr. Aufteilung gemeinsam genutzter Assets und gezielter Rückbau sind getrennt zu prüfen; bestehende FPS-Saves werden nicht gelöscht.
