@@ -9,6 +9,28 @@
 
 ---
 
+## Verbindlicher Nachtrag: Spielmodus, Ressourcen und Heldenentwicklung
+
+### Modus und Auswahl
+
+- Gespielt wird der Inventory-Autobattler: Tile-Bewegung aus der Egoansicht im Labyrinth, danach automatischer Kampf mit dem gepackten Inventar. Der alte Echtzeit-FPS verschwindet aus dem regulären Spielmenü und der Sites-Version. Alte Saves nicht löschen; gemeinsame Inhalte erhalten, den übrigen FPS-Code erst nach Abhängigkeitsprüfung archivieren oder entfernen.
+- Heldenauswahl, Porträts und Heldenwerte bleiben. Die gewählte Klasse bestimmt den Startwertsatz und kann das Wachstum unterschiedlich gewichten. Der Run, das Heldenpanel und der Kampf-Snapshot nutzen dieselbe Auswahl.
+
+### Ressourcen im Kampf
+
+- Waffenangriffe und aktive Schildblocks bezahlen Ausdauer (Stamina), aktive Zauber Mana. Passive Rüstung kostet keine Ressource. Beide Leisten regenerieren auf derselben Simulationszeit als getrennte Pools. Für Held und Gegner gelten dieselben Kosten- und Retry-Regeln. Bei zu wenig Ressource wartet ein fälliges Item bis zu seinem Retry; kein Treffer, Block oder Trigger ohne bezahlten Start.
+- Mehrere schnell auslösende Waffen können einen zu großen Teil der Regeneration verbrauchen und nach dem anfänglichen Burst nur noch sporadisch angreifen. Die Stamina-Kapazität steigt durch VIT, nicht automatisch auch die Regen-Rate. Kosten/Regeneration/Tie-Breaks liegen im Ruleset. Das Inventar unterscheidet grafisch bereit, Cooldown und Ressourcenmangel. Volle HP nach Sieg; bei Niederlage greift Ariadnes Faden.
+
+### Erfahrung und Attribute
+
+- Ein erledigter Kampf vergibt XP genau einmal je Kampf-ID. Siege und tatsächliche Niederlagen zählen; Niederlagen können niedriger belohnt werden. Abbruch, Fehler und Replay zählen nicht. XP/Level/Attribute bleiben bei Checkpoint-Rückkehr im selben Run und werden erst bei einem neuen Run zurückgesetzt.
+- Jedes Level erhöht automatisch STR, INT, DEX und VIT. Erstes Tuning-Beispiel: je 5 STR +1 Nahkampfschaden und mehr kritischer Schaden. INT: Zauberschaden und Max-Mana. DEX: Fernkampfschaden und Krit-Chance. VIT: Max-HP und Max-Stamina. Startwert, Wachstum, Schwellen und Krit-Multiplikator zentral einstellen. Das Heldenpanel zeigt XP, Level und Werte; Tests prüfen Mehrfachlevel, keine Doppelbuchung und korrekte Kampfwerte.
+
+### Raritäten und Affixe
+
+- Waffen, Rüstungen, Schilde und andere Items haben weiterhin Basisdefinition, Polyomino-Form und Tier; dazu kommen getrennt Seltenheit und Verzauberungen. Wenige nachvollziehbare Präfixe/Suffixe zuerst; kompatible Pools nach Typ/Stufe und von Diablo-/Path-of-Exile-artiger Itemvielfalt inspiriert, ohne deren Systeme zu kopieren.
+- Affix-Würfe deterministisch aus dem Run-/Reward-Seed; eine erzeugte Instanz behält sie nach Platzieren, Kauf, Rückkehr und Replay. Keine Neuwürfe durch Schließen, Retry oder Wiedereintritt. Rarität ersetzt nicht den Platzaufwand. Lesbare Effekte im Tooltip, klare Symbole bei kleinem Raster.
+
 ## 1. Product Vision
 
 Maze of the Minotaur ist ein düsteres, griechisch-mythologisches First-Person Dungeon-Crawling Roguelite mit räumlichem Inventarmanagement, zeitbasierten automatischen Kämpfen und später asynchronem PvP. Der Spieler erkundet das Labyrinth unter Knossos eigenständig, stellt seinen Build aus geformten Gegenständen zusammen und begegnet Monstern, Geistern anderer Abenteurer sowie göttlichen und weltlichen Dienstleistern. Das Ziel einer Expedition ist, den Minotaur zu erreichen und zu besiegen.
@@ -50,7 +72,7 @@ Händler, Schmiede, Schreine und Verzauberungen sind eigene Encounter-Services. 
 
 - Ein Hero, eine Klasse und ein Seed pro Expedition.
 - Gegner und Belohnungen sind aus dem Run-Seed und stabilen Encounter-IDs reproduzierbar.
-- HP bleiben zwischen Kämpfen erhalten; nach einem Sieg gibt es keine automatische Vollheilung. Stamina, kampfinterne temporäre Werte und Item-Timer werden beim nächsten Kampf definiert neu initialisiert. Nach einem Kampf enden temporäre Status-Effekte. Heilung außerhalb des Kampfes nur durch ausdrücklich definierte Belohnungen/Dienste. Startwerte werden aus dem aktuellen Build berechnet; bei einer Max-HP-Erhöhung wird fehlende HP nicht kostenlos aufgefüllt.
+- Nach einem regulären PvE-Sieg werden die HP vollständig aufgefüllt; bei Niederlage/Herausforderung gelten die Fadenknoten- und Rückkehrregeln aus dem Nachtrag. Stamina, kampfinterne temporäre Werte und Item-Timer werden beim nächsten Kampf definiert neu initialisiert. Nach einem Kampf enden temporäre Status-Effekte. Heilung außerhalb des Kampfes nur durch ausdrücklich definierte Belohnungen/Dienste. Startwerte werden aus dem aktuellen Build berechnet; bei einer Max-HP-Erhöhung wird fehlende HP nicht kostenlos aufgefüllt.
 - Niederlage gegen ein gewöhnliches Monster oder einen Guardian beendet zunächst den Run. Freiwillige Echo-Kämpfe dürfen später abweichende, vorab sichtbare Konsequenzen haben; bis dahin gelten dieselben Regeln für sämtliche Kämpfe.
 - Floor Guardians sperren den Abstieg, bis sie besiegt sind. Der finale Minotaur ist ein späteres Release-Ziel, nicht Teil der ersten Slice.
 - Erster Prototyp: drei Floors, dritter Guardian als vorläufiger Run-Abschluss; kein Anspruch auf finale Kampagnenlänge.
@@ -419,7 +441,7 @@ Offline Echo fixtures can enter AB-R4/AB-R5; AB-R7 is online expansion only. Do 
 
 Accepted direction: Greek mythology; self-controlled dungeon exploration; visible encounters; automatic battles; polyomino inventory; item/class affinities; spatial and triggered synergies; crafting/fusion; extreme builds; asynchronous PvP target.
 
-Provisional decisions in this document: tile movement instead of free FPS; 6×5 start, Staging limit 4; 3 classes / 50 items / 20 recipes / 3 floors; 8 affinities; Tier I–V; stamina and damage semantics; one global inventory; seed/order policy; HP persistence; fatal PvE defeat; combat timeout and engine budgets. These are implementation defaults to validate, not immutable design promises. Initial numeric values must be centralized in data/ruleset.
+Provisional decisions in this document: tile movement instead of free FPS; 6×5 start, Staging limit 4; 3 classes / 50 items / 20 recipes / 3 floors; 8 affinities; Tier I–V; stamina and damage semantics; one global inventory; seed/order policy; full HP after PvE wins; limited Thread retries; combat timeout and engine budgets. These are implementation defaults to validate, not immutable design promises. Initial numeric values must be centralized in data/ruleset.
 
 Deferred decisions: final depth/run duration, dual masteries, meta-currency and unlocks, exact PvP penalties and ranking, backend provider, complex enchantments, long-term difficulty curve, monetization, distribution. No new feature should enter the first wave solely because it appeared in an illustrative concept.
 

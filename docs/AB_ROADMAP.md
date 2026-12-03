@@ -11,7 +11,7 @@ Diese Roadmap folgt dem [GDD v0.1](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md). Zahl
 | AB-R1C0 | UI Layout Foundation mit wiederverwendbaren Produktionskomponenten | Nutzt R1A/R1B-Domänenmodule und bestehende Fixtures; keine parallele Gameplay-Implementierung | Gemergt (#41) |
 | AB-R1C1 | Internes Item Studio / Build Sandbox | Zwei R1A-Boards, R1B-konforme Content-Entwürfe, versionierter Austausch, echter Simulator und begrenzte Seed-Sweeps; kein öffentlicher Spielmodus | Gemergt (#43) |
 | AB-R2A | Statische räumliche Synergien und Affinity Resolver | Ein deterministischer Resolver für Authoring, Highlight, Tooltip und validierte Snapshots; getrennt versionierte Fixtures; keine dynamischen Reaktionsketten | Gemergt (#44) |
-| AB-R2B | Generische dynamische Trigger, Conditions, Status-Interaktionen und sichere Aktivierungsketten | Nutzt den R2A Content-/Resolver-Vertrag, versionierte R2B-Fixtures und begrenzte Reaktionsketten | PR #45 offen zur Prüfung |
+| AB-R2B | Generische dynamische Trigger, Conditions, Status-Interaktionen und sichere Aktivierungsketten | Nutzt den R2A Content-/Resolver-Vertrag, versionierte R2B-Fixtures und begrenzte Reaktionsketten | Gemergt (#45) |
 | AB-R3 | Drachmas, Loot, Charon-Markt, Fusion, Rezepte und Bag-Erweiterung | Atomare Transaktionen; keine Gratis-Rerolls oder Gewinnschleifen | Geplant |
 | AB-R4 | Tile-Exploration und Encounter-State-Integration | Erster vollständiger Single-Floor-Loop; Erreichbarkeit, Kollision, Save/Resume und keine doppelten Encounter | Geplant |
 | AB-R5 | Drei MVP-Klassen und erstes integriertes Content-Set | Stormcaller, Hoplite und Pyromancer; Umfang nach Playtest statt Content-Quote erzwingen | Geplant |
@@ -21,6 +21,31 @@ Diese Roadmap folgt dem [GDD v0.1](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md). Zahl
 | AB-R9 | Minotaur, vererbte Einflüsse und finale Guardian-Folge | Endgame-Progression gegen tatsächliche Build-Diversität prüfen | Geplant |
 | AB-R10 | Inhaltsausbau, Balance, Produktionsgrafik, Audio, Onboarding und Release-QA | Keine Release-Aussage ohne integrierte Akzeptanz- und Performance-Daten | Geplant |
 | AB-PLAY04 | Frühe vollständige erste Labyrinthetage mit R1A-Rucksack, R2B-Kämpfen, Charon, Ariadnes Faden und Wächter-Ausgang | Vorab-Slice; lässt die übrige R3/R4-Sequenz und deren Umfang unverändert | Review-PR |
+
+## Aktueller Spielstand und nächste Abnahmen
+
+Die öffentliche Menüoption **Play Autobattler Demo** startet bis zur Abnahme der ersten Etage den kleinen Zwei-Kampf-Prototyp: Nach dem Labyrinth Raider gibt es einen festen Venom Fang, der über ein freies 1×2-Feld im eigenen Rucksack genommen wird. Das Gegnerinventar dient nur der Vorschau; nach dem Bronze Gateward endet die Demo. Das ist noch nicht der geplante Beutefluss.
+
+| Reihenfolge | Paket | Abnahmekriterien | Status |
+| --- | --- | --- | --- |
+| 1 | AB-PLAY04: Erste vollständige Etage | Beide Routen bis zum Wächter, Beute und Charon-Handel, volle HP nach Siegen, fünf Ariadne-Knoten als Versuche, Rückkehr zum sicheren Punkt, keine doppelten Belohnungen, Abschluss und Neustart. Unabhängige Prüfung der Run-Transaktionen und der echten Browser-Pfade. | [PR #52](https://github.com/ThuleGamesDev/Aether-Crawl-/pull/52), Review offen |
+| 2 | AB-PLAY05A: Gegnerbeute und Spieloberfläche | Nach einem Sieg ein sichtbarer Beutebereich mit Vorschau auf die tatsächlichen erlaubten Items des besiegten Gegners. Für den ersten Test ist ein Gegenstand auswählbar. Klare Aktionen für Mitnehmen, Platzieren und Überspringen, auch per Touch. Tiefe/Drop-Sperren explizit anzeigen, Rucksack-Voll-/Abbruchfall ohne Itemverlust, Entscheidung einmal pro Gegner, keine Duplikate über Abbruch, Rückkehr oder erneuten Kampf. Die Desktop-Anordnung bleibt Held/Rucksack links, Labyrinth mittig, Gegner/Minimap rechts; auf Mobil sinnvolle Umschalter. Grafiken und klare Symbole statt sichtbarer Textblöcke; Zahlen/Tooltips dort, wo sie helfen. | Als Nächstes |
+| 3 | AB-PLAY05B: Grafische Cooldowns und sichtbare Kämpfe | Pro platzierter Itemform ein gut lesbarer Fortschrittsindikator (z. B. dunkle Füllung mit hellem Ablaufstreifen), kurze Aktivierungsspitze, Anzeige für Wartestatus/fehlende Ausdauer; Nutzen auf beiden Boards. Die Darstellung folgt dem Replay-/Simulatortakt, Animation pausiert bzw. springt korrekt mit und funktioniert auch bei unterschiedlicher Abspielgeschwindigkeit. Hieb, Block, Gift, Schuss, Zauber und Flächenhieb nur dann animieren, wenn das zugehörige Ereignis wirklich anfällt; Treffer am Ende eines Kampfs sichtbar ausspielen. Statusschaden über Ereignisursache zuordnen, nicht nur über Zeitpunkt. Reduced Motion und Lesbarkeit bei kleinen Rasterzellen prüfen. | Geplant |
+| Begleitend | AB-ART: Restliche Platzhalter-Grafiken | Die für Etage, Beute, Charon, Weltprops und Kampf tatsächlich verwendeten alten oder codegezeichneten Bildquellen durch ChatGPT-ImageGen-PNGs bzw. Sprite-Sheets ersetzen. Assets im normalen Spielpfad prüfen; dynamischer Renderer, Rastermaske und Eingabelogik bleiben Code. Wände wiederholen in X/Y ohne Kantenversatz; ausgetauschte Itemgrafiken passen in ihre Polyomino-Flächen. | Wand-PNGs (#50) und erste sechs Item-PNGs (#51) gemergt; Rest offen |
+| Begleitend | AB-PLAY-QA: Follow-up aus unabhängiger Prüfung | Initialer Tastaturfokus ohne Maus, keine Bewegung per Rechts-/Mittelklick am Steuerkreuz, keine diagonal durch Mauerecken abkürzende Kamerainterpolation; Tests für echte Eingabe- und Zwischenbildzustände. Letzter Treffer und Giftursache gehören zu 05B. | Befunde aus #49; offen |
+
+Danach die verbliebenen Economy-/Exploration-Aufgaben aus AB-R3/R4 (z. B. Fusion, Rezepte und Save/Resume, soweit noch nicht geliefert), dann Klassen/Content und die Drei-Etagen-Slice. Asynchrones PvP und Meta bleiben hinter dem Offline-Playtest. Jedes Paket bleibt ein eigener Review-PR; nach einem bestätigten Merge wird der private Sites-Spielstand aktualisiert.
+
+## Heldenentwicklung und Umstieg auf Autobattler-only
+
+Diese Anforderungen gelten zusätzlich zum Playtest-Plan oben; die exakten Regeln stehen im [GDD-Nachtrag](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md#verbindlicher-nachtrag-spielmodus-ressourcen-und-heldenentwicklung).
+
+| Reihenfolge | Paket | Abnahmekriterien |
+| --- | --- | --- |
+| Mit PLAY05A | AB-MODE: Autobattler als reguläres Spiel | Altes Echtzeit-FPS im normalen Menü ausblenden; tilebasiertes Labyrinth behalten. Vorhandene Heldenauswahl und Werte in den Autobattler führen; FPS-Saves unverändert lassen. Interne Preview und Studio sind keine weiteren Spielmodi. |
+| Mit/vor PLAY05B | AB-RES: Ausdauer und Mana | Schläge und aktive Schildblocks kosten Stamina, Zauber kosten Mana; beide regenerieren im Kampf. Echte Ressourcenknappheit und separate Wartezustände auf beiden Boards; überladener Waffen-Build löst im Dauerbetrieb seltener aus. |
+| Danach | AB-HERO: XP, Level und automatisch wachsende Werte | Pro abgeschlossenem Kampf XP einmalig verbuchen; STR/INT/DEX/VIT wachsen beim Levelup und wirken in folgenden Kämpfen. Heldenpanel, Ergebnisanzeige und Checkpoint-Rückkehr prüfen. |
+| Danach | AB-AFFIX: Raritäten und Verzauberungen | Basisitem, Tier, Seltenheit und Affixe getrennt; mit kleinem deterministischem Pool starten, dann Ausrüstung, Pools und Balance ausbauen. Kein Re-Roll durch Wiederholung oder UI. |
 
 ## Sequenz und Leitplanken
 
@@ -32,8 +57,7 @@ Diese Roadmap folgt dem [GDD v0.1](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md). Zahl
 - AB-R1C1 ergänzt unter `?mode=ab-studio` ein internes Werkzeug. Es bearbeitet zwei R1A-Builds, validiert Test-Content mit R1B, exportiert Build-Envelope v1 und spielt den realen R1B-Simulator ab. Seed-Sweeps laufen im Worker und verwenden einen festen Studio-Workload-Rahmen. Siehe [AB-R1C1 Implementation](AB_R1C1_IMPLEMENTATION.md).
 - Nach AB-R1C1 folgt AB-R2 in getrennten PRs. R2A wertet deklarierte Affinity- und räumliche Regeln statisch aus; R2B ergänzt generische dynamische Trigger und Status-/Reaktionsketten. R3 bleibt Economy und Crafting und beginnt erst nach diesen Resolver-Waves.
 - AB-R4 liefert bereits einen vollständigen einzelnen Floor. Spielbarkeit wird nicht bis AB-R6 aufgeschoben.
-- AB-PLAY01 ist ein vorgezogener, spielbarer Mini-Slice vor der weiteren R3/R4-Arbeit. Er nutzt das R1A-Inventar und den R2B-Kampfsimulator mit zwei festen Begegnungen und einem formbaren Loot-Gegenstand. Der übrige Sequenzstatus bleibt unverändert. Umsetzung und Abnahme stehen in [AB-PLAY01 Implementation](AB_PLAY01_IMPLEMENTATION.md).
-- AB-PLAY04 erweitert denselben Menüeinstieg zu einer kompakten vollständigen ersten Etage: Nord-/Südrouten, sichere Punkte, einmalige Beute, ein fester Charon-Kauf, fünf Faden-Knoten, gemeinsamer Wächter und Ausgang. Das ist ein vorgezogener spielbarer Slice; es setzt R3/R4 nicht stillschweigend um oder ändert deren restlichen Sequenzumfang. Details und Abnahmen stehen in [AB-PLAY04 Implementation](AB_PLAY04_IMPLEMENTATION.md).
+- AB-PLAY01 ist ein vorgezogener, spielbarer Mini-Slice vor der weiteren R3/R4-Arbeit. Er nutzt das R1A-Inventar und den R2B-Kampfsimulator mit zwei festen Begegnungen und einem formbaren Loot-Gegenstand. Der aktuelle Sequenzstatus und die aus den Playtests abgeleiteten Pakete stehen oben. Umsetzung und Abnahme stehen in [AB-PLAY01 Implementation](AB_PLAY01_IMPLEMENTATION.md).
 - Offline-Echo-Fixtures dürfen in R4/R5 auftauchen und werden klar als Simulation angezeigt. Online-PvP beginnt nicht vor AB-R7.
 - Kein neuer Dependency-, Framework- oder Engine-Wechsel ohne eigenen belegten Bedarf und PR.
-- Die alte FPS-Entwicklung bleibt im Repository dokumentiert und erhalten. Sie wird nicht durch diese Roadmap gelöscht oder automatisch migriert.
+- Die alte FPS-Entwicklung bleibt historisch nachvollziehbar, ist aber kein aktiver Spielmodus mehr. Aufteilung gemeinsam genutzter Assets und gezielter Rückbau sind getrennt zu prüfen; bestehende FPS-Saves werden nicht gelöscht.

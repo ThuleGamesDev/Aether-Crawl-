@@ -257,38 +257,40 @@ async function run() {
     assert.ok(entry[1].targets.includes(target), filename + ' must reach the ' + target + ' canvas path.');
     assert.ok(new URL(entry[0]).pathname.startsWith(base), filename + ' must respect the ' + base + ' hosting prefix.');
   }
-  const seamBaseline = fs.readFileSync(path.resolve('docs/evidence/AB_PLAY03/seams/corridor-before-seam-blend.png')).toString('base64');
-  const seamComparisonEvidence = await page.evaluate(async baselineBase64 => {
-    const reference = new Image();
-    reference.src = 'data:image/png;base64,' + baselineBase64;
-    await reference.decode();
-    const referenceCanvas = document.createElement('canvas');
-    referenceCanvas.width = reference.naturalWidth;
-    referenceCanvas.height = reference.naturalHeight;
-    const referenceContext = referenceCanvas.getContext('2d', { willReadFrequently: true });
-    referenceContext.drawImage(reference, 0, 0);
-    const before = referenceContext.getImageData(0, 0, referenceCanvas.width, referenceCanvas.height).data;
-    const canvas = document.querySelector('.play-scene canvas');
-    const after = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height).data;
-    let changedPixels = 0;
-    let absoluteDifference = 0;
-    for (let i = 0; i < before.length; i += 4) {
-      const difference = Math.max(Math.abs(before[i] - after[i]), Math.abs(before[i + 1] - after[i + 1]), Math.abs(before[i + 2] - after[i + 2]));
-      absoluteDifference += difference;
-      if (difference > 8) changedPixels += 1;
+  const wallURLs = ['minoan_wall_a.png', 'minoan_wall_b.png'].map(filename =>
+    Object.keys(renderEvidence.drawSources).find(url => new URL(url).pathname.endsWith(filename)));
+  const seamComparisonEvidence = await page.evaluate(async urls => {
+    const decoded = await Promise.all(urls.map(async url => {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(image, 0, 0);
+      return ctx.getImageData(0, 0, canvas.width, canvas.height);
+    }));
+    const pairs = [];
+    for (const [i, a] of decoded.entries()) for (const [j, b] of decoded.entries()) {
+      if (a.width !== b.width || a.height !== b.height) throw new Error('Unequal wall tile sizes.');
+      let horizontal = 0;
+      let vertical = 0;
+      for (let y = 0; y < a.height; y++) for (let c = 0; c < 4; c++) {
+        horizontal += Math.abs(a.data[(y * a.width + a.width - 1) * 4 + c] - b.data[y * b.width * 4 + c]);
+      }
+      for (let x = 0; x < a.width; x++) for (let c = 0; c < 4; c++) {
+        vertical += Math.abs(a.data[((a.height - 1) * a.width + x) * 4 + c] - b.data[x * 4 + c]);
+      }
+      pairs.push({ i, j, horizontal, vertical });
     }
-    return {
-      width: canvas.width,
-      height: canvas.height,
-      changedPixels,
-      changedRatio: changedPixels / (canvas.width * canvas.height),
-      meanAbsoluteChannelDifference: absoluteDifference / (canvas.width * canvas.height * 3),
-    };
-  }, seamBaseline);
-  assert.equal(seamComparisonEvidence.width, 560, 'The before/after canvas comparison must use the same width.');
-  assert.equal(seamComparisonEvidence.height, 360, 'The before/after canvas comparison must use the same height.');
-  assert.ok(seamComparisonEvidence.changedPixels > 0, 'The same-corridor production canvas must reflect the seam blend.');
-  assert.ok(seamComparisonEvidence.changedRatio < 0.15, 'The seam correction must stay localized to texture edges.');
+    return pairs;
+  }, wallURLs);
+  assert.equal(seamComparisonEvidence.length, 4);
+  for (const edge of seamComparisonEvidence) {
+    assert.equal(edge.horizontal, 0, 'Wall source tiles do not join horizontally: ' + JSON.stringify(edge));
+    assert.equal(edge.vertical, 0, 'Wall source tiles do not join vertically: ' + JSON.stringify(edge));
+  }
 
   const stableCanvasHash = await page.locator('.play-scene canvas').evaluate(canvas => {
     let hash = 2166136261;
