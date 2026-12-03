@@ -142,10 +142,43 @@ async function rotateAndCheckInputScope(page) {
   assert.equal(scope.contextPrevented,false,'Context menus outside the inventory remain available.');
   const empty=page.locator('.play-pack .play-board button:not([data-item-id])').first();
   assert.equal(await empty.evaluate(element=>element.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}))),true,'Empty pack cells keep the normal context menu.');
+  const beforeUnclaimedDrop=await page.locator('.play-pack .play-board button[data-item-id]').evaluateAll(nodes=>nodes.map(node=>[node.dataset.cell,node.dataset.itemId]));
+  await page.evaluate(()=>{
+    const target=document.querySelector('.play-pack .play-board [data-cell="4,2"]');
+    const transfer=new DataTransfer();transfer.setData('application/x-motm-pack-item','bronze_kopis');
+    target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+  });
+  assert.deepEqual(await page.locator('.play-pack .play-board button[data-item-id]').evaluateAll(nodes=>nodes.map(node=>[node.dataset.cell,node.dataset.itemId])),beforeUnclaimedDrop,'A synthetic pack payload without an active internal drag cannot move gear.');
+  await page.evaluate(()=>{
+    window.__isolatedPackTransfer=new DataTransfer();window.__isolatedPackTransfer.setData('application/x-motm-pack-item','bronze_kopis');
+    document.querySelector('.play-pack .play-board button[data-cell="1,1"]').dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:window.__isolatedPackTransfer}));
+  });
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await page.evaluate(()=>document.querySelector('.play-pack .play-board button[data-cell="4,2"]').dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:window.__isolatedPackTransfer})));
+  await page.locator('.play-pack .play-board [data-drag-preview="valid"]').first().waitFor({state:'visible'});
+  await page.locator('.play-pack .play-board [data-drag-preview="valid"]').first().evaluate(cell=>cell.dispatchEvent(new DragEvent('dragleave',{bubbles:true,relatedTarget:document.body,dataTransfer:window.__isolatedPackTransfer})));
+  await page.waitForFunction(()=>!document.querySelector('.play-pack .play-board [data-drag-preview]'),null,{timeout:3_000});
+  await page.locator('.play-pack .play-board button[data-cell="1,1"]').evaluate(cell=>cell.dispatchEvent(new DragEvent('dragend',{bubbles:true,cancelable:true,dataTransfer:window.__isolatedPackTransfer})));
+  assert.deepEqual(await page.locator('.play-pack .play-board button[data-item-id]').evaluateAll(nodes=>nodes.map(node=>[node.dataset.cell,node.dataset.itemId])),beforeUnclaimedDrop,'A dragleave clears its preview and a cancelled internal drag keeps the original board.');
   const kopis=page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first();
-  await page.evaluate(()=>{window.__packDragPreviewSeen=false;document.addEventListener('dragover',()=>requestAnimationFrame(()=>{if(document.querySelector('.play-pack .ab-item-board-art.drag-preview-art'))window.__packDragPreviewSeen=true;}),true);});
+  await page.evaluate(()=>{
+    window.__packDragPreviewSeen=false;window.__mismatchedPackDropRejected=false;
+    let probeQueued=false;
+    document.addEventListener('dragover',event=>requestAnimationFrame(()=>{
+      if(document.querySelector('.play-pack .ab-item-board-art.drag-preview-art'))window.__packDragPreviewSeen=true;
+      if(probeQueued||!document.querySelector('.play-pack .play-board [data-drag-preview="valid"]'))return;
+      probeQueued=true;
+      const target=document.querySelector('.play-pack .play-board button[data-cell="4,2"]');
+      requestAnimationFrame(()=>{
+        const transfer=new DataTransfer();transfer.setData('application/x-motm-pack-item','unrelated-item-id');
+        target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+        window.__mismatchedPackDropRejected=Boolean(document.querySelector('.play-pack .play-board button[data-cell="1,1"][data-item-id="bronze_kopis"]'));
+      });
+    }),true);
+  });
   await kopis.dragTo(page.locator('.play-pack .play-board button[data-cell="5,4"]'),{steps:40});
   assert.equal(await page.evaluate(()=>window.__packDragPreviewSeen),true,'A rearranged item shows its full masked footprint while the pointer moves.');
+  assert.equal(await page.evaluate(()=>window.__mismatchedPackDropRejected),true,'A mismatched payload during an active drag cannot move a different item.');
   assert.equal(await page.locator('.play-pack .play-board button[data-cell="1,1"][data-item-id="bronze_kopis"]').count(),1,'Invalid pack drag leaves the original footprint in place.');
   await kopis.dragTo(page.locator('.play-pack .play-board button[data-cell="4,2"]'),{steps:40});
   await page.waitForFunction(()=>document.querySelectorAll('.play-pack .play-board button[data-item-id="bronze_kopis"]').length===2);
@@ -281,8 +314,41 @@ async function collectLoot(page,itemName,rotation=0) {
     await waitForLootRotation('3');
     await rotationCell.click({button:'right'});
     await waitForLootRotation('0');
-    await tray.getByRole('button',{name:'Make room in pack'}).click();
-    await occupant.click();
+    const makeRoom=tray.getByRole('button',{name:'Make room in pack'});
+    await makeRoom.focus();
+    await page.keyboard.press('Enter');
+    const keyboardStartCells=await page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').evaluateAll(nodes=>nodes.map(node=>node.dataset.cell));
+    await occupant.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-item-id')==='bronze_kopis'&&document.activeElement?.classList.contains('selected'));
+    assert.equal(await page.evaluate(()=>document.activeElement?.matches('.play-loot-tray h2')),false,'Keyboard selection of hero gear must keep focus on the board instead of returning to the loot heading.');
+    let keyboardMoved=false;let keyboardMoveCell;
+    for(let step=0;step<32&&!keyboardMoved;step++){
+      await page.keyboard.press('Tab');
+      const cell=await page.evaluate(()=>{
+        const active=document.activeElement;
+        if(!active?.matches('.play-pack .play-board [data-cell]')||active.hasAttribute('data-item-id'))return undefined;
+        return active.getAttribute('data-cell');
+      });
+      if(!cell)continue;
+      await page.keyboard.press('Enter');
+      await wait(25);
+      const currentCells=await page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').evaluateAll(nodes=>nodes.map(node=>node.dataset.cell));
+      keyboardMoved=currentCells.includes(cell)&&currentCells.length===keyboardStartCells.length&&currentCells.some(value=>!keyboardStartCells.includes(value));
+      if(keyboardMoved)keyboardMoveCell=cell;
+    }
+    assert.ok(keyboardMoved,'After selecting hero gear with Enter, Tab navigation and Enter place it on a valid board tile without pointer input.');
+    assert.ok(keyboardMoveCell&&keyboardMoveCell!=='1,1',`Keyboard placement moves the selected gear to a new anchor (old ${keyboardStartCells.join(',')}, target ${keyboardMoveCell}).`);
+    await capture(page,'28-keyboard-pack-move.png');
+    await page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first().focus();
+    await page.keyboard.press('Enter');
+    const originalKopisCell=page.locator('.play-pack .play-board button[data-cell="1,1"]');
+    await originalKopisCell.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('.play-pack .play-board button[data-cell="1,1"][data-item-id="bronze_kopis"]'));
+    await originalKopisCell.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-item-id')==='bronze_kopis'&&document.activeElement?.classList.contains('selected'));
     assert.equal(await lootArt.count(),0,'Rearranging shows no misleading loot preview.');
     await page.getByRole('button',{name:'Park inactive'}).click();
     await page.locator('.play-pack .play-staging button[data-staged-item-id="bronze_kopis"]').waitFor({state:'visible'});

@@ -44,7 +44,7 @@ export function boardItemTooltip(item: BoardItemView): string {
   return inventoryItemTooltip(item.definition,item.instance,item.occupiedCells);
 }
 
-export function Board({state, selected, lootableInstanceIds, preview, onCell, onDragItem, onDragItemEnd, onLootDragHover, onDropLoot, onRotate, onRotatePreview, onItemHover, onCellHover}: {
+export function Board({state, selected, lootableInstanceIds, preview, onCell, onDragItem, onDragItemEnd, onLootDragHover, onDropPackItem, onDropLoot, onRotate, onRotatePreview, onItemHover, onCellHover}: {
   state: InventoryState;
   selected?: string;
   lootableInstanceIds?: readonly string[];
@@ -52,7 +52,8 @@ export function Board({state, selected, lootableInstanceIds, preview, onCell, on
   onCell?: (cell: Cell, id?: string) => void;
   onDragItem?: (instanceId: string) => void;
   onDragItemEnd?: (instanceId: string) => void;
-  onLootDragHover?: (cell: Cell) => void;
+  onLootDragHover?: (cell: Cell | undefined) => void;
+  onDropPackItem?: (sourceInstanceId: string, cell: Cell) => void;
   onDropLoot?: (sourceInstanceId: string, cell: Cell) => void;
   onRotate?: (id: string) => void;
   onRotatePreview?: () => void;
@@ -133,8 +134,25 @@ export function Board({state, selected, lootableInstanceIds, preview, onCell, on
               else onCellHover?.(cell);
             }
           }}
-          onDragLeave={event=>event.currentTarget.classList.remove('drag-over')}
-          onDrop={event=>{const packItem=event.dataTransfer.getData('application/x-motm-pack-item');const lootItem=event.dataTransfer.getData('application/x-motm-loot-item');if(!packItem&&!lootItem)return;event.preventDefault();event.currentTarget.classList.remove('drag-over');suppressClick.current=true;window.requestAnimationFrame(()=>{suppressClick.current=false;});if(lootItem)onDropLoot?.(lootItem,{x,y});else onCell?.({x,y},undefined);}}
+          onDragLeave={event=>{
+            event.currentTarget.classList.remove('drag-over');
+            const board=event.currentTarget.closest('.play-board');
+            const nextTarget=event.relatedTarget;
+            if (board && nextTarget instanceof Node && board.contains(nextTarget)) return;
+            onCellHover?.(undefined);
+            onLootDragHover?.(undefined);
+          }}
+          onDrop={event=>{
+            const packItem=event.dataTransfer.getData('application/x-motm-pack-item');
+            const lootItem=event.dataTransfer.getData('application/x-motm-loot-item');
+            if(!packItem&&!lootItem)return;
+            event.preventDefault();
+            event.currentTarget.classList.remove('drag-over');
+            suppressClick.current=true;
+            window.requestAnimationFrame(()=>{suppressClick.current=false;});
+            if(lootItem)onDropLoot?.(lootItem,{x,y});
+            else onDropPackItem?.(packItem,{x,y});
+          }}
           onPointerEnter={() => {onItemHover?.(id);onCellHover?.({x,y});}}
           onPointerLeave={() => {onItemHover?.(undefined);onCellHover?.(undefined);}}
           onFocus={() => onCellHover?.({x,y})}
