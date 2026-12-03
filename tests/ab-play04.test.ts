@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { applyCommand } from '../autobattler/inventory';
+import { applyCommand, createInventoryState } from '../autobattler/inventory';
 import {
-  ahead, charonOffer, charonCheckpoint, collectFloorCache, createFloorProgress, floorEncounters, floorMap, floorStart,
-  claimEncounterLoot, createFloorStartBoard, finishFloor, floorStartKits, loseOneThread, markCheckpoint,
+  ahead, charonOffer, charonCheckpoint, collectFloorCache, createFloorProgress, enemyLootOptions, floorEncounters, floorMap, floorStart,
+  createFloorStartBoard, finishFloor, floorStartKits, loseOneThread, markCheckpoint, placeEnemyLoot, resolveEncounterLoot,
   purchaseCharonOffer, recordEncounterVictory, simulateFloorEncounter, tierLabel,
 } from '../autobattler/run/play04';
 import { maxHp, starter } from '../autobattler/run/play01';
@@ -41,8 +41,8 @@ describe('AB-PLAY04 floor', () => {
     let progress = recordEncounterVictory(createFloorProgress(), north);
     progress = recordEncounterVictory(progress, north);
     expect(progress.drachmas).toBe(18);
-    progress = claimEncounterLoot(progress, north.id);
-    expect(claimEncounterLoot(progress, north.id)).toBe(progress);
+    progress = resolveEncounterLoot(progress, north.id);
+    expect(resolveEncounterLoot(progress, north.id)).toBe(progress);
     progress = collectFloorCache(progress, 'north-cache');
     expect(collectFloorCache(progress, 'north-cache')).toBe(progress);
     expect(progress.drachmas).toBe(26);
@@ -66,6 +66,64 @@ describe('AB-PLAY04 floor', () => {
     expect(loseOneThread({ ...loss.progress, threads: 1 }).progress.threads).toBe(0);
     expect(loseOneThread({ ...loss.progress, threads: 1 }).ended).toBe(true);
     expect(markCheckpoint(progress, charonCheckpoint).checkpoint).toEqual(charonCheckpoint);
+  });
+
+  it('derives loot choices only from explicitly marked equipped or carried enemy instances', () => {
+    for (const encounter of floorEncounters) {
+      const options = enemyLootOptions(encounter);
+      expect(options.length).toBeGreaterThan(0);
+      expect(new Set(options.map(option => option.sourceInstanceId)).size).toBe(options.length);
+      for (const option of options) {
+        const source = encounter.inventory.instances.find(item => item.instanceId === option.sourceInstanceId);
+        expect(source).toBeDefined();
+        expect(encounter.inventory.placements.some(placement => placement.instanceId === option.sourceInstanceId) || encounter.inventory.stagingIds.includes(option.sourceInstanceId)).toBe(true);
+        expect(option.instance).toMatchObject({definitionId:source?.definitionId,tier:source?.tier});
+        expect(option.instance.instanceId).not.toBe(source?.instanceId);
+        expect(option.instance.instanceId).not.toBe(source?.instanceId);
+      }
+      expect(encounter.excludedScriptRewards.length).toBeGreaterThan(0);
+    }
+    expect(enemyLootOptions(floorEncounters.find(enemy => enemy.id === 'south-gateward')!).map(option => option.definition.id)).toContain('venom_fang');
+    expect(enemyLootOptions(floorEncounters.find(enemy => enemy.id === 'vault-plunderer')!).map(option => option.definition.id)).toContain('ambrosia_flask');
+    expect(enemyLootOptions(floorEncounters[0]).find(option => option.definition.id === 'bronze_xiphos')?.instance.instanceId).toBe('north-xiphos');
+    expect(floorEncounters.find(enemy => enemy.id === 'floor-guardian')?.excludedScriptRewards).toContain('The Bronze Seal is a floor-progression flag, not an item.');
+  });
+
+  it('commits exactly one loot item only after a valid R1A placement', () => {
+    const encounter = floorEncounters.find(enemy => enemy.id === 'north-raider')!;
+    const option = enemyLootOptions(encounter)[0];
+    const progress = recordEncounterVictory(createFloorProgress(),encounter);
+    expect(progress.drachmas).toBe(18);
+    expect(progress.claimedLoot).toEqual([]);
+    expect(placeEnemyLoot(createFloorProgress(),starter,encounter.id,option.sourceInstanceId,{x:0,y:0},0)).toMatchObject({ok:false,reason:'not-cleared'});
+    expect(placeEnemyLoot(progress,starter,encounter.id,'scripted-xiphos',{x:0,y:0},0)).toMatchObject({ok:false,reason:'not-lootable'});
+
+    let full = createInventoryState();
+    for (let index=0;index<30;index++) {
+      const placed = applyCommand(full,{type:'Place',instance:{instanceId:`full-${index}`,definitionId:'ambrosia_flask',tier:1},anchor:{x:index%6,y:Math.floor(index/6)},rotation:0},floorContent.inventoryRegistry,floorContent.inventoryRules);
+      if (!placed.ok) throw new Error(placed.diagnostic);
+      full = placed.state;
+    }
+    const fullPack = placeEnemyLoot(progress,full,encounter.id,option.sourceInstanceId,{x:0,y:0},0);
+    expect(fullPack).toMatchObject({ok:false,reason:'invalid-placement'});
+    expect(progress.claimedLoot).toEqual([]);
+    const wrongFootprint = placeEnemyLoot(progress,starter,encounter.id,option.sourceInstanceId,{x:5,y:4},0);
+    expect(wrongFootprint).toMatchObject({ok:false,reason:'invalid-placement'});
+    expect(progress.claimedLoot).toEqual([]);
+
+    const placed = placeEnemyLoot(progress,starter,encounter.id,option.sourceInstanceId,{x:0,y:0},0);
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+    expect(placed.instance).toMatchObject({definitionId:option.instance.definitionId,tier:option.instance.tier});
+    expect(placed.instance.instanceId).not.toBe(option.sourceInstanceId);
+    expect(placed.board.instances.some(item => item.instanceId === placed.instance.instanceId)).toBe(true);
+    expect(placed.progress.claimedLoot).toEqual([encounter.id]);
+    expect(placeEnemyLoot(placed.progress,placed.board,encounter.id,option.sourceInstanceId,{x:3,y:0},0)).toMatchObject({ok:false,reason:'already-resolved'});
+
+    const skipped = resolveEncounterLoot(progress,encounter.id);
+    expect(skipped.claimedLoot).toEqual([encounter.id]);
+    expect(resolveEncounterLoot(skipped,encounter.id)).toBe(skipped);
+    expect(placeEnemyLoot(skipped,starter,encounter.id,option.sourceInstanceId,{x:0,y:0},0)).toMatchObject({ok:false,reason:'already-resolved'});
   });
 
   it('awards the guardian gate only after its actual victory', () => {
@@ -92,9 +150,11 @@ describe('AB-PLAY04 floor', () => {
     const north = simulateFloorEncounter(safe,maxHp,'north-raider');
     const south = simulateFloorEncounter(risk,maxHp,'south-gateward');
     const nakedSouth = simulateFloorEncounter(createFloorStartBoard('kopis'),maxHp,'south-gateward');
-    const xiphosReward = floorEncounters.find(enemy => enemy.id === 'north-raider')?.itemDrop;
-    expect(xiphosReward?.tier).toBe(3);
-    expect(tierLabel(xiphosReward!.tier)).toBe('Tier III');
+    const northEncounter = floorEncounters.find(enemy => enemy.id === 'north-raider')!;
+    const xiphosReward = enemyLootOptions(northEncounter).find(option => option.definition.id === 'bronze_xiphos')!;
+    expect(xiphosReward.instance.tier).toBe(3);
+    expect(xiphosReward.definition.name).toBe('Bronze Xiphos');
+    expect(tierLabel(xiphosReward.instance.tier)).toBe('Tier III');
     expect(north.outcome).toEqual({type:'victory',winnerId:'hoplite'});
     expect(south.outcome).toEqual({type:'victory',winnerId:'hoplite'});
     expect(south.finalStates.find(state => state.combatantId === 'hoplite')?.hpMilli).toBe(1_336);

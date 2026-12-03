@@ -7,7 +7,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const basePath = process.env.AB_PLAY04_BASE || '/';
 const base = `/${basePath.split('/').filter(Boolean).join('/')}${basePath === '/' ? '' : '/'}`;
 const outDir = process.env.AB_PLAY04_OUT_DIR || 'dist';
-const artifactRoot = path.resolve('docs/evidence/AB_PLAY04/browser',base === '/' ? 'root' : 'subpath');
+const artifactRoot = path.resolve('docs/evidence/AB_PLAY05A1/browser',base === '/' ? 'root' : 'subpath');
 const host = '127.0.0.1';
 const firstPort = Number(process.env.AB_PLAY04_PORT || 4487);
 const executablePath = process.env.CHROMIUM_PATH || chromium.executablePath();
@@ -158,19 +158,68 @@ async function checkReducedMotion(page) {
   await page.emulateMedia({reducedMotion:'no-preference'});
   return {before,immediate,settled};
 }
-async function collectLoot(page,itemName) {
+async function collectLoot(page,itemName,rotation=0) {
   await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
-  await page.getByRole('heading',{name:itemName,exact:true}).waitFor({state:'visible'});
+  const tray=page.locator('.play-loot-tray');
+  await tray.waitFor({state:'visible'});
+  assert.equal(await page.locator('.play-scene .play-overlay').count(),0,'Loot must stay outside the dungeon image instead of covering it.');
+  const layout=await page.evaluate(()=>({trayTop:document.querySelector('.play-loot-tray').getBoundingClientRect().top,sceneBottom:document.querySelector('.play-scene').getBoundingClientRect().bottom}));
+  assert.ok(layout.trayTop>=layout.sceneBottom-1,'The loot tray sits below the world canvas.');
   assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP','A floor victory must immediately restore full HP.');
-  const itemId={'Bronze Xiphos':'north-xiphos','Venom Fang':'south-fang','Ambrosia Flask':'vault-flask'}[itemName];
-  const cell={'Bronze Xiphos':'0,0','Venom Fang':'2,0','Ambrosia Flask':'1,0'}[itemName];
-  assert.ok(itemId,`Unexpected loot item: ${itemName}`);
+  const specs={
+    'Bronze Xiphos':{source:'north-raider-reserve-1',id:'north-xiphos',encounter:'north-raider',cell:'2,0',cells:3},
+    'Venom Fang':{source:'south-gateward-reserve-1',id:'south-fang',encounter:'south-gateward',cell:'3,0',cells:2},
+    'Ambrosia Flask':{source:'vault-plunderer-reserve-1',id:'vault-flask',encounter:'vault-plunderer',cell:'0,4',cells:1},
+  };
+  const spec=specs[itemName];
+  assert.ok(spec,`Unexpected loot item: ${itemName}`);
+  const option=tray.locator(`[data-loot-option="${spec.source}"]`);
+  await option.waitFor({state:'visible'});
+  const art=await option.locator('img').evaluate(img=>({src:img.currentSrc,width:img.naturalWidth,height:img.naturalHeight,complete:img.complete}));
+  assert.ok(art.complete && art.width>0 && art.height>0,`${itemName} artwork is visible before selecting the item.`);
+  if(itemName==='Bronze Xiphos'){
+    await capture(page,'23-north-loot-tray-before-pack-click.png');
+    await option.click();
+    await tray.getByRole('heading',{name:'Place item'}).waitFor({state:'visible'});
+    assert.ok((await tray.locator('.play-loot-touch-details').innerText()).includes('Tier 3'),'Item stats are visible after selection for touch users.');
+    await page.locator('.play-pack .play-board button[data-cell="5,4"]').click();
+    await tray.locator('.play-loot-preview-status').getByText('Does not fit here',{exact:true}).waitFor({state:'visible'});
+    await capture(page,'24-invalid-placement-retains-loot.png');
+    assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','Invalid placement keeps the loot decision open.');
+    assert.ok(!(await page.locator('.play04').getAttribute('data-claimed')||'').includes(spec.encounter),'Invalid placement claims nothing.');
+    assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${spec.id}"]`).count(),0,'Invalid placement creates no hero item.');
+    await tray.getByRole('button',{name:'Back',exact:true}).click();
+    await option.waitFor({state:'visible'});
+    assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','Back to choices retains the source item.');
+    await option.click();
+    await page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first().click();
+    await page.getByRole('button',{name:'Park inactive'}).click();
+    await page.locator('.play-pack .play-staging button[data-staged-item-id="bronze_kopis"]').waitFor({state:'visible'});
+    assert.ok(!(await page.locator('.play04').getAttribute('data-claimed')||'').includes(spec.encounter),'Parking a hero item does not claim or discard enemy loot.');
+  } else await option.click();
+  for(let turn=0;turn<rotation;turn++)await tray.getByRole('button',{name:`Rotate ${itemName}`}).click();
   const before=await page.locator('.play-pack .play-board button[data-item-id]').count();
   const beforeArt=await page.locator('.play-pack .ab-item-board-art').count();
-  await page.locator(`.play-pack .play-board button[data-cell="${cell}"]`).click();
-  await page.waitForFunction(id=>document.querySelectorAll(`.play-pack .play-board button[data-item-id="${id}"]`).length>0,itemId,{timeout:5_000});
-  assert.ok(await page.locator('.play-pack .play-board button[data-item-id]').count()>before,`${itemName} must occupy its shaped footprint exactly once.`);
+  const cells=[spec.cell,...Array.from({length:30},(_,index)=>`${index%6},${Math.floor(index/6)}`).filter(cell=>cell!==spec.cell)];
+  let target;
+  for(const cell of cells){
+    const candidate=page.locator(`.play-pack .play-board button[data-cell="${cell}"]`);
+    await candidate.focus();
+    if(await candidate.getAttribute('data-loot-preview')==='valid'){target=candidate;break;}
+  }
+  assert.ok(target,`${itemName} should show at least one valid R1A placement preview.`);
+  if(itemName==='Bronze Xiphos')await capture(page,'25-valid-placement-preview.png');
+  await target.click();
+  await page.waitForFunction(id=>document.querySelectorAll(`.play-pack .play-board button[data-item-id="${id}"]`).length>0,spec.id,{timeout:5_000});
+  assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${spec.id}"]`).count(),spec.cells,`${itemName} must occupy its full R1A footprint exactly once.`);
+  assert.ok(await page.locator('.play-pack .play-board button[data-item-id]').count()>before,`${itemName} must be inserted into the pack.`);
   assert.equal(await page.locator('.play-pack .ab-item-board-art').count(),beforeArt+1,`${itemName} must render as one item illustration.`);
+  assert.equal((await page.locator('.play04').getAttribute('data-claimed')).split(',').filter(id=>id===spec.encounter).length,1,'A successfully placed item resolves exactly one enemy choice.');
+  if(itemName==='Bronze Xiphos'){
+    await page.locator('.play-pack .play-staging button[data-staged-item-id="bronze_kopis"]').click();
+    await page.locator('.play-pack .play-board button[data-cell="1,1"]').click();
+    assert.equal(await page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').count(),2,'Staged starter gear returns to its R1A footprint after loot placement.');
+  }
 }
 async function fightAndLoot(page,itemName,screenshotName) {
   await page.getByRole('button',{name:'Fight',exact:true}).waitFor({state:'visible',timeout:5_000});
@@ -216,8 +265,7 @@ async function inconclusiveRetryRun(page) {
   await move(page,'forward','→ East · 4,3');
   await page.getByRole('button',{name:'Fight',exact:true}).click();
   await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
-  await page.getByRole('heading',{name:'Bronze Xiphos',exact:true}).waitFor({state:'visible'});
-  await page.locator('.play-pack .play-board button[data-cell="2,0"]').click();
+  await collectLoot(page,'Bronze Xiphos');
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
   assert.equal(await page.locator('.play-pack .play-board button[data-item-id="north-xiphos"]').count(),3,'The Tier III Xiphos is placed at its actual (2,0) footprint.');
   await move(page,'forward','→ East · 5,3');
@@ -232,9 +280,10 @@ async function inconclusiveRetryRun(page) {
   assert.equal(await page.getByRole('button',{name:'Talk to Charon'}).count(),1);
   assert.equal(await page.locator('.play04').getAttribute('data-purchases'),'');
   await page.getByRole('button',{name:'Fight',exact:true}).click();
-  await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
+  await page.waitForFunction(()=>['loot','battle-problem','defeat'].includes(document.querySelector('.play04')?.getAttribute('data-floor-phase')||''),null,{timeout:20_000});
+  assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','The AB-PLAY04 Vault fixture wins with the exact Tier III Xiphos board.');
   assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP','The Vault victory restores full HP before the final encounter.');
-  await page.getByRole('button',{name:'Decline loot'}).click();
+  await page.getByRole('button',{name:'Skip item'}).click();
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
   assert.deepEqual((await page.locator('.play04').getAttribute('data-cleared')).split(',').sort(),['north-raider','vault-plunderer']);
   assert.deepEqual((await page.locator('.play04').getAttribute('data-claimed')).split(',').sort(),['north-raider','vault-plunderer']);
@@ -261,8 +310,13 @@ async function inconclusiveRetryRun(page) {
       assert.equal(await stopped.getAttribute('data-drachmas'),'24');
       assert.ok(!(await stopped.getAttribute('data-cleared')).includes('floor-guardian'));
     }else{
-      await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible',timeout:20_000});
+      await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
       assert.ok((await stopped.getAttribute('data-cleared')).includes('floor-guardian'),'Only the actual winning retry records the Gatekeeper.');
+      assert.ok(!(await stopped.getAttribute('data-claimed')).includes('floor-guardian'),'Guardian loot remains pending until a valid selection or Skip.');
+      assert.equal(await page.locator('.play-loot-tray [data-loot-option="floor-guardian-2"]').count(),1,'The winning retry exposes a real Guardian item.');
+      await page.getByRole('button',{name:'Skip item'}).click();
+      await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
+      assert.equal((await stopped.getAttribute('data-claimed')).split(',').filter(id=>id==='floor-guardian').length,1);
       assert.equal(await stopped.getAttribute('data-threads'),'5');
       assert.equal(await stopped.getAttribute('data-drachmas'),'24');
       assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP');
@@ -367,8 +421,14 @@ async function makeSafeRoute(page,photos=true) {
 async function fightAndFinishGuardian(page,photos) {
   await page.getByRole('button',{name:'Fight',exact:true}).waitFor({state:'visible',timeout:5_000});
   await page.getByRole('button',{name:'Fight',exact:true}).click();
+  await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
+  assert.equal(await page.locator('.play-loot-tray [data-loot-option="floor-guardian-1"]').count(),1,'Guardian Kopis is real enemy gear and can be selected.');
+  assert.equal(await page.locator('.play-loot-tray [data-loot-option="floor-guardian-2"]').count(),1,'Guardian Aspis is real enemy gear and can be selected.');
+  assert.equal(await page.locator('.play-loot-tray [data-loot-option="bronze-seal"]').count(),0,'The Bronze Seal is not misrepresented as enemy gear.');
+  await page.getByRole('button',{name:'Skip item'}).click();
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible',timeout:20_000});
-  await page.getByText('The Bronze Gatekeeper falls. The floor exit is open.').waitFor({state:'visible',timeout:5_000});
+  assert.ok((await page.locator('.play04').getAttribute('data-claimed')).includes('floor-guardian'),'Skipping the Guardian item choice resolves it exactly once.');
+  await page.getByText(/Gatekeeper defeated.*Bronze Seal remains a separate/i).waitFor({state:'visible',timeout:5_000});
   assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP');
   if(photos)await capture(page,'06-guardian-defeated-exit-open.png');
   await move(page,'forward','→ East · 12,5');
@@ -401,7 +461,7 @@ async function checkpointPersistenceRun(page) {
   await page.getByRole('button',{name:'Fight',exact:true}).click();
   await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
   assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP');
-  await page.getByRole('button',{name:'Decline loot'}).click();
+  await page.getByRole('button',{name:'Skip item'}).click();
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
   assert.ok((await page.locator('.play04').getAttribute('data-cleared')).includes('north-raider'));
   assert.ok((await page.locator('.play04').getAttribute('data-claimed')).includes('north-raider'));
@@ -570,6 +630,8 @@ async function run() {
   assert.ok(await mobile.locator('.play-touch-rotate').isVisible(),'Mobile exposes a visible rotation control after selecting an item.');
   await mobile.locator('.play-touch-rotate').tap();
   assert.equal(await mobile.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]').getAttribute('data-rotation'),'1','Touch rotation changes the item orientation.');
+  for(let turn=0;turn<3;turn++)await mobile.locator('.play-touch-rotate').tap();
+  assert.equal(await mobile.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]').getAttribute('data-rotation'),'0','Touch rotation restores the tested production build before combat.');
   await mobile.locator('.play-controls [data-motion="forward"]').tap();
   await mobile.locator('.play-controls [data-motion="forward"]').tap();
   assert.equal((await mobile.locator('.play-compass').innerText()).trim(),'→ East · 3,5','Touch movement reaches the floor fork in discrete tiles.');
@@ -577,6 +639,23 @@ async function run() {
   await mobile.locator('.play-controls [data-motion="turn-left"]').tap();
   await mobile.locator('.play-controls [data-motion="forward"]').tap();
   assert.equal((await mobile.locator('.play-compass').innerText()).trim(),'↑ North · 3,4');
+  await mobile.locator('.play-controls [data-motion="forward"]').tap();
+  await mobile.locator('.play-controls [data-motion="turn-right"]').tap();
+  await mobile.locator('.play-controls [data-motion="forward"]').tap();
+  assert.equal((await mobile.locator('.play-compass').innerText()).trim(),'→ East · 4,3');
+  await mobile.getByRole('button',{name:'Fight',exact:true}).tap();
+  await mobile.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
+  const mobileTray=mobile.locator('.play-loot-tray');
+  await mobileTray.scrollIntoViewIfNeeded();
+  assert.equal(await mobile.locator('.play-scene .play-overlay').count(),0,'The mobile loot tray leaves the rendered corridor unobstructed.');
+  const mobileOption=mobileTray.locator('[data-loot-option="north-raider-reserve-1"]');
+  assert.ok(await mobileOption.boundingBox().then(box=>box.height>=44),'Loot choices meet the 44px touch target size.');
+  await capture(mobile,'26-mobile-loot-tray.png');
+  await mobileOption.tap();
+  await mobile.locator('.play-pack .play-board button[data-cell="2,0"]').tap();
+  await mobile.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible',timeout:5_000});
+  assert.equal(await mobile.locator('.play-pack .play-board button[data-item-id="north-xiphos"]').count(),3,'Touch places the full Xiphos footprint from the external loot tray.');
+  await capture(mobile,'27-mobile-loot-placed.png');
   const mobileLayout=await mobile.evaluate(()=>({width:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,cell:document.querySelector('.play-pack .play-board button')?.getBoundingClientRect().width,forward:document.querySelector('.play-controls [data-motion="forward"]')?.getBoundingClientRect().height}));
   assert.equal(mobileLayout.width,mobileLayout.client,'Mobile floor layout must not overflow horizontally.');
   assert.ok(mobileLayout.cell>=44,`Mobile inventory cell must remain tappable: ${mobileLayout.cell}px.`);

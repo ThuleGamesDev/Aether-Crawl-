@@ -8,6 +8,7 @@ export interface BoardArtworkItem {
   readonly footprint: readonly Cell[];
   readonly occupiedCells: readonly Cell[];
   readonly rotation: Rotation;
+  readonly className?: string;
 }
 
 export interface ArtworkBounds {
@@ -69,7 +70,7 @@ function ArtworkImage({ item, path, mask, position }: {
     WebkitMaskImage: mask,
   };
   return <div
-    className="ab-item-board-art"
+    className={item.className ? `ab-item-board-art ${item.className}` : 'ab-item-board-art'}
     aria-hidden="true"
     data-item-id={item.instanceId}
     data-rotation={item.rotation}

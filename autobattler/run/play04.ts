@@ -1,5 +1,5 @@
 import { TileType } from '../../types';
-import { applyCommand, createInventoryState, type Cell, type InventoryState, type ItemInstance } from '../inventory';
+import { applyCommand, createInventoryState, type Cell, type InventoryItemDefinition, type InventoryState, type ItemInstance, type Rotation } from '../inventory';
 import { R2B_FIXTURE_CONTENT } from '../content';
 import { createBattleSpec, createDefaultBaseCombatantStats, resolveCombatantSnapshot } from '../build';
 import { simulateBattle, type BattleResult } from '../combat';
@@ -26,14 +26,32 @@ export const floorStart: Cell = { x: 1, y: 5 };
 export const charonCheckpoint: Cell = { x: 8, y: 5 };
 export const directions = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const;
 
-function enemyBoard(id: string, items: readonly { definitionId: string; anchor: Cell }[]): InventoryState {
+function enemyBoard(
+  id: string,
+  items: readonly { definitionId: string; anchor: Cell; tier?: number }[],
+  reserveItems: readonly { definitionId: string; tier?: number }[] = [],
+): InventoryState {
   let board = createInventoryState();
-  for (const [index, item] of items.entries()) {
+  const placeEnemyItem = (instanceId: string, item: { definitionId: string; anchor: Cell; tier?: number }) => {
     const placed = applyCommand(board, {
-      type: 'Place', instance: { instanceId: `${id}-${index + 1}`, definitionId: item.definitionId, tier: 1 }, anchor: item.anchor, rotation: 0,
+      type: 'Place', instance: { instanceId, definitionId: item.definitionId, tier: item.tier ?? 1 }, anchor: item.anchor, rotation: 0,
     }, floorContent.inventoryRegistry, floorContent.inventoryRules);
     if (!placed.ok) throw new Error(placed.diagnostic);
     board = placed.state;
+  };
+  for (const [index,item] of items.entries()) placeEnemyItem(`${id}-${index + 1}`,item);
+  for (const [index,item] of reserveItems.entries()) {
+    let staged = false;
+    for (let y=0;y<5 && !staged;y++) for (let x=0;x<6 && !staged;x++) {
+      const instanceId = `${id}-reserve-${index + 1}`;
+      const placed = applyCommand(board,{type:'Place',instance:{instanceId,definitionId:item.definitionId,tier:item.tier ?? 1},anchor:{x,y},rotation:0},floorContent.inventoryRegistry,floorContent.inventoryRules);
+      if (!placed.ok) continue;
+      const parked = applyCommand(placed.state,{type:'Board-to-Staging',instanceId},floorContent.inventoryRegistry,floorContent.inventoryRules);
+      if (!parked.ok) throw new Error(parked.diagnostic);
+      board = parked.state;
+      staged = true;
+    }
+    if (!staged) throw new Error(`No room to stage ${item.definitionId} for ${id}.`);
   }
   return board;
 }
@@ -46,33 +64,99 @@ export interface FloorEncounter {
   readonly y: number;
   readonly hp: number;
   readonly inventory: InventoryState;
+  /** Explicit allowlist of equipped or carried reserve instances that may enter the hero pack. */
+  readonly lootableInstanceIds: readonly string[];
+  /** Fixed/scripted objects are deliberately kept outside the item-loot choice. */
+  readonly excludedScriptRewards: readonly string[];
   readonly rewardDrachmas: number;
-  readonly itemDrop?: ItemInstance;
   readonly route: 'safe' | 'risk' | 'main' | 'guardian';
 }
 
 export const floorEncounters: readonly FloorEncounter[] = [
   { id: 'north-raider', name: 'Labyrinth Raider', sprite: 'labyrinth_raider', x: 5, y: 3, hp: 24_000,
-    inventory: enemyBoard('north-raider', [{ definitionId: 'bronze_kopis', anchor: { x: 1, y: 1 } }]),
-    rewardDrachmas: 8, itemDrop: { instanceId: 'north-xiphos', definitionId: 'bronze_xiphos', tier: 3 }, route: 'safe' },
+    inventory: enemyBoard('north-raider', [{ definitionId: 'bronze_kopis', anchor: { x: 1, y: 1 } }],[{definitionId:'bronze_xiphos',tier:3}]),
+    lootableInstanceIds: ['north-raider-1','north-raider-reserve-1'], excludedScriptRewards: ['8 Drachmas are guaranteed currency, not item loot.', 'North cache is a separate one-time pickup.'],
+    rewardDrachmas: 8, route: 'safe' },
   { id: 'south-gateward', name: 'Bronze Gateward', sprite: 'bronze_gateward', x: 5, y: 7, hp: 64_000,
     inventory: enemyBoard('south-gateward', [
       { definitionId: 'bronze_xiphos', anchor: { x: 1, y: 0 } },
       { definitionId: 'bronze_kopis', anchor: { x: 3, y: 0 } },
-    ]),
-    rewardDrachmas: 20, itemDrop: { instanceId: 'south-fang', definitionId: 'venom_fang', tier: 3 }, route: 'risk' },
+    ],[{definitionId:'venom_fang',tier:3}]),
+    lootableInstanceIds: ['south-gateward-1','south-gateward-2','south-gateward-reserve-1'], excludedScriptRewards: ['20 Drachmas are guaranteed currency, not item loot.', 'South cache is a separate one-time pickup.'],
+    rewardDrachmas: 20, route: 'risk' },
   { id: 'vault-plunderer', name: 'Tomb Plunderer', sprite: 'tomb_plunderer', x: 10, y: 5, hp: 70_000,
     inventory: enemyBoard('vault-plunderer', [
       { definitionId: 'bronze_xiphos', anchor: { x: 1, y: 0 } },
       { definitionId: 'bronze_kopis', anchor: { x: 3, y: 0 } },
-    ]),
-    rewardDrachmas: 6, itemDrop: { instanceId: 'vault-flask', definitionId: 'ambrosia_flask', tier: 2 }, route: 'main' },
+    ],[{definitionId:'ambrosia_flask',tier:2}]),
+    lootableInstanceIds: ['vault-plunderer-1','vault-plunderer-2','vault-plunderer-reserve-1'], excludedScriptRewards: ['6 Drachmas are guaranteed currency, not item loot.'],
+    rewardDrachmas: 6, route: 'main' },
   { id: 'floor-guardian', name: 'Bronze Gatekeeper', sprite: 'guardian_bronze_gatekeeper', x: 12, y: 5, hp: 80_000,
     inventory: enemyBoard('floor-guardian', [
       { definitionId: 'bronze_kopis', anchor: { x: 0, y: 1 } },
       { definitionId: 'bronze_aspis', anchor: { x: 3, y: 1 } },
-    ]), rewardDrachmas: 0, route: 'guardian' },
+    ]), lootableInstanceIds: ['floor-guardian-1','floor-guardian-2'],
+    excludedScriptRewards: ['The Bronze Seal is a floor-progression flag, not an item.'], rewardDrachmas: 0, route: 'guardian' },
 ];
+
+export interface EnemyLootOption {
+  readonly sourceInstanceId: string;
+  readonly instance: ItemInstance;
+  readonly definition: InventoryItemDefinition;
+  readonly sourceLocation: 'equipped' | 'reserve';
+}
+
+const preservedHeroLootIds: Readonly<Record<string,string>> = {
+  'north-raider:north-raider-reserve-1':'north-xiphos',
+  'south-gateward:south-gateward-reserve-1':'south-fang',
+  'vault-plunderer:vault-plunderer-reserve-1':'vault-flask',
+};
+
+/** Return only explicitly permitted enemy-board items, with a stable hero-owned ID. */
+export function enemyLootOptions(encounter: FloorEncounter): readonly EnemyLootOption[] {
+  const instances = new Map(encounter.inventory.instances.map(instance => [instance.instanceId, instance]));
+  const seen = new Set<string>();
+  return encounter.lootableInstanceIds.flatMap(sourceInstanceId => {
+    const source = instances.get(sourceInstanceId);
+    const definition = source ? floorContent.inventoryRegistry.get(source.definitionId) : undefined;
+    const sourceLocation = encounter.inventory.placements.some(placement => placement.instanceId === sourceInstanceId) ? 'equipped'
+      : encounter.inventory.stagingIds.includes(sourceInstanceId) ? 'reserve' : undefined;
+    if (!source || !definition || !sourceLocation || seen.has(sourceInstanceId)) return [];
+    seen.add(sourceInstanceId);
+    const heroInstanceId = preservedHeroLootIds[`${encounter.id}:${sourceInstanceId}`] ?? `hero-loot-${encounter.id}-${source.instanceId}`;
+    return [{ sourceInstanceId, instance: { ...source, instanceId: heroInstanceId }, definition, sourceLocation }];
+  });
+}
+
+export function resolveEncounterLoot(progress: FloorProgress, encounterId: string): FloorProgress {
+  if (!progress.cleared.includes(encounterId) || !once(progress.claimedLoot, encounterId)) return progress;
+  return { ...progress, claimedLoot: [...progress.claimedLoot, encounterId] };
+}
+
+export type PlaceEnemyLootResult =
+  | { readonly ok: true; readonly progress: FloorProgress; readonly board: InventoryState; readonly instance: ItemInstance }
+  | { readonly ok: false; readonly reason: 'not-cleared' | 'already-resolved' | 'not-lootable' | 'invalid-placement'; readonly diagnostic: string };
+
+/** Atomically place one permitted enemy item and resolve that encounter's item choice. */
+export function placeEnemyLoot(
+  progress: FloorProgress,
+  board: InventoryState,
+  encounterId: string,
+  sourceInstanceId: string,
+  anchor: Cell,
+  rotation: Rotation,
+): PlaceEnemyLootResult {
+  if (!progress.cleared.includes(encounterId)) return { ok: false, reason: 'not-cleared', diagnostic: 'Defeat this encounter before claiming its gear.' };
+  if (progress.claimedLoot.includes(encounterId)) return { ok: false, reason: 'already-resolved', diagnostic: 'This encounter’s item choice is already resolved.' };
+  const encounter = floorEncounters.find(candidate => candidate.id === encounterId);
+  const option = encounter && enemyLootOptions(encounter).find(candidate => candidate.sourceInstanceId === sourceInstanceId);
+  if (!option) return { ok: false, reason: 'not-lootable', diagnostic: 'That item is not declared lootable from this encounter.' };
+  const placed = applyCommand(board, { type: 'Place', instance: option.instance, anchor, rotation }, floorContent.inventoryRegistry, floorContent.inventoryRules);
+  if (!placed.ok) return { ok: false, reason: 'invalid-placement', diagnostic: placed.diagnostic };
+  const nextProgress = resolveEncounterLoot(progress, encounterId);
+  if (nextProgress === progress) return { ok: false, reason: 'already-resolved', diagnostic: 'This encounter’s item choice is already resolved.' };
+  return { ok: true, progress: nextProgress, board: placed.state, instance: option.instance };
+}
 
 export interface FloorStartKit {
   readonly id: 'xiphos' | 'aspis' | 'kopis';
@@ -143,11 +227,6 @@ export function markCheckpoint(progress: FloorProgress, cell: Cell): FloorProgre
 export function recordEncounterVictory(progress: FloorProgress, enemy: FloorEncounter): FloorProgress {
   if (!once(progress.cleared, enemy.id)) return progress;
   return { ...progress, cleared: [...progress.cleared, enemy.id], drachmas: progress.drachmas + enemy.rewardDrachmas };
-}
-
-export function claimEncounterLoot(progress: FloorProgress, encounterId: string): FloorProgress {
-  if (!progress.cleared.includes(encounterId) || !once(progress.claimedLoot, encounterId)) return progress;
-  return { ...progress, claimedLoot: [...progress.claimedLoot, encounterId] };
 }
 
 export function collectFloorCache(progress: FloorProgress, cacheId: string): FloorProgress {

@@ -1,6 +1,6 @@
 import React from 'react';
 import { content } from '../../../autobattler/run/play01';
-import type { Cell, InventoryState } from '../../../autobattler/inventory';
+import { occupiedCells, type Cell, type InventoryItemDefinition, type InventoryState, type ItemInstance, type Rotation } from '../../../autobattler/inventory';
 import { ItemArtworkLayer, type BoardArtworkItem } from '../ItemArtworkLayer';
 import { makeInventoryBoardView, type BoardItemView } from '../inventoryPresentation';
 import { itemBoardArtworkPath } from '../itemArtwork';
@@ -9,8 +9,8 @@ const rarityTone: Record<string, string> = {
   common: '#b28a5d', uncommon: '#69aaa8', rare: '#aa83df', epic: '#df9550', mythic: '#e5c46e',
 };
 
-function effectSummary(item: BoardItemView): string {
-  const tier = content.getBattleItem(item.instance.definitionId)?.tiers.find(entry => entry.tier === item.instance.tier);
+function effectSummary(definitionId: string, itemTier: number): string {
+  const tier = content.getBattleItem(definitionId)?.tiers.find(entry => entry.tier === itemTier);
   if (!tier) return 'No battle effect data';
   const effects = tier.effects.flatMap(effect => {
     const action = effect.action;
@@ -33,28 +33,44 @@ function effectSummary(item: BoardItemView): string {
   return effects.join('; ') || 'Passive item';
 }
 
-export function boardItemTooltip(item: BoardItemView): string {
-  const cells = item.occupiedCells;
+export function inventoryItemTooltip(definition: InventoryItemDefinition, instance: ItemInstance, cells = definition.footprint): string {
   const width = Math.max(...cells.map(cell => cell.x)) - Math.min(...cells.map(cell => cell.x)) + 1;
   const height = Math.max(...cells.map(cell => cell.y)) - Math.min(...cells.map(cell => cell.y)) + 1;
-  return `${item.definition.name} · ${item.definition.rarity} ${item.definition.kind} · ${width}×${height} · Tier ${item.instance.tier}: ${effectSummary(item)}`;
+  return `${definition.name} · ${definition.rarity} ${definition.kind} · ${width}×${height} · Tier ${instance.tier}: ${effectSummary(definition.id,instance.tier)}`;
 }
 
-export function Board({state, selected, onCell, onRotate, onItemHover}: {
+export function boardItemTooltip(item: BoardItemView): string {
+  return inventoryItemTooltip(item.definition,item.instance,item.occupiedCells);
+}
+
+export function Board({state, selected, lootableInstanceIds, preview, onCell, onRotate, onItemHover, onCellHover}: {
   state: InventoryState;
   selected?: string;
+  lootableInstanceIds?: readonly string[];
+  preview?: {instance: ItemInstance; definition: InventoryItemDefinition; anchor: Cell; rotation: Rotation; valid: boolean};
   onCell?: (cell: Cell, id?: string) => void;
   onRotate?: (id: string) => void;
   onItemHover?: (id: string | undefined) => void;
+  onCellHover?: (cell: Cell | undefined) => void;
 }) {
   const view = makeInventoryBoardView(state, content.inventoryRegistry);
-  const artworkItems: readonly BoardArtworkItem[] = view.items.map(item => ({
+  const artworkItems: BoardArtworkItem[] = view.items.map(item => ({
     instanceId: item.instance.instanceId,
     assetId: item.definition.iconAssetId ?? item.definition.id,
     footprint: item.definition.footprint,
     occupiedCells: item.occupiedCells,
     rotation: item.placement.rotation,
   }));
+  const previewOccupied = preview ? occupiedCells(preview.definition.footprint,preview.anchor,preview.rotation) : undefined;
+  const previewCells = new Set(previewOccupied?.ok ? previewOccupied.value.map(cell => `${cell.x},${cell.y}`) : []);
+  const renderedArtwork: readonly BoardArtworkItem[] = preview && previewOccupied?.ok ? [...artworkItems,{
+    instanceId:`${preview.instance.instanceId}-preview`,
+    assetId:preview.definition.iconAssetId ?? preview.definition.id,
+    footprint:preview.definition.footprint,
+    occupiedCells:previewOccupied.value,
+    rotation:preview.rotation,
+    className:`loot-preview-art ${preview.valid?'valid':'invalid'}`,
+  }] : artworkItems;
   const itemById = new Map(view.items.map(item => [item.instance.instanceId, item]));
   return <div className="play-board-wrap">
     <div className="play-board" style={{
@@ -64,7 +80,7 @@ export function Board({state, selected, onCell, onRotate, onItemHover}: {
     }}>
       <ItemArtworkLayer
         className="play-item-art-layer"
-        items={artworkItems}
+        items={renderedArtwork}
         boardWidth={view.width}
         boardHeight={view.height}
         artworkPath={itemBoardArtworkPath}
@@ -75,22 +91,27 @@ export function Board({state, selected, onCell, onRotate, onItemHover}: {
         const id = view.itemCells.get(key);
         const item = id ? itemById.get(id) : undefined;
         const tooltip = item ? boardItemTooltip(item) : undefined;
+        const lootable = Boolean(id && lootableInstanceIds?.includes(id));
         const art = item && itemBoardArtworkPath(item.definition.iconAssetId ?? item.definition.id);
         const hasMarker = view.markerOwners.has(key);
         const tone = item ? rarityTone[item.definition.rarity] ?? rarityTone.common : undefined;
-        return <button key={i} data-cell={key} data-item-id={id}
+        const previewed = previewCells.has(key);
+        return <button key={i} data-cell={key} data-item-id={id} data-lootable={lootable ? 'true' : undefined}
+          data-loot-preview={previewed ? preview?.valid ? 'valid' : 'invalid' : undefined}
           disabled={!onCell && !item}
           aria-disabled={!onCell || undefined}
           tabIndex={item ? 0 : undefined}
-          className={`${item ? (selected===id?'selected':'filled') : ''}${item && art?' has-item-art':''}`}
+          className={`${item ? (selected===id?'selected':'filled') : ''}${item && art?' has-item-art':''}${lootable?' lootable-source':''}${previewed?` play-loot-preview-cell ${preview?.valid?'valid':'invalid'}`:''}`}
           style={tone ? {'--item-rarity':tone} as React.CSSProperties : undefined}
-          aria-label={item ? `${item.definition.name}. ${tooltip}` : `Cell ${x+1},${y+1} empty`}
+          aria-label={item ? `${item.definition.name}. ${tooltip}${lootable ? ' Lootable from this enemy.' : ''}` : `Cell ${x+1},${y+1} empty`}
           title={tooltip}
           data-tooltip={tooltip}
           data-tooltip-align={x >= Math.ceil(view.width/2) ? 'right' : 'left'}
           onClick={() => onCell?.({x,y},id)}
-          onPointerEnter={() => onItemHover?.(id)}
-          onPointerLeave={() => onItemHover?.(undefined)}
+          onPointerEnter={() => {onItemHover?.(id);onCellHover?.({x,y});}}
+          onPointerLeave={() => {onItemHover?.(undefined);onCellHover?.(undefined);}}
+          onFocus={() => onCellHover?.({x,y})}
+          onBlur={() => onCellHover?.(undefined)}
           onContextMenu={event => {
             if (!id || !onRotate) return;
             event.preventDefault();
