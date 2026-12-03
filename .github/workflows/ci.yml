@@ -93,3 +93,12 @@ jobs:
           path: artifacts/ab-r2b/**/*.png
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Upload AB-PLAY01 demo browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ab-play01-demo-browser-screenshots
+          path: artifacts/ab-play01/**/*.png
+          if-no-files-found: warn
+          retention-days: 14

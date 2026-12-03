@@ -818,6 +818,7 @@ export function BattleSandbox(props: BattleSandboxProps) {
   };
   const editSetup = () => {
     setPlaying(false);
+    replayLockRef.current(false);
     setMode('setup');
   };
 

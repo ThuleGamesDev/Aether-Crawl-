@@ -1,0 +1,94 @@
+import { TileType } from '../types';
+import { VIEW_DISTANCE } from '../constants';
+
+export function drawRaycastWalls(args: {
+  context: CanvasRenderingContext2D;
+  width: number;
+  height: number;
+  map: number[][];
+  positionX: number;
+  positionY: number;
+  directionX: number;
+  directionY: number;
+  planeX: number;
+  planeY: number;
+  wallImage: HTMLImageElement;
+  doorImage: HTMLImageElement;
+  exitImage: HTMLImageElement;
+}): Float32Array {
+  const { context, width, height, map, positionX, positionY, directionX, directionY, planeX, planeY, wallImage, doorImage, exitImage } = args;
+  const zBuffer = new Float32Array(width).fill(Infinity);
+
+  for (let screenX = 0; screenX < width; screenX += 2) {
+    const cameraX = 2 * screenX / width - 1;
+    const rayDirectionX = directionX + planeX * cameraX;
+    const rayDirectionY = directionY + planeY * cameraX;
+    let mapX = Math.floor(positionX);
+    let mapY = Math.floor(positionY);
+    const deltaX = Math.abs(1 / rayDirectionX);
+    const deltaY = Math.abs(1 / rayDirectionY);
+    let stepX: number;
+    let stepY: number;
+    let sideDistanceX: number;
+    let sideDistanceY: number;
+
+    if (rayDirectionX < 0) {
+      stepX = -1;
+      sideDistanceX = (positionX - mapX) * deltaX;
+    } else {
+      stepX = 1;
+      sideDistanceX = (mapX + 1 - positionX) * deltaX;
+    }
+    if (rayDirectionY < 0) {
+      stepY = -1;
+      sideDistanceY = (positionY - mapY) * deltaY;
+    } else {
+      stepY = 1;
+      sideDistanceY = (mapY + 1 - positionY) * deltaY;
+    }
+
+    let hit = false;
+    let side = 0;
+    let tileType = TileType.EMPTY;
+    for (let distance = 0; distance < VIEW_DISTANCE * 2 && !hit; distance += 1) {
+      if (sideDistanceX < sideDistanceY) {
+        sideDistanceX += deltaX;
+        mapX += stepX;
+        side = 0;
+      } else {
+        sideDistanceY += deltaY;
+        mapY += stepY;
+        side = 1;
+      }
+      if (mapX < 0 || mapX >= (map[mapY]?.length ?? 0) || mapY < 0 || mapY >= map.length) {
+        hit = true;
+      } else if (map[mapY]?.[mapX] !== TileType.EMPTY) {
+        hit = true;
+        tileType = map[mapY][mapX];
+      }
+    }
+    if (!hit) continue;
+
+    const wallDistance = side === 0
+      ? (mapX - positionX + (1 - stepX) / 2) / rayDirectionX
+      : (mapY - positionY + (1 - stepY) / 2) / rayDirectionY;
+    for (let offset = 0; offset < 2 && screenX + offset < width; offset += 1) zBuffer[screenX + offset] = wallDistance;
+
+    const lineHeight = Math.floor(height / Math.max(0.05, wallDistance));
+    const drawStart = -lineHeight / 2 + height / 2;
+    const texture = (tileType === TileType.DOOR || tileType === TileType.LOCKED) ? doorImage : tileType === TileType.EXIT ? exitImage : wallImage;
+    const wallCoordinate = side === 0
+      ? positionY + wallDistance * rayDirectionY
+      : positionX + wallDistance * rayDirectionX;
+    const wallFraction = wallCoordinate - Math.floor(wallCoordinate);
+    let textureX = Math.floor(wallFraction * texture.width);
+    if ((side === 0 && rayDirectionX > 0) || (side === 1 && rayDirectionY < 0)) textureX = texture.width - textureX - 1;
+
+    context.drawImage(texture, textureX, 0, 1, texture.height, screenX, drawStart, 2, lineHeight);
+    const light = Math.max(0.12, (side === 1 ? 0.72 : 0.93) / (1 + wallDistance * 0.16));
+    context.fillStyle = `rgba(0,7,6,${1 - light})`;
+    context.fillRect(screenX, drawStart, 2, lineHeight);
+  }
+
+  return zBuffer;
+}

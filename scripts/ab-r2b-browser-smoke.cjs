@@ -110,6 +110,10 @@ async function exportBattle(page) {
 
 async function selectFixture(page, fixtureId) {
   await page.getByTestId('ab-r2b-fixture-picker').selectOption(fixtureId);
+  await page.waitForFunction(expectedId => {
+    const selected = document.querySelector('[data-testid="ab-r2b-selected-fixture"]');
+    return selected?.getAttribute('data-fixture-id') === expectedId;
+  }, fixtureId);
   assert.equal(await page.getByTestId('ab-r2b-selected-fixture').getAttribute('data-fixture-id'), fixtureId);
 }
 

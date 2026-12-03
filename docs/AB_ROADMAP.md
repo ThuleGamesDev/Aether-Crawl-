@@ -31,6 +31,7 @@ Diese Roadmap folgt dem [GDD v0.1](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md). Zahl
 - AB-R1C1 ergänzt unter `?mode=ab-studio` ein internes Werkzeug. Es bearbeitet zwei R1A-Builds, validiert Test-Content mit R1B, exportiert Build-Envelope v1 und spielt den realen R1B-Simulator ab. Seed-Sweeps laufen im Worker und verwenden einen festen Studio-Workload-Rahmen. Siehe [AB-R1C1 Implementation](AB_R1C1_IMPLEMENTATION.md).
 - Nach AB-R1C1 folgt AB-R2 in getrennten PRs. R2A wertet deklarierte Affinity- und räumliche Regeln statisch aus; R2B ergänzt generische dynamische Trigger und Status-/Reaktionsketten. R3 bleibt Economy und Crafting und beginnt erst nach diesen Resolver-Waves.
 - AB-R4 liefert bereits einen vollständigen einzelnen Floor. Spielbarkeit wird nicht bis AB-R6 aufgeschoben.
+- AB-PLAY01 ist ein vorgezogener, spielbarer Mini-Slice vor der weiteren R3/R4-Arbeit. Er nutzt das R1A-Inventar und den R2B-Kampfsimulator mit zwei festen Begegnungen und einem formbaren Loot-Gegenstand. Der übrige Sequenzstatus bleibt unverändert. Umsetzung und Abnahme stehen in [AB-PLAY01 Implementation](AB_PLAY01_IMPLEMENTATION.md).
 - Offline-Echo-Fixtures dürfen in R4/R5 auftauchen und werden klar als Simulation angezeigt. Online-PvP beginnt nicht vor AB-R7.
 - Kein neuer Dependency-, Framework- oder Engine-Wechsel ohne eigenen belegten Bedarf und PR.
 - Die alte FPS-Entwicklung bleibt im Repository dokumentiert und erhalten. Sie wird nicht durch diese Roadmap gelöscht oder automatisch migriert.
