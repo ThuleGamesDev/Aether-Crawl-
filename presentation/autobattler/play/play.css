@@ -302,3 +302,37 @@
   .play04 .play-loot-tray .play-loot-options .play-loot-peek>button:first-child>img{width:34px;height:42px}
   .play04 .play-loot-tray .play-loot-options .play-item-info-trigger{display:inline-grid;grid-template-columns:none;min-width:44px;min-height:44px}
 }
+
+/* Compact views keep navigation, inventory and map explicitly selectable. */
+.play-compact-nav{display:none}
+@media (max-width:520px){
+  .play04 .play-compact-nav{display:flex;gap:4px}
+  .play04 .play-compact-nav button{flex:1;min-height:44px}
+  .play04 .play-layout[data-compact-view="world"]>.play-pack,.play04 .play-layout[data-compact-view="world"]>.play-enemy,
+  .play04 .play-layout[data-compact-view="pack"]>.play-center,.play04 .play-layout[data-compact-view="pack"]>.play-enemy,
+  .play04 .play-layout[data-compact-view="enemy"]>.play-center,.play04 .play-layout[data-compact-view="enemy"]>.play-pack{display:none}
+}
+
+/* Loot decision: show the pack beside the decision on short screens. */
+@media (max-width:520px), (orientation:landscape) and (max-height:520px){
+  .play04[data-floor-phase="loot"]{box-sizing:border-box;height:100dvh;padding:4px}
+  .play04[data-floor-phase="loot"] .play04-header{padding:0;min-height:44px}
+  .play04[data-floor-phase="loot"] .play04-header h1{font-size:16px;margin:0}
+  .play04[data-floor-phase="loot"] .play04-header small,.play04[data-floor-phase="loot"] .play04-header p,.play04[data-floor-phase="loot"] .play-compact-nav{display:none}
+  .play04[data-floor-phase="loot"] .play-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px;padding:0}
+  .play04[data-floor-phase="loot"] .play-layout>.play-center{display:contents}
+  .play04[data-floor-phase="loot"] .play-layout>.play-pack{display:block;grid-column:1;grid-row:1;padding:4px;order:initial}
+  .play04[data-floor-phase="loot"] .play-layout>.play-enemy,.play04[data-floor-phase="loot"] .play-scene,.play04[data-floor-phase="loot"] .play-controls,.play04[data-floor-phase="loot"] .play-status{display:none}
+  .play04[data-floor-phase="loot"] .play-loot-tray{grid-column:2;grid-row:1;margin:0;padding:4px}
+  .play04[data-floor-phase="loot"] .play-pack .play-board{width:min(100%,calc((100dvh - 140px)*1.2));max-width:none}
+  .play04[data-floor-phase="loot"] .play-pack .play-portrait,.play04[data-floor-phase="loot"] .play-pack hr,.play04[data-floor-phase="loot"] .play-pack-hint{display:none}
+  .play04[data-floor-phase="loot"] .play-pack h2,.play04[data-floor-phase="loot"] .play-pack h3{font-size:14px;margin:0}
+  .play04[data-floor-phase="loot"] .play-loot-options{grid-template-columns:1fr;max-height:none;overflow:visible}
+  .play04[data-floor-phase="loot"] .play-loot-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}
+  .play04[data-floor-phase="loot"] .play-loot-actions button{min-height:44px;margin:0;padding:3px;font-size:11px}
+  .play04[data-floor-phase="loot"] .play-loot-place-row{gap:2px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .play04[data-floor-phase="loot"] .play-layout{padding-bottom:0}
+  .play04[data-floor-phase="loot"] .play-pack .play-hero-stats{min-height:36px}
+}
