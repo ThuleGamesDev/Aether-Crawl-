@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { content } from '../../../autobattler/run/play01';
 import { occupiedCells, type Cell, type InventoryItemDefinition, type InventoryState, type ItemInstance, type Rotation } from '../../../autobattler/inventory';
 import { ItemArtworkLayer, type BoardArtworkItem } from '../ItemArtworkLayer';
@@ -6,6 +6,7 @@ import { makeInventoryBoardView, type BoardItemView } from '../inventoryPresenta
 import { itemBoardArtworkPath } from '../itemArtwork';
 import { setTransparentDragImage } from './dragImage';
 import type { ItemCombatCue } from './itemCombatCues';
+import { CompactItemInfo } from './ItemInfo';
 
 const rarityTone: Record<string, string> = {
   common: '#b28a5d', uncommon: '#69aaa8', rare: '#aa83df', epic: '#df9550', mythic: '#e5c46e',
@@ -85,7 +86,27 @@ export function Board({state, selected, lootableInstanceIds, combatCues, preview
   const itemById = new Map(view.items.map(item => [item.instance.instanceId, item]));
   const suppressClick = useRef(false);
   const suppressSourceClick = useRef(false);
-  return <div className="play-board-wrap">
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [hoverPeekId,setHoverPeekId] = useState<string>();
+  const [openPeekId,setOpenPeekId] = useState<string>();
+  const ownedItemIds = new Set(view.items.map(item=>item.instance.instanceId));
+  const ownedItemKey = [...ownedItemIds].join('|');
+  useEffect(()=>{
+    const close = (event:Event) => {
+      if(event.type==='keydown' && (event as KeyboardEvent).key!=='Escape')return;
+      if(event.type==='pointerdown' && event.target instanceof Element && event.target.closest('.play-item-info,.play-board-info-trigger') && wrapRef.current?.contains(event.target))return;
+      setOpenPeekId(undefined);setHoverPeekId(undefined);
+    };
+    const sibling = (event:Event) => {const id=(event as CustomEvent<string>).detail;if(id&&ownedItemIds.has(id))return;setOpenPeekId(undefined);setHoverPeekId(undefined);};
+    window.addEventListener('keydown',close);window.addEventListener('pointerdown',close,true);window.addEventListener('motm:item-info-open',sibling);
+    window.addEventListener('motm:item-info-close-all',sibling);
+    return()=>{window.removeEventListener('keydown',close);window.removeEventListener('pointerdown',close,true);window.removeEventListener('motm:item-info-open',sibling);window.removeEventListener('motm:item-info-close-all',sibling)};
+  },[ownedItemKey]);
+  const previewItemInfo = (id:string) => {setHoverPeekId(id);window.dispatchEvent(new CustomEvent('motm:item-info-open',{detail:id}));};
+  const peekId = openPeekId ?? hoverPeekId;
+  const peekItem = view.items.find(item => item.instance.instanceId === peekId);
+  const infoItem = peekItem ?? view.items.find(item => item.instance.instanceId === selected) ?? view.items[0];
+  return <div ref={wrapRef} className="play-board-wrap" onPointerLeave={event=>{if(!(event.relatedTarget instanceof Node)||!event.currentTarget.contains(event.relatedTarget))setHoverPeekId(undefined);}}>
     <div className="play-board" style={{
       gridTemplateColumns:'repeat('+view.width+',minmax(0,1fr))',
       gridTemplateRows:'repeat('+view.height+',minmax(0,1fr))',
@@ -126,9 +147,6 @@ export function Board({state, selected, lootableInstanceIds, combatCues, preview
           className={`${item ? (selected===id?'selected':'filled') : ''}${item && art?' has-item-art':''}${lootable?' lootable-source':''}${previewed?` ${preview?.kind === 'drag' ? 'play-drag-preview-cell' : 'play-loot-preview-cell'} ${preview?.valid?'valid':'invalid'}`:''}`}
           style={tone ? {'--item-rarity':tone} as React.CSSProperties : undefined}
           aria-label={item ? `${item.definition.name}. ${tooltip}${combatLabel}${lootable ? ' Lootable from this enemy.' : ''}` : `Cell ${x+1},${y+1} empty`}
-          title={tooltip}
-          data-tooltip={tooltip}
-          data-tooltip-align={x >= Math.ceil(view.width/2) ? 'right' : 'left'}
           onClick={() => {if(suppressClick.current){suppressClick.current=false;return;}if(suppressSourceClick.current)return;onCell?.({x,y},id);}}
           onDragStart={event=>{if(!id||!item||!onCell){event.preventDefault();return;}suppressSourceClick.current=true;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-motm-pack-item',id);setTransparentDragImage(event.dataTransfer);onDragItem?.(id);event.currentTarget.classList.add('drag-source');}}
           onDragEnd={event=>{event.currentTarget.classList.remove('drag-source');if(id)onDragItemEnd?.(id);window.setTimeout(()=>{suppressSourceClick.current=false;},0);}}
@@ -164,10 +182,10 @@ export function Board({state, selected, lootableInstanceIds, combatCues, preview
             if(lootItem)onDropLoot?.(lootItem,{x,y});
             else onDropPackItem?.(packItem,{x,y});
           }}
-          onPointerEnter={() => {onItemHover?.(id);onCellHover?.({x,y});}}
+          onPointerEnter={event => {if(id&&event.pointerType==='mouse')previewItemInfo(id);onItemHover?.(id);onCellHover?.({x,y});}}
           onPointerLeave={() => {onItemHover?.(undefined);onCellHover?.(undefined);}}
-          onFocus={() => onCellHover?.({x,y})}
-          onBlur={() => onCellHover?.(undefined)}
+          onFocus={() => {if(id)previewItemInfo(id);onCellHover?.({x,y});}}
+          onBlur={event => {const next=event.relatedTarget;const sameBoard=next instanceof Node&&Boolean(event.currentTarget.closest('.play-board-wrap')?.contains(next));if(!sameBoard&&openPeekId!==id)setHoverPeekId(undefined);onCellHover?.(undefined)}}
           onContextMenu={event => {
             if (onRotatePreview) {
               event.preventDefault();
@@ -183,5 +201,7 @@ export function Board({state, selected, lootableInstanceIds, combatCues, preview
         </button>;
       })}
     </div>
+    {peekItem && <CompactItemInfo definition={peekItem.definition} instance={peekItem.instance} rotation={peekItem.placement.rotation} className={openPeekId===peekItem.instance.instanceId?'pinned':'hover-card'} onClose={()=>{setOpenPeekId(undefined);setHoverPeekId(undefined)}}/>}
+    {infoItem && <button type="button" className="play-board-info-trigger" aria-label={`Item details: ${infoItem.definition.name}`} aria-expanded={openPeekId===infoItem.instance.instanceId} onClick={()=>{const next=openPeekId===infoItem.instance.instanceId?undefined:infoItem.instance.instanceId;setOpenPeekId(next);if(next){setHoverPeekId(undefined);window.dispatchEvent(new CustomEvent('motm:item-info-open',{detail:next}))}}}>ⓘ Item details</button>}
   </div>;
 }
