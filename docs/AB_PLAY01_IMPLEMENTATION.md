@@ -24,6 +24,7 @@ The Loot build applies the existing Venom Fang poison status and records accepte
 - `npm run build` passed. Vite reports the existing greater-than-500-kB chunks for the Three.js and main application bundles.
 - `CHROMIUM_PATH=/usr/bin/chromium npm run test:run` passed on rerun, including the FPS, R1C0, R1C1, R2A and R2B root/subpath production browser suites and the new AB-PLAY01 smoke.
 - `CHROMIUM_PATH=/usr/bin/chromium npm run test:ab-play01-browser` passed against `dist/` through the ordinary `/` entry. It checks menu entry, pack rotation and move, visible first encounter, explicit fight, disabled pack controls during combat, real activation display, one-time loot placement, the loot-dependent second victory, no-loot defeat, restart, mobile layout, FPS-save isolation and browser/network errors.
+- The smoke captures the main menu, first-person scene, live activation panel, loot, victory, defeat and mobile layout under `artifacts/ab-play01/`. CI uploads these PNGs as the `ab-play01-demo-browser-screenshots` artifact for 14 days.
 - The same smoke passed against a production build with Vite base `/demo/`. All scene and pack artwork loaded without failed requests or HTTP errors.
 - Mobile was checked at 390 × 844 pixels. The pack cells measured 55 pixels and movement buttons 44 pixels. No horizontal overflow was present.
 - The save-isolation browser run used sentinel entries for the current and legacy FPS save keys and verified the values remained unchanged after entering and leaving the demo.
