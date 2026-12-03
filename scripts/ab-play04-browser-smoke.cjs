@@ -7,7 +7,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const basePath = process.env.AB_PLAY04_BASE || '/';
 const base = `/${basePath.split('/').filter(Boolean).join('/')}${basePath === '/' ? '' : '/'}`;
 const outDir = process.env.AB_PLAY04_OUT_DIR || 'dist';
-const artifactRoot = path.resolve('docs/evidence/AB_PLAY05A1/browser',base === '/' ? 'root' : 'subpath');
+const artifactRoot = path.resolve(process.env.AB_PLAY04_ARTIFACT_ROOT || 'docs/evidence/AB_PLAY05A1/browser',base === '/' ? 'root' : 'subpath');
 const host = '127.0.0.1';
 const firstPort = Number(process.env.AB_PLAY04_PORT || 4487);
 const executablePath = process.env.CHROMIUM_PATH || chromium.executablePath();
@@ -192,14 +192,35 @@ async function collectLoot(page,itemName,rotation=0) {
     await option.waitFor({state:'visible'});
     assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','Back to choices retains the source item.');
     await option.click();
-    await page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first().click();
+    const occupant=page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first();
+    const lootArt=page.locator('.play-pack .ab-item-board-art[data-item-id="north-xiphos-preview"]');
+    const kopisArt=page.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]');
+    const originalKopisRotation=await kopisArt.getAttribute('data-rotation');
+    const waitForLootRotation=expected=>page.waitForFunction(value=>document.querySelector('.play-pack .ab-item-board-art[data-item-id="north-xiphos-preview"]')?.getAttribute('data-rotation')===value,expected);
+    await occupant.click();
+    await tray.getByText('Does not fit here',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Park inactive'}).count(),0,'An occupied tile rejects placement, rather than selecting the underlying item.');
+    await page.keyboard.press('r');
+    await waitForLootRotation('1');
+    await occupant.click({button:'right'});
+    await waitForLootRotation('2');
+    assert.equal(await kopisArt.getAttribute('data-rotation'),originalKopisRotation,'Both inputs rotate loot, never the underlying gear.');
+    await occupant.click({button:'right'});
+    await waitForLootRotation('3');
+    await occupant.click({button:'right'});
+    await waitForLootRotation('0');
+    await tray.getByRole('button',{name:'Make room in pack'}).click();
+    await occupant.click();
+    assert.equal(await lootArt.count(),0,'Rearranging shows no misleading loot preview.');
     await page.getByRole('button',{name:'Park inactive'}).click();
     await page.locator('.play-pack .play-staging button[data-staged-item-id="bronze_kopis"]').waitFor({state:'visible'});
     assert.ok(!(await page.locator('.play04').getAttribute('data-claimed')||'').includes(spec.encounter),'Parking a hero item does not claim or discard enemy loot.');
+    await tray.getByRole('button',{name:'Resume loot placement'}).click();
   } else await option.click();
-  for(let turn=0;turn<rotation;turn++)await tray.getByRole('button',{name:`Rotate ${itemName}`}).click();
+  await tray.getByRole('button',{name:'Focus pack'}).click();
+  for(let turn=0;turn<rotation;turn++) await page.keyboard.press('r');
   const before=await page.locator('.play-pack .play-board button[data-item-id]').count();
-  const beforeArt=await page.locator('.play-pack .ab-item-board-art').count();
+  const beforeArt=await page.locator('.play-pack .ab-item-board-art:not(.loot-preview-art)').count();
   const cells=[spec.cell,...Array.from({length:30},(_,index)=>`${index%6},${Math.floor(index/6)}`).filter(cell=>cell!==spec.cell)];
   let target;
   for(const cell of cells){
@@ -511,20 +532,25 @@ async function riskThreadRun(page) {
   await capture(page,'08-risk-route-start.png');
   for(let loss=1;loss<=5;loss++) {
     await reachRiskEncounter(page);
+    let beforeTeleport;
+    if(loss===1){
+      await page.waitForFunction(()=>document.querySelector('.play-scene canvas')?.dataset.cameraTile==='4,7');
+      beforeTeleport=await canvasHash(page);
+      await page.evaluate(()=>{
+        const canvas=document.querySelector('.play-scene canvas');
+        window.__abPlay04CameraTiles=[];
+        window.__abPlay04CameraObserver=new MutationObserver(()=>{
+          const tile=canvas.dataset.cameraTile;
+          if(tile!=='4,7' && window.__abPlay04CameraTiles.at(-1)!==tile) window.__abPlay04CameraTiles.push(tile);
+        });
+        window.__abPlay04CameraObserver.observe(canvas,{attributes:true,attributeFilter:['data-camera-tile']});
+      });
+    }
     await page.getByRole('button',{name:'Fight',exact:true}).click();
     if(loss<5) {
       await page.locator('.play04[data-floor-phase="defeat"]').waitFor({state:'visible',timeout:15_000});
       assert.equal(await page.locator('.play04').getAttribute('data-threads'),String(5-loss),`Defeat ${loss} must spend exactly one Thread node.`);
       if(loss===1)await capture(page,'09-first-thread-loss.png');
-      await wait(250); // Let the last ordinary tile step finish before measuring the return.
-      const beforeTeleport=await canvasHash(page);
-      if(loss===1)assert.equal(await page.locator('.play-scene canvas').getAttribute('data-camera-tile'),'4,7');
-      await page.evaluate(()=>{
-        const canvas=document.querySelector('.play-scene canvas');
-        window.__abPlay04CameraTiles=[];
-        window.__abPlay04CameraObserver=new MutationObserver(()=>window.__abPlay04CameraTiles.push(canvas.dataset.cameraTile));
-        window.__abPlay04CameraObserver.observe(canvas,{attributes:true,attributeFilter:['data-camera-tile']});
-      });
       await page.waitForFunction(expected=>document.querySelector('.play04')?.getAttribute('data-floor-phase')==='explore' && document.querySelector('.play-compass')?.innerText.trim()==='→ East · 1,5' && document.querySelector('.play04')?.getAttribute('data-teleport-token')===String(expected) && document.querySelector('.play-scene canvas')?.dataset.cameraTile==='1,5',loss,{timeout:5_000});
       const firstReturnFrame=await canvasHash(page);
       await wait(220);
@@ -646,9 +672,12 @@ async function run() {
   await mobile.getByRole('button',{name:'Fight',exact:true}).tap();
   await mobile.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
   const mobileTray=mobile.locator('.play-loot-tray');
-  await mobileTray.scrollIntoViewIfNeeded();
   assert.equal(await mobile.locator('.play-scene .play-overlay').count(),0,'The mobile loot tray leaves the rendered corridor unobstructed.');
   const mobileOption=mobileTray.locator('[data-loot-option="north-raider-reserve-1"]');
+  await mobile.waitForFunction(()=>{
+    const r=document.querySelector('[data-loot-option="north-raider-reserve-1"]')?.getBoundingClientRect();
+    return r && r.top>=0 && r.bottom<=window.innerHeight;
+  },null,{timeout:5_000});
   assert.ok(await mobileOption.boundingBox().then(box=>box.height>=44),'Loot choices meet the 44px touch target size.');
   await capture(mobile,'26-mobile-loot-tray.png');
   await mobileOption.tap();

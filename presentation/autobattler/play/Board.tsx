@@ -43,13 +43,14 @@ export function boardItemTooltip(item: BoardItemView): string {
   return inventoryItemTooltip(item.definition,item.instance,item.occupiedCells);
 }
 
-export function Board({state, selected, lootableInstanceIds, preview, onCell, onRotate, onItemHover, onCellHover}: {
+export function Board({state, selected, lootableInstanceIds, preview, onCell, onRotate, onRotatePreview, onItemHover, onCellHover}: {
   state: InventoryState;
   selected?: string;
   lootableInstanceIds?: readonly string[];
   preview?: {instance: ItemInstance; definition: InventoryItemDefinition; anchor: Cell; rotation: Rotation; valid: boolean};
   onCell?: (cell: Cell, id?: string) => void;
   onRotate?: (id: string) => void;
+  onRotatePreview?: () => void;
   onItemHover?: (id: string | undefined) => void;
   onCellHover?: (cell: Cell | undefined) => void;
 }) {
@@ -113,6 +114,12 @@ export function Board({state, selected, lootableInstanceIds, preview, onCell, on
           onFocus={() => onCellHover?.({x,y})}
           onBlur={() => onCellHover?.(undefined)}
           onContextMenu={event => {
+            if (onRotatePreview) {
+              event.preventDefault();
+              onCellHover?.({x,y});
+              onRotatePreview();
+              return;
+            }
             if (!id || !onRotate) return;
             event.preventDefault();
             onRotate(id);

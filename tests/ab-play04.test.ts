@@ -79,7 +79,6 @@ describe('AB-PLAY04 floor', () => {
         expect(encounter.inventory.placements.some(placement => placement.instanceId === option.sourceInstanceId) || encounter.inventory.stagingIds.includes(option.sourceInstanceId)).toBe(true);
         expect(option.instance).toMatchObject({definitionId:source?.definitionId,tier:source?.tier});
         expect(option.instance.instanceId).not.toBe(source?.instanceId);
-        expect(option.instance.instanceId).not.toBe(source?.instanceId);
       }
       expect(encounter.excludedScriptRewards.length).toBeGreaterThan(0);
     }

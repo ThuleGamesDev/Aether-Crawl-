@@ -81,6 +81,8 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const [currentEnemyId,setCurrentEnemyId] = useState<string>();
   const [pendingLootId,setPendingLootId] = useState<string>();
   const [lootSelection,setLootSelection] = useState<string>();
+  const [rearrangingLootPack,setRearrangingLootPack] = useState(false);
+  const placingLoot = phase === 'loot' && Boolean(lootSelection) && !rearrangingLootPack;
   const [lootRotation,setLootRotation] = useState<Rotation>(0);
   const [lootHoverCell,setLootHoverCell] = useState<Cell>();
   const lootHeading = useRef<HTMLHeadingElement>(null);
@@ -197,7 +199,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   function finishLootChoice(nextProgress: FloorProgress, announcement: string): boolean {
     if (phaseRef.current !== 'loot' || !pendingLootId || nextProgress === progressRef.current) return false;
     updateProgress(nextProgress);
-    setPendingLootId(undefined); setLootSelection(undefined); setLootRotation(0); setLootHoverCell(undefined);
+    setPendingLootId(undefined); setLootSelection(undefined); setRearrangingLootPack(false); setLootRotation(0); setLootHoverCell(undefined);
     setCurrentEnemyId(undefined); setBattle(undefined); select(''); changePhase('explore');
     announce(announcement);
     return true;
@@ -216,16 +218,16 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     const encounter = floorEncounters.find(candidate => candidate.id === pendingLootId);
     const option = encounter && enemyLootOptions(encounter).find(candidate => candidate.sourceInstanceId === sourceInstanceId);
     if (!option) return;
-    setLootSelection(sourceInstanceId); setLootRotation(0); setLootHoverCell(undefined); select('');
+    setLootSelection(sourceInstanceId); setRearrangingLootPack(false); setLootRotation(0); setLootHoverCell(undefined); select('');
     announce(`${option.definition.name} selected. Choose a pack tile to place it.`);
   }
   function returnToLootChoices() {
     if (phaseRef.current !== 'loot') return;
-    setLootSelection(undefined); setLootRotation(0); setLootHoverCell(undefined); select('');
+    setLootSelection(undefined); setRearrangingLootPack(false); setLootRotation(0); setLootHoverCell(undefined); select('');
     announce('Choose one item from the enemy pack.');
   }
   function rotateLootItem() {
-    if (phaseRef.current !== 'loot' || !lootSelection) return;
+    if (phaseRef.current !== 'loot' || !placingLoot) return;
     setLootRotation(value => ((value + 1) % 4) as Rotation);
   }
   function parkSelectedItem() {
@@ -266,6 +268,16 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     const currentPhase = phaseRef.current;
     if (!['explore','loot','shop'].includes(currentPhase)) return;
     if (currentPhase === 'loot' && pendingLootId) {
+      if (placingLoot) {
+        const encounter = floorEncounters.find(candidate => candidate.id === pendingLootId);
+        const option = encounter && lootSelection && enemyLootOptions(encounter).find(candidate => candidate.sourceInstanceId === lootSelection);
+        if (!option) return;
+        const placement = placeEnemyLoot(progressRef.current,boardRef.current,pendingLootId,option.sourceInstanceId,cell,lootRotation);
+        if (!placement.ok) { announce(`${placement.diagnostic} The item is still selected.`); return; }
+        boardRef.current = placement.board; setBoard(placement.board);
+        finishLootChoice(placement.progress,`${option.definition.name} placed. Guaranteed currency was collected separately.`);
+        return;
+      }
       const selectedStaged = boardRef.current.stagingIds.includes(selected);
       if (id) {
         if (selected !== id) { select(id); tell(''); }
@@ -280,13 +292,6 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         if (command({type:'Move',instanceId:selected,anchor:cell})) { select(''); tell('Pack rearranged. Enemy loot remains available.'); }
         return;
       }
-      const encounter = floorEncounters.find(candidate => candidate.id === pendingLootId);
-      const option = encounter && lootSelection && enemyLootOptions(encounter).find(candidate => candidate.sourceInstanceId === lootSelection);
-      if (!option) return;
-      const placement = placeEnemyLoot(progressRef.current,boardRef.current,pendingLootId,option.sourceInstanceId,cell,lootRotation);
-      if (!placement.ok) { announce(`${placement.diagnostic} The item is still selected.`); return; }
-      boardRef.current = placement.board; setBoard(placement.board);
-      finishLootChoice(placement.progress,`${option.definition.name} placed. Guaranteed currency was collected separately.`);
       return;
     }
     if (selected && boardRef.current.stagingIds.includes(selected)) {
@@ -368,7 +373,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   function focusPack() {
     const target = root.current?.querySelector<HTMLButtonElement>('.play-pack .play-board button:not([data-item-id])') ??
       root.current?.querySelector<HTMLButtonElement>('.play-pack .play-board button');
-    target?.focus({preventScroll:true});
+    target?.focus();
   }
 
   useEffect(() => {
@@ -383,12 +388,12 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         return;
       }
       if (event.key.toLowerCase() === 'r' && event.key.length === 1 && editable) {
+        if (placingLoot) { event.preventDefault(); rotateLootItem(); return; }
         const focused = document.activeElement instanceof HTMLElement
           ? document.activeElement.closest<HTMLElement>('.play-pack .play-board [data-item-id], .play-staging [data-staged-item-id]')?.dataset.itemId ??
             document.activeElement.closest<HTMLElement>('.play-staging [data-staged-item-id]')?.dataset.stagedItemId : undefined;
         const target = focused || hoveredRef.current;
         if (target) { event.preventDefault(); rotateItem(target); }
-        else if (phaseRef.current === 'loot' && lootSelection) { event.preventDefault(); rotateLootItem(); }
       }
       if (event.key.toLowerCase() === 'e' && event.key.length === 1 && (phaseRef.current === 'explore' || phaseRef.current === 'shop')) {
         if (phaseRef.current === 'shop') { changePhase('explore'); tell(''); }
@@ -408,6 +413,17 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     const frame = window.requestAnimationFrame(() => lootHeading.current?.focus({preventScroll:true}));
     return () => window.cancelAnimationFrame(frame);
   },[phase,lootSelection]);
+  useEffect(() => {
+    if (phase !== 'loot') return;
+    const frame = window.requestAnimationFrame(() => {
+      const firstOption = root.current?.querySelector('[data-loot-option]');
+      const rect = firstOption?.getBoundingClientRect();
+      if (rect && (rect.top < 0 || rect.bottom > window.innerHeight)) {
+        firstOption?.scrollIntoView({block:'nearest',behavior:'instant'});
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  },[phase]);
   useEffect(() => () => { stopHold(); if (defeatTimer.current !== undefined) window.clearTimeout(defeatTimer.current); },[]);
   useEffect(() => {
     if (!message) return;
@@ -439,7 +455,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         if (defeated) updateProgress(recordEncounterVictory(progressRef.current,defeated));
         const lootOptions = defeated ? enemyLootOptions(defeated) : [];
         if (defeated && lootOptions.length > 0) {
-          setPendingLootId(enemyId); setLootSelection(undefined); setLootRotation(0); select(''); changePhase('loot');
+          setPendingLootId(enemyId); setLootSelection(undefined); setRearrangingLootPack(false); setLootRotation(0); select(''); changePhase('loot');
           tell(`Victory · +${defeated.rewardDrachmas} guaranteed Drachmas. Choose one item from the enemy pack.`);
         } else {
           if (defeated) updateProgress(resolveEncounterLoot(progressRef.current,defeated.id));
@@ -508,10 +524,10 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const dropEncounter = pendingLootId ? floorEncounters.find(candidate => candidate.id === pendingLootId) : undefined;
   const lootOptions = dropEncounter ? enemyLootOptions(dropEncounter) : [];
   const chosenLoot = lootOptions.find(option => option.sourceInstanceId === lootSelection);
-  const lootPreviewResult = chosenLoot && lootHoverCell
+  const lootPreviewResult = placingLoot && chosenLoot && lootHoverCell
     ? applyCommand(board,{type:'Place',instance:chosenLoot.instance,anchor:lootHoverCell,rotation:lootRotation},floorContent.inventoryRegistry,floorContent.inventoryRules)
     : undefined;
-  const lootPreview = chosenLoot && lootHoverCell ? {
+  const lootPreview = placingLoot && chosenLoot && lootHoverCell ? {
     instance:chosenLoot.instance,definition:chosenLoot.definition,anchor:lootHoverCell,rotation:lootRotation,valid:Boolean(lootPreviewResult?.ok),
   } : undefined;
   const stagedItems = board.stagingIds.flatMap(instanceId => {
@@ -562,13 +578,13 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           <span aria-hidden="true">♥</span> {heroHp} / 64 HP
         </button>
         <hr/><h3>Your pack</h3>
-        <Board state={board} selected={selected} preview={lootPreview} onCell={editable ? useFightCell : undefined} onRotate={editable ? rotateItem : undefined} onItemHover={setHoveredItem} onCellHover={lootSelection ? setLootHoverCell : undefined}/>
+        <Board state={board} selected={selected} preview={lootPreview} onCell={editable ? useFightCell : undefined} onRotate={editable && !placingLoot ? rotateItem : undefined} onRotatePreview={placingLoot ? rotateLootItem : undefined} onItemHover={setHoveredItem} onCellHover={placingLoot ? setLootHoverCell : undefined}/>
         {stagedItems.length > 0 && <section className="play-staging" aria-label="Staged items, inactive in combat">
           <div className="play-staging-heading"><strong>STAGING</strong><span>Inactive · tap an item, then a pack tile</span></div>
           <div className="play-staging-items">{stagedItems.map(({instance,definition}) => {
             const art = itemBoardArtworkPath(definition.iconAssetId ?? definition.id);
             return <button key={instance.instanceId} type="button" data-staged-item-id={instance.instanceId}
-              aria-pressed={selected === instance.instanceId} aria-label={`Return ${definition.name}, Tier ${instance.tier}, from staging to the pack`}
+              disabled={!editable || placingLoot} aria-pressed={selected === instance.instanceId} aria-label={`Return ${definition.name}, Tier ${instance.tier}, from staging to the pack`}
               onClick={() => { select(instance.instanceId); announce(`${definition.name} selected. Choose a pack tile to return it.`); }}>
               {art ? <img src={asset(art)} alt="" draggable={false}/> : <span aria-hidden="true">◇</span>}
               <span>{definition.name} · T{instance.tier}</span>
@@ -654,14 +670,19 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
                   <small className="play-loot-touch-details">{inventoryItemTooltip(chosenLoot.definition,chosenLoot.instance)}</small></div>
               </div>
               <div className="play-loot-actions">
-                <button type="button" aria-label={`Rotate ${chosenLoot.definition.name}`} onClick={rotateLootItem}>Rotate ↻</button>
+                {placingLoot && <button type="button" className="play-loot-touch-rotate" aria-label={`Rotate ${chosenLoot.definition.name}`} onClick={rotateLootItem}>Rotate ↻</button>}
+                <button type="button" aria-pressed={rearrangingLootPack} onClick={() => {
+                  setRearrangingLootPack(!rearrangingLootPack);
+                  setLootHoverCell(undefined);
+                  select('');
+                }}>{rearrangingLootPack ? 'Resume loot placement' : 'Make room in pack'}</button>
                 <button type="button" onClick={focusPack}>Focus pack</button>
                 <button type="button" className="play-overlay-secondary" onClick={returnToLootChoices}>Back</button>
                 <button type="button" className="play-overlay-secondary" onClick={skipLoot}>Skip item</button>
               </div>
             </div>
-            <div className={`play-loot-preview-status${lootHoverCell ? lootPreview?.valid ? ' valid' : ' invalid' : ''}`} role="status" aria-live="polite">
-              {lootHoverCell ? lootPreview?.valid ? 'Valid placement' : 'Does not fit here' : 'Focus or hover a pack tile for placement preview'}
+            <div className={`play-loot-preview-status${lootPreview ? lootPreview.valid ? ' valid' : ' invalid' : ''}`} role="status" aria-live="polite">
+              {rearrangingLootPack ? 'Move or park your gear. Your loot is still reserved.' : lootPreview ? lootPreview.valid ? 'Valid placement' : 'Does not fit here' : 'Choose a pack tile · R or right-click rotates'}
             </div>
           </>}
         </section>}
