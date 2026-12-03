@@ -87,6 +87,12 @@
 .abce-effect-head strong { color: #d4bb8e; font: 9px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .abce-effect-grid { align-items: end; }
 .abce-effect-grid .abce-check { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; color: #a99b84; font-size: 9px; }
+.abce-synergies-heading { margin-top: 12px; padding-top: 8px; border-top: 1px solid rgba(197,155,100,.18); }
+.abce-synergies-heading small { display: block; margin-top: 2px; color: #95856d; font: 9px 'Segoe UI',sans-serif; }
+.abce-synergy-rule { border-color: rgba(99,148,133,.4); background: linear-gradient(140deg,rgba(24,43,38,.22),rgba(8,8,9,.4)); }
+.abce-synergy-grid { align-items: end; }
+.abce-rule-diagnostic { margin-top: 5px; padding: 5px 7px; color: #e4c47f; border-left: 2px solid #b68b4e; background: rgba(111,77,32,.16); font-size: 9px; }
+.abce-rule-help { margin-top: 4px; color: #8f8371; font-size: 9px; line-height: 1.4; }
 .abce-static-note { color: #8b8072; }
 .abce-footer { flex: 0 0 auto; display: flex; flex-direction: column; gap: 5px; padding: 7px 10px; border-top: 1px solid rgba(197,155,100,.26); background: rgba(8,8,9,.44); }
 .abce-validation { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; color: #b6a78f; font-size: 9px; }

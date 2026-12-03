@@ -22,7 +22,26 @@ function xorshift32(value: number): number {
  * avoids modulo bias for inclusive ranges up to 2^32 values.
  */
 export function keyedRandomInclusive(seed: number, key: string, minimum: number, maximum: number): number {
-  const span = maximum - minimum + 1;
+  if (!Number.isSafeInteger(seed) || !Number.isSafeInteger(minimum) || !Number.isSafeInteger(maximum) || maximum < minimum) {
+    throw new RangeError('Random range must be ordered safe integers.');
+  }
+  const spanBig = BigInt(maximum) - BigInt(minimum) + 1n;
+  if (spanBig > (1n << 53n)) throw new RangeError('Random range exceeds the supported exact 53-bit span.');
+  // Keep the original one-word path byte-for-byte stable for all R1B ranges.
+  if (spanBig > 0x1_0000_0000n) {
+    const sampleRange = 1n << 53n;
+    const limit = (sampleRange / spanBig) * spanBig;
+    let state = hashKey(seed, key);
+    const nextWord = (): number => {
+      state = (state + 0x9e3779b9) >>> 0;
+      return xorshift32(state);
+    };
+    while (true) {
+      const sample = (BigInt(nextWord()) << 21n) | (BigInt(nextWord()) >> 11n);
+      if (sample < limit) return Number(BigInt(minimum) + (sample % spanBig));
+    }
+  }
+  const span = Number(spanBig);
   const limit = Math.floor(0x1_0000_0000 / span) * span;
   let state = hashKey(seed, key);
   let value = xorshift32(state);

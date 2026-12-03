@@ -1,10 +1,12 @@
 import type {
   BaseCombatantStats,
+  CombatantSnapshot,
   ContentPackageInput,
   ContentRegistry,
   ValidationResult,
 } from '../../../autobattler/content';
 import type { InventoryState } from '../../../autobattler/inventory';
+import type { SynergyResolutionResult } from '../../../autobattler/synergy';
 
 export type StudioSide = 'hero' | 'opponent';
 
@@ -20,6 +22,8 @@ export interface InventoryEditorProps {
   readonly label: string;
   readonly content: ContentRegistry;
   readonly state: InventoryState;
+  readonly synergyResolution: SynergyResolutionResult;
+  readonly resolvedSnapshot?: CombatantSnapshot;
   readonly readOnly: boolean;
   readonly resetToken: number;
   readonly onStateChange: (state: InventoryState, label: string) => void;

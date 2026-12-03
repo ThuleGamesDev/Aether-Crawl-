@@ -324,3 +324,11 @@
 @media (prefers-reduced-motion: reduce) {
   .ab-studio-battle-sandbox button { transition: none; }
 }
+.ab-studio-resolved-items { width: 100%; margin-top: 5px; border-top: 1px solid rgba(193,153,98,.18); padding-top: 4px; }
+.ab-studio-resolved-items > summary { cursor: pointer; color: #d3b577; font-size: 9px; }
+.ab-studio-resolved-items > article { display: grid; gap: 2px; padding: 5px 6px; margin-top: 4px; border-left: 2px solid rgba(173,134,79,.46); background: rgba(5,6,7,.28); }
+.ab-studio-resolved-items > article > strong { color: #e6d7bd; font: 600 10px 'Spectral',Georgia,serif; }
+.ab-studio-resolved-items > article > span,.ab-studio-resolved-items > article > small { color: #ac9e86; font-size: 9px; line-height: 1.35; }
+.ab-studio-resolved-items [data-resolved-stat] { font-variant-numeric: tabular-nums; }
+.ab-studio-timer > span:first-child { display: flex; flex-direction: column; }
+.ab-studio-timer > span:first-child small { color: #c4a26f; font-size: 8px; }

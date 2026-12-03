@@ -1,8 +1,9 @@
 import { InventoryRegistry } from '../inventory';
+import { AFFINITIES, KINDS } from '../inventory';
 import {
-  BASIS_POINT_SCALE, DEFAULT_BATTLE_RULESET, DEFAULT_INVENTORY_RULES, compareStableIds, deepFreeze,
+  BASIS_POINT_SCALE, DEFAULT_BATTLE_RULESET, DEFAULT_INVENTORY_RULES, R2A_RULESET_VERSION, compareStableIds, deepFreeze,
   hasOnly, isIdentifier, isNonnegativeInteger, isPositiveInteger, isRecord, isSafeInteger, validationFailure, validationSuccess,
-  type ActionTarget, type BattleEffect, type BattleItemDefinition, type BattleItemTier,
+  type ActionTarget, type BattleEffect, type BattleItemDefinition, type BattleItemTier, type BattleSynergyRule,
   type BattleRuleset, type CombatAction, type ContentErrorCode, type ContentPackageInput,
   type DamageType, type EffectTrigger, type InventoryItemDefinition, type InventoryRules,
   type ValidationResult,
@@ -132,8 +133,34 @@ function validateRuleset(value: unknown): ValidationResult<BattleRuleset> {
   });
 }
 
-function validateTier(value: unknown, maxTier: number): ValidationResult<BattleItemTier> {
-  if (!isRecord(value) || !hasOnly(value, ['tier', 'cooldownMs', 'initialDelayMs', 'staminaCostMilli', 'passiveBonuses', 'effects']) ||
+function validateSynergy(value: unknown): ValidationResult<BattleSynergyRule> {
+  if (!isRecord(value) || !hasOnly(value, ['id', 'selector', 'recipient', 'modifier']) || !isIdentifier(value.id) ||
+      (value.recipient !== 'source' && value.recipient !== 'eachMatch') || !isRecord(value.selector) ||
+      !hasOnly(value.selector, ['geometry', 'affinity', 'kind', 'definitionId']) ||
+      !member(['adjacent', 'marked', 'global'] as const, value.selector.geometry) ||
+      (value.selector.affinity !== undefined && !member(AFFINITIES, value.selector.affinity)) ||
+      (value.selector.kind !== undefined && !member(KINDS, value.selector.kind)) ||
+      (value.selector.definitionId !== undefined && !isIdentifier(value.selector.definitionId)) ||
+      !isRecord(value.modifier) || !hasOnly(value.modifier, ['stat', 'operation', 'amountBps']) ||
+      !member(['activationRateBps', 'damageBonusBps', 'armorBonusBps', 'healingBonusBps'] as const, value.modifier.stat) ||
+      value.modifier.operation !== 'addPerMatch' || !isPositiveInteger(value.modifier.amountBps)) {
+    return validationFailure('INVALID_BATTLE_ITEM', 'Synergy rules require a stable ID, supported selector, recipient and positive nonnegative basis-point modifier.');
+  }
+  return validationSuccess({
+    id: value.id,
+    selector: {
+      geometry: value.selector.geometry,
+      ...(value.selector.affinity !== undefined && { affinity: value.selector.affinity }),
+      ...(value.selector.kind !== undefined && { kind: value.selector.kind }),
+      ...(value.selector.definitionId !== undefined && { definitionId: value.selector.definitionId }),
+    },
+    recipient: value.recipient,
+    modifier: { stat: value.modifier.stat, operation: 'addPerMatch', amountBps: value.modifier.amountBps },
+  });
+}
+
+function validateTier(value: unknown, maxTier: number, allowSynergies: boolean): ValidationResult<BattleItemTier> {
+  if (!isRecord(value) || !hasOnly(value, ['tier', 'cooldownMs', 'initialDelayMs', 'staminaCostMilli', 'passiveBonuses', 'synergies', 'effects']) ||
       !positiveInt(value.tier) || value.tier > maxTier || !Array.isArray(value.effects)) {
     return validationFailure('INVALID_BATTLE_ITEM', 'A tier requires a supported tier number and effect list.');
   }
@@ -168,6 +195,21 @@ function validateTier(value: unknown, maxTier: number): ValidationResult<BattleI
     effectIds.add(effect.value.id);
     effects.push(effect.value);
   }
+  const synergies: BattleSynergyRule[] = [];
+  const synergyIds = new Set<string>();
+  if (value.synergies !== undefined) {
+    if (!allowSynergies) return validationFailure('INVALID_BATTLE_ITEM', 'Synergy rules require the explicitly versioned R2A ruleset.');
+    if (!Array.isArray(value.synergies) || value.synergies.length > 64) {
+      return validationFailure('INVALID_BATTLE_ITEM', 'A tier may contain at most 64 synergy rules.');
+    }
+    for (const raw of value.synergies) {
+      const rule = validateSynergy(raw);
+      if (!rule.ok) return rule;
+      if (synergyIds.has(rule.value.id)) return validationFailure('INVALID_BATTLE_ITEM', 'Synergy rule IDs must be unique within an item tier.');
+      synergyIds.add(rule.value.id);
+      synergies.push(rule.value);
+    }
+  }
   const isTimed = value.cooldownMs !== undefined;
   if (!isTimed && (value.initialDelayMs !== undefined || (value.staminaCostMilli ?? 0) !== 0 || effects.length > 0)) {
     return validationFailure('INVALID_BATTLE_ITEM', 'Passive items have no timer, stamina cost, or triggered effects.');
@@ -182,18 +224,19 @@ function validateTier(value: unknown, maxTier: number): ValidationResult<BattleI
     ...(isTimed && { cooldownMs: value.cooldownMs as number, initialDelayMs: (value.initialDelayMs as number | undefined) ?? 0 }),
     staminaCostMilli: (value.staminaCostMilli as number | undefined) ?? 0,
     ...(passiveBonuses && { passiveBonuses }),
+    ...(value.synergies !== undefined && { synergies: synergies.sort((left, right) => compareStableIds(left.id, right.id)) }),
     effects: effects.sort((left, right) => compareStableIds(left.id, right.id)),
   });
 }
 
-function validateBattleItem(value: unknown, maxTier: number): ValidationResult<BattleItemDefinition> {
+function validateBattleItem(value: unknown, maxTier: number, allowSynergies: boolean): ValidationResult<BattleItemDefinition> {
   if (!isRecord(value) || !hasOnly(value, ['definitionId', 'tiers']) || !isIdentifier(value.definitionId) || !Array.isArray(value.tiers) || !value.tiers.length) {
     return validationFailure('INVALID_BATTLE_ITEM', 'A battle item requires a definition ID and explicit tier records.');
   }
   const tiers: BattleItemTier[] = [];
   const seen = new Set<number>();
   for (const raw of value.tiers) {
-    const tier = validateTier(raw, maxTier);
+    const tier = validateTier(raw, maxTier, allowSynergies);
     if (!tier.ok) return tier;
     if (seen.has(tier.value.tier)) return validationFailure('INVALID_BATTLE_ITEM', 'Tier records must be unique.');
     seen.add(tier.value.tier);
@@ -237,12 +280,21 @@ export class ContentRegistry {
     if (!rulesetResult.ok) return rulesetResult;
     const battleItems = new Map<string, BattleItemDefinition>();
     for (const raw of input.battleItems) {
-      const item = validateBattleItem(raw, inventoryRules.maxTier);
+      const item = validateBattleItem(raw, inventoryRules.maxTier, rulesetResult.value.version === R2A_RULESET_VERSION);
       if (!item.ok) return item;
       if (!canonicalInventory.has(item.value.definitionId)) {
         return validationFailure('UNKNOWN_DEFINITION', 'Battle item references an unknown inventory definition: ' + item.value.definitionId + '.');
       }
       if (battleItems.has(item.value.definitionId)) return validationFailure('DUPLICATE_DEFINITION', 'Repeated battle item ' + item.value.definitionId + '.');
+      const sourceDefinition = canonicalInventory.get(item.value.definitionId)!;
+      for (const tier of item.value.tiers) for (const rule of tier.synergies ?? []) {
+        if (rule.selector.definitionId && !canonicalInventory.has(rule.selector.definitionId)) {
+          return validationFailure('UNKNOWN_DEFINITION', 'Synergy selector references an unknown inventory definition: ' + rule.selector.definitionId + '.');
+        }
+        if (rule.selector.geometry === 'marked' && !sourceDefinition.synergyMarkers?.length) {
+          return validationFailure('INVALID_BATTLE_ITEM', 'Marked synergy rule ' + rule.id + ' requires markers on source definition ' + sourceDefinition.id + '.');
+        }
+      }
       battleItems.set(item.value.definitionId, deepFreeze(item.value));
     }
     for (const id of canonicalInventory.keys()) {

@@ -1,15 +1,16 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   ContentRegistry,
-  FIXTURE_CONTENT_INPUT,
+  R2A_FIXTURE_CONTENT_INPUT,
   type BaseCombatantStats,
   type ContentPackageInput,
 } from '../../../autobattler/content';
 import { createDefaultBaseCombatantStats, resolveCombatantSnapshot } from '../../../autobattler/build';
 import { createInventoryState, validateInventoryState } from '../../../autobattler/inventory';
+import { resolveSynergyLayout } from '../../../autobattler/synergy';
 import { classPortraits, getEnemyVisualPath } from '../../../data/assetRegistry';
 import { resolveAssetUrl } from '../../../services/assetUrl';
-import { createFixtureInventories } from '../fixtureReplay';
+import { createR2aStudioInventories } from '../fixtureReplay';
 import { InventoryEditor } from './inventory/InventoryEditor';
 import { ContentEditor } from './content/ContentEditor';
 import { BattleSandbox } from './battle/BattleSandbox';
@@ -36,15 +37,15 @@ function downloadText(filename: string, value: string, type = 'application/json'
   window.setTimeout(() => URL.revokeObjectURL(href), 0);
 }
 
-const FIXTURE_BUILDS = createFixtureInventories();
+const FIXTURE_BUILDS = createR2aStudioInventories();
 
 export function ABStudio() {
-  const initialContent = useMemo(() => ContentRegistry.create(FIXTURE_CONTENT_INPUT), []);
-  if (!initialContent.ok) throw new Error(`R1C1 fixture content is invalid: ${initialContent.diagnostic}`);
+  const initialContent = useMemo(() => ContentRegistry.create(R2A_FIXTURE_CONTENT_INPUT), []);
+  if (!initialContent.ok) throw new Error(`R2A test content is invalid: ${initialContent.diagnostic}`);
 
   const [content, setContent] = useState(initialContent.value);
-  const [appliedInput, setAppliedInput] = useState<ContentPackageInput>(() => cloneContentPackage(FIXTURE_CONTENT_INPUT));
-  const [draft, setDraft] = useState<ContentPackageInput>(() => cloneContentPackage(FIXTURE_CONTENT_INPUT));
+  const [appliedInput, setAppliedInput] = useState<ContentPackageInput>(() => cloneContentPackage(R2A_FIXTURE_CONTENT_INPUT));
+  const [draft, setDraft] = useState<ContentPackageInput>(() => cloneContentPackage(R2A_FIXTURE_CONTENT_INPUT));
   const [heroInventory, setHeroInventory] = useState(FIXTURE_BUILDS.heroInventory);
   const [opponentInventory, setOpponentInventory] = useState(FIXTURE_BUILDS.enemyInventory);
   const [heroStats, setHeroStats] = useState<BaseCombatantStats>(() => createDefaultBaseCombatantStats(initialContent.value.ruleset));
@@ -62,7 +63,7 @@ export function ABStudio() {
   const [studioPanel, setStudioPanel] = useState<StudioPanel>('battle');
   const [replayLocked, setReplayLocked] = useState(false);
   const [applyDiagnostics, setApplyDiagnostics] = useState<readonly string[]>([]);
-  const [workspaceMessage, setWorkspaceMessage] = useState('Fixture test builds loaded. No battle has been run.');
+  const [workspaceMessage, setWorkspaceMessage] = useState('R2A test builds loaded with an active Storm adjacency rule. No battle has been run.');
   const buildInputRef = useRef<HTMLInputElement>(null);
 
   const draftValidation = useMemo(() => ContentRegistry.create(draft), [draft]);
@@ -72,6 +73,15 @@ export function ABStudio() {
   const opponent: import('./contracts').StudioBuild = {
     combatantId: 'studio-gateward', label: 'Bronze Gateward', baseStats: opponentStats, inventory: opponentInventory,
   };
+
+  const heroSynergy = useMemo(() => resolveSynergyLayout(heroInventory, content), [heroInventory, content]);
+  const opponentSynergy = useMemo(() => resolveSynergyLayout(opponentInventory, content), [opponentInventory, content]);
+  const heroSnapshot = useMemo(() => resolveCombatantSnapshot({
+    combatantId: hero.combatantId, baseStats: heroStats, inventory: heroInventory,
+  }, content), [hero.combatantId, heroStats, heroInventory, content]);
+  const opponentSnapshot = useMemo(() => resolveCombatantSnapshot({
+    combatantId: opponent.combatantId, baseStats: opponentStats, inventory: opponentInventory,
+  }, content), [opponent.combatantId, opponentStats, opponentInventory, content]);
 
   const markSetupChanged = () => setSetupRevision(revision => revision + 1);
 
@@ -129,7 +139,7 @@ export function ABStudio() {
     setSeed(FIXTURE_SEED);
     setBoardResetTokens(tokens => ({ hero: tokens.hero + 1, opponent: tokens.opponent + 1 }));
     markSetupChanged();
-    setWorkspaceMessage('Both canonical R1B fixture builds, base stats and seed restored.');
+    setWorkspaceMessage('R2A test builds restored. Thunderforged Xiphos is placed beside two Storm relays.');
   };
 
   const applyContentDraft = () => {
@@ -264,7 +274,7 @@ export function ABStudio() {
     <div className={`ab-studio-layout mobile-${mobileColumn}`}>
       <section className="ab-studio-side ab-studio-hero" aria-label="Hero build">
         <CombatantCard side="hero" portrait={classPortraits.PALADIN} name="Theseus" subtitle="Ariadne’s Champion" stats={heroStats} locked={replayLocked} />
-        <InventoryEditor side="hero" label="Hero" content={content} state={heroInventory} readOnly={replayLocked} resetToken={boardResetTokens.hero}
+        <InventoryEditor side="hero" label="Hero" content={content} state={heroInventory} synergyResolution={heroSynergy} resolvedSnapshot={heroSnapshot.ok ? heroSnapshot.value : undefined} readOnly={replayLocked} resetToken={boardResetTokens.hero}
           onStateChange={(state, label) => updateInventory('hero', state, label)} onResetBoard={() => resetBoard('hero')} />
       </section>
 
@@ -305,9 +315,9 @@ export function ABStudio() {
 
       <section className="ab-studio-side ab-studio-opponent" aria-label="Opponent build">
         <CombatantCard side="opponent" portrait={getEnemyVisualPath('bronze_gateward') ?? '/assets/maze/enemies/bronze_gateward.png'} name="Bronze Gateward" subtitle="Labyrinth Guardian · Test Build" stats={opponentStats} locked={replayLocked} />
-        <InventoryEditor side="opponent" label="Opponent" content={content} state={opponentInventory} readOnly={replayLocked} resetToken={boardResetTokens.opponent}
+        <InventoryEditor side="opponent" label="Opponent" content={content} state={opponentInventory} synergyResolution={opponentSynergy} resolvedSnapshot={opponentSnapshot.ok ? opponentSnapshot.value : undefined} readOnly={replayLocked} resetToken={boardResetTokens.opponent}
           onStateChange={(state, label) => updateInventory('opponent', state, label)} onResetBoard={() => resetBoard('opponent')} />
-        <div className="ab-studio-geometry-note"><strong>AB-R2 preview</strong><span>Markers show geometric matches only; they grant no active bonus.</span></div>
+        <div className="ab-studio-geometry-note"><strong>AB-R2A · Static synergies</strong><span>Rule previews use the shared resolver. Staged items are inactive; no dynamic R2B chains are enabled.</span></div>
       </section>
     </div>
 
@@ -335,7 +345,7 @@ function CombatantCard({
         <span>HP <b>{(stats.startingHpMilli / 1000).toFixed(1)} / {(stats.maxHpMilli / 1000).toFixed(1)}</b></span>
         <span>STAMINA <b>{(stats.startingStaminaMilli / 1000).toFixed(1)} / {(stats.maxStaminaMilli / 1000).toFixed(1)}</b></span>
         <span>ARMOR <b>{(stats.startingArmorMilli / 1000).toFixed(1)}</b></span>
-        <span>RATE <b>{(stats.activationRateBps / 100).toFixed(2)}%</b></span>
+        <span>BASE RATE <b>{(stats.activationRateBps / 100).toFixed(2)}%</b></span>
       </div>
     </div>
   </article>;

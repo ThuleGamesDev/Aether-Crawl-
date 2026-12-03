@@ -5,7 +5,7 @@ import {
   type InventoryState,
   type Rotation,
 } from '../../autobattler/inventory';
-import { FIXTURE_CONTENT } from '../../autobattler/content';
+import { FIXTURE_CONTENT, R2A_FIXTURE_CONTENT } from '../../autobattler/content';
 import {
   createBattleSpec,
   createDefaultBaseCombatantStats,
@@ -109,6 +109,25 @@ function buildInventory(
 export function createFixtureInventories(): FixtureInventories {
   const content = requireValue(FIXTURE_CONTENT, 'R1B fixture content');
   const heroInventory = buildInventory(content, HERO_PLACEMENTS, HERO_STAGING, [{ x: 5, y: 0 }, { x: 5, y: 3 }]);
+  const enemyInventory = buildInventory(content, ENEMY_PLACEMENTS, []);
+  return Object.freeze({ content, heroInventory, enemyInventory });
+}
+
+/** Creates a compact deterministic R2A studio setup with an active, inspectable storm rule. */
+export function createR2aStudioInventories(): FixtureInventories {
+  const content = requireValue(R2A_FIXTURE_CONTENT, 'R2A fixture content');
+  const heroInventory = buildInventory(content, [
+    { instanceId: 'storm-xiphos', definitionId: 'thunderforged_xiphos', x: 0, y: 0, rotation: 0 },
+    { instanceId: 'relay-north', definitionId: 'aeolus_relay', x: 1, y: 0 },
+    { instanceId: 'relay-center', definitionId: 'aeolus_relay', x: 1, y: 1 },
+    { instanceId: 'hero-aspis', definitionId: 'bronze_aspis', x: 3, y: 0 },
+    { instanceId: 'hero-ember', definitionId: 'ember_wand', x: 4, y: 2, rotation: 0 },
+  ], [
+    { instanceId: 'hero-standard', definitionId: 'war_standard', x: 1, y: 3 },
+    { instanceId: 'hero-laurel', definitionId: 'laurel_of_apollo', x: 2, y: 0 },
+    { instanceId: 'ambrosia', definitionId: 'ambrosia_flask', x: 5, y: 4 },
+    { instanceId: 'restorative-draught', definitionId: 'restorative_draught', x: 5, y: 3 },
+  ]);
   const enemyInventory = buildInventory(content, ENEMY_PLACEMENTS, []);
   return Object.freeze({ content, heroInventory, enemyInventory });
 }

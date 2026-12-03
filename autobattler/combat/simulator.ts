@@ -1,11 +1,12 @@
 import {
-  BASIS_POINT_SCALE, canonicalJson, compareStableIds, deepFreeze,
+  BASIS_POINT_SCALE, R2A_RULESET_VERSION, canonicalJson, compareStableIds, deepFreeze,
   type ActionTarget, type BattleEffect, type BattleSpec, type CombatAction, type CombatantSnapshot,
   type ResolvedBattleItem, type ValidationResult,
 } from '../content/model';
 import type { ContentRegistry } from '../content/registry';
 import { validateBattleSpec } from '../build/resolver';
 import { keyedRandomInclusive } from './rng';
+import { resolveEffectiveCooldownMs } from './cooldown';
 import type {
   ActiveStatusState, BattleEvent, BattleOutcome, BattleResult, BattleSimulationResult, CombatantEndState,
   EventPhase, EventSource, EventType, ItemBattleStats, SimulationErrorCode,
@@ -929,9 +930,24 @@ class BattleEngine {
     const currentModifiers = [...target.modifiers.values()].filter(modifier => modifier.key !== key).map(modifier => modifier.amountBps);
     const totalRate = this.safeSum([target.snapshot.resolvedStats.activationRateBps, ...currentModifiers, action.amountBps], pending.source);
     if (totalRate === undefined) return;
-    if (totalRate <= -BASIS_POINT_SCALE) {
+    const usesSpatialSynergies = this.spec.rulesetVersion === R2A_RULESET_VERSION;
+    if (!usesSpatialSynergies && totalRate <= -BASIS_POINT_SCALE) {
       this.fail('INVALID_RUNTIME_STATE', 'Activation-rate modifiers produced a nonpositive cooldown denominator.', pending.source);
       return;
+    }
+    if (usesSpatialSynergies) {
+      for (const item of target.itemById.values()) {
+        if (item.cooldownMs === undefined) continue;
+        const itemRate = this.safeSum([
+          totalRate,
+          item.synergyBonuses?.activationRateBps ?? 0,
+        ], this.itemSource(target.snapshot.combatantId, item));
+        if (itemRate === undefined) return;
+        if (itemRate <= -BASIS_POINT_SCALE) {
+          this.fail('INVALID_RUNTIME_STATE', 'Activation-rate modifiers produced a nonpositive item cooldown denominator.', this.itemSource(target.snapshot.combatantId, item));
+          return;
+        }
+      }
     }
     const applied = this.emit({
       phase, type: 'modifierApplied', source: pending.source, targetCombatantId: target.snapshot.combatantId,
@@ -941,10 +957,14 @@ class BattleEngine {
     if (applied) target.modifiers.set(key, { ...candidate, appliedEventId: applied.eventId });
   }
 
-  private resolveActivationRate(actor: RuntimeActor, source?: EventSource): number | undefined {
-    const rate = this.safeSum([actor.snapshot.resolvedStats.activationRateBps, ...[...actor.modifiers.values()].map(modifier => modifier.amountBps)], source);
+  private resolveActivationRate(actor: RuntimeActor, source?: EventSource, itemLocalRateBps = 0): number | undefined {
+    const rate = this.safeSum([
+      actor.snapshot.resolvedStats.activationRateBps,
+      ...[...actor.modifiers.values()].map(modifier => modifier.amountBps),
+      itemLocalRateBps,
+    ], source);
     if (rate === undefined) return undefined;
-    if (rate <= -BASIS_POINT_SCALE) {
+    if (this.spec.rulesetVersion !== R2A_RULESET_VERSION && rate <= -BASIS_POINT_SCALE) {
       this.fail('INVALID_RUNTIME_STATE', 'Activation-rate total produced a nonpositive cooldown denominator.', source);
       return undefined;
     }
@@ -953,17 +973,20 @@ class BattleEngine {
 
   private effectiveCooldown(actor: RuntimeActor, item: ResolvedBattleItem): number | undefined {
     if (item.cooldownMs === undefined) return undefined;
-    const rate = this.resolveActivationRate(actor, this.itemSource(actor.snapshot.combatantId, item));
+    const source = this.itemSource(actor.snapshot.combatantId, item);
+    const rate = this.resolveActivationRate(actor, source);
     if (rate === undefined) return undefined;
-    const numerator = BigInt(item.cooldownMs) * BigInt(BASIS_POINT_SCALE);
-    const denominator = BigInt(BASIS_POINT_SCALE) + BigInt(rate);
-    const rounded = (numerator + denominator - 1n) / denominator;
-    const number = safeNumber(rounded);
-    if (number === undefined) {
-      this.fail('ARITHMETIC_OVERFLOW', 'Cooldown calculation exceeded safe integer milliseconds.', this.itemSource(actor.snapshot.combatantId, item));
+    const cooldown = resolveEffectiveCooldownMs(
+      item.cooldownMs,
+      rate,
+      item.synergyBonuses?.activationRateBps ?? 0,
+      this.rules.minCooldownMs,
+    );
+    if (!cooldown.ok) {
+      this.fail(cooldown.code === 'ARITHMETIC_OVERFLOW' ? 'ARITHMETIC_OVERFLOW' : 'INVALID_RUNTIME_STATE', cooldown.diagnostic, source);
       return undefined;
     }
-    return Math.max(this.rules.minCooldownMs, number);
+    return cooldown.value;
   }
 
   private checkTerminal(): void {
