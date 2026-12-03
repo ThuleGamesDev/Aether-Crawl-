@@ -186,6 +186,14 @@ async function run() {
   const saveBefore = await page.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter(key => /maze_of_the_minotaur|aether_save|aether_fps|aether_crawl_fps/i.test(key)).sort().map(key => [key, localStorage.getItem(key)])));
   assert.equal(await page.getByRole('button', { name: 'Play Autobattler Demo' }).count(), 1, 'The demo must have a normal, visible main-menu entry.');
   await beginDemo(page);
+  const turnLeftControl=page.locator('.play-controls [data-motion="turn-left"]');
+  await turnLeftControl.hover();
+  await page.mouse.down(); await wait(470); await page.mouse.up();
+  assert.equal((await page.locator('.play-compass').innerText()).trim(),'← West · 1,1',
+    'Holding a movement control must repeat whole quarter-turns.');
+  await page.keyboard.press('d'); await page.keyboard.press('d');
+  assert.equal((await page.locator('.play-compass').innerText()).trim(),'→ East · 1,1');
+  await wait(220);
   const kopisArt = page.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]');
   assert.equal(await page.locator('.play-pack .ab-item-board-art').count(), 1, 'The hero item must render one full-footprint illustration.');
   await capture(page, '01a-kopis-before-rotation.png');
