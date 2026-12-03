@@ -38,10 +38,70 @@ async function capture(page,name) {
   await page.screenshot({path:filename,fullPage:true,animations:'disabled'});
   return filename;
 }
-async function enterDemo(page) {
+async function canvasHash(page) {
+  return page.locator('.play-scene canvas').evaluate(canvas=>{
+    let hash=2166136261; const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+    for(let i=0;i<pixels.length;i++)hash=Math.imul(hash^pixels[i],16777619);
+    return hash>>>0;
+  });
+}
+async function enterDemo(page,kit='kopis',choiceScreenshot) {
   await page.getByRole('button',{name:'Play Autobattler Demo'}).click();
   await page.locator('.play04').waitFor({state:'visible',timeout:10_000});
   await page.getByRole('heading',{name:'The Gatekeeper’s Floor'}).waitFor({state:'visible'});
+  await page.locator('.play04[data-floor-phase="start-kit"]').waitFor({state:'visible'});
+  assert.equal(await page.locator('.play-start-kits button[data-start-kit]').count(),3,'The run must present the three explicit starting loadouts before movement.');
+  if(choiceScreenshot){
+    await page.locator('.play-scene canvas').waitFor({state:'visible'});
+    await page.waitForFunction(()=>Object.values(window.__abPlay04DrawSources??{}).some(entry=>entry.calls>0),null,{timeout:10_000});
+    await capture(page,choiceScreenshot);
+  }
+  await page.locator(`.play-start-kits button[data-start-kit="${kit}"]`).click();
+  await page.waitForFunction(expected=>document.querySelector('.play04')?.getAttribute('data-floor-phase')==='explore' && document.querySelector('.play04')?.getAttribute('data-start-gear')===expected,kit,{timeout:5_000});
+}
+async function verifyWorldTexturesAndItem(page) {
+  await page.locator('.play-scene canvas').waitFor({state:'visible'});
+  await wait(250);
+  const drawNames=await page.evaluate(()=>Object.keys(window.__abPlay04DrawSources??{}).map(source=>new URL(source).pathname.split('/').pop()));
+  const missingTextures=['minoan_wall_a.png','minoan_wall_b.png','minoan_floor.png','minoan_ceiling.png'].filter(name=>!drawNames.includes(name));
+  assert.deepEqual(missingTextures,[],`Merged Palace PNGs must reach the world/offscreen render paths; seen: ${drawNames.join(', ')}`);
+  const render=await page.locator('.play-scene canvas').evaluate(canvas=>{
+    const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+    const colors=new Set(); let nonBlack=0;
+    for(let i=0;i<pixels.length;i+=28){colors.add(`${pixels[i]}:${pixels[i+1]}:${pixels[i+2]}`);if(pixels[i]+pixels[i+1]+pixels[i+2]>12)nonBlack++;}
+    return {width:canvas.width,height:canvas.height,colors:colors.size,nonBlack,drawSources:window.__abPlay04DrawSources};
+  });
+  assert.deepEqual([render.width,render.height],[560,360],'The world canvas is at the expected production dimensions.');
+  assert.ok(render.colors>100 && render.nonBlack>1000,'The world canvas must contain visible rendered texture detail.');
+  for(const [filename,target] of [['minoan_wall_a.png','world'],['minoan_wall_b.png','world'],['minoan_floor.png','offscreen'],['minoan_ceiling.png','offscreen']]){
+    const entry=Object.entries(render.drawSources).find(([source])=>new URL(source).pathname.endsWith(filename));
+    assert.ok(entry,`${filename} must be drawn into the production scene.`);
+    assert.ok(entry[1].targets.includes(target),`${filename} must reach the ${target} canvas path.`);
+    assert.ok(new URL(entry[0]).pathname.startsWith(base),`${filename} must respect hosting prefix ${base}.`);
+  }
+  const item=await page.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"] img').evaluate(image=>({src:image.currentSrc,naturalWidth:image.naturalWidth,naturalHeight:image.naturalHeight,complete:image.complete}));
+  assert.deepEqual([item.naturalWidth,item.naturalHeight],[128,256],'The merged Kopis PNG must decode at the normalized 1×2 footprint size.');
+  assert.ok(item.complete && new URL(item.src).pathname.startsWith(base),'The item PNG must decode at the root or requested subpath asset URL.');
+  const wallURLs=['minoan_wall_a.png','minoan_wall_b.png'].map(filename=>Object.keys(render.drawSources).find(url=>new URL(url).pathname.endsWith(filename)));
+  const edges=await page.evaluate(async urls=>{
+    const tiles=await Promise.all(urls.map(async url=>{const image=new Image();image.src=url;await image.decode();const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0);return ctx.getImageData(0,0,canvas.width,canvas.height);}));
+    const result=[];
+    for(const [i,a] of tiles.entries())for(const [j,b] of tiles.entries()){
+      if(a.width!==b.width||a.height!==b.height)throw new Error('Wall PNG dimensions differ.');
+      let horizontal=0,vertical=0;
+      for(let y=0;y<a.height;y++)for(let c=0;c<4;c++)horizontal+=Math.abs(a.data[(y*a.width+a.width-1)*4+c]-b.data[y*b.width*4+c]);
+      for(let x=0;x<a.width;x++)for(let c=0;c<4;c++)vertical+=Math.abs(a.data[((a.height-1)*a.width+x)*4+c]-b.data[x*4+c]);
+      result.push({left:i,right:j,horizontal,vertical});
+    }
+    return result;
+  },wallURLs);
+  assert.equal(edges.length,4,'All A→A, A→B, B→A and B→B wall transitions are checked.');
+  for(const edge of edges){
+    assert.equal(edge.horizontal,0,`Horizontal wall edge must be seamless: ${JSON.stringify(edge)}`);
+    assert.equal(edge.vertical,0,`Vertical wall edge must be seamless: ${JSON.stringify(edge)}`);
+  }
+  await wait(120);
+  return {render:{width:render.width,height:render.height,colors:render.colors,nonBlack:render.nonBlack},item,edges};
 }
 async function move(page,motion,expected) {
   await page.locator(`.play-controls [data-motion="${motion}"]`).click();
@@ -51,6 +111,52 @@ async function blockedMove(page,motion,message,expectedCompass) {
   await page.locator(`.play-controls [data-motion="${motion}"]`).click();
   await page.locator('.play-status').getByText(message).waitFor({state:'visible',timeout:3_000});
   assert.equal((await page.locator('.play-compass').innerText()).trim(),expectedCompass,'Blocked movement must stay on its current tile.');
+}
+async function rotateAndCheckInputScope(page) {
+  const item=page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first();
+  await page.locator('.play01').focus();
+  let reached=false;
+  for(let index=0;index<40;index++){
+    await page.keyboard.press('Tab');
+    if(await page.evaluate(()=>document.activeElement?.getAttribute('data-item-id')==='bronze_kopis'&&Boolean(document.activeElement.closest('.play-pack')))){reached=true;break;}
+  }
+  assert.ok(reached,'Keyboard focus must reach the hero inventory item.');
+  assert.match(await item.evaluate(element=>getComputedStyle(element,'::after').content),/Bronze Kopis/,'Focused items expose their detail tooltip.');
+  await page.keyboard.press('r');
+  assert.equal(await page.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]').getAttribute('data-rotation'),'1','R rotates the focused item.');
+  assert.equal(await page.locator('.play-touch-rotate').isVisible(),false,'Desktop has no persistent touch rotation button.');
+  await item.click({button:'right'});
+  assert.equal(await page.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]').getAttribute('data-rotation'),'2','Right-click rotates the item.');
+  await page.locator('.play-controls [data-motion="forward"]').focus();
+  await item.hover();
+  await page.keyboard.press('r');
+  assert.equal(await page.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]').getAttribute('data-rotation'),'3','R rotates the hovered item after focus leaves the board.');
+  await page.keyboard.press('r');
+  assert.equal(await page.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]').getAttribute('data-rotation'),'0','Four turns restore the canonical orientation.');
+  const scope=await page.evaluate(()=>{
+    const field=document.createElement('input');document.body.appendChild(field);field.focus();
+    const events=['r','ArrowUp','r'].map((key,index)=>{const event=new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,ctrlKey:index===2});field.dispatchEvent(event);return event.defaultPrevented;});
+    const outside=document.querySelector('.play01 h1');const context=new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2});outside.dispatchEvent(context);field.remove();return {events,contextPrevented:context.defaultPrevented};
+  });
+  assert.deepEqual(scope.events,[false,false,false],'Form fields and browser or OS shortcuts keep their default key handling.');
+  assert.equal(scope.contextPrevented,false,'Context menus outside the inventory remain available.');
+  const empty=page.locator('.play-pack .play-board button:not([data-item-id])').first();
+  assert.equal(await empty.evaluate(element=>element.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}))),true,'Empty pack cells keep the normal context menu.');
+}
+async function checkReducedMotion(page) {
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const before=await canvasHash(page);
+  await page.locator('.play-controls [data-motion="forward"]').click();
+  await wait(35);
+  const immediate=await canvasHash(page);
+  await wait(160);
+  const settled=await canvasHash(page);
+  assert.notEqual(immediate,before,'Reduced-motion movement still draws the next tile.');
+  assert.equal(immediate,settled,'Reduced-motion movement skips camera interpolation.');
+  await page.locator('.play-controls [data-motion="back"]').click();
+  await page.waitForFunction(()=>document.querySelector('.play-compass')?.innerText.trim()==='→ East · 1,5');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  return {before,immediate,settled};
 }
 async function collectLoot(page,itemName) {
   await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
@@ -75,6 +181,95 @@ async function fightAndLoot(page,itemName,screenshotName) {
   if(screenshotName)await capture(page,screenshotName);
   await collectLoot(page,itemName);
 }
+async function southFirstRun(page) {
+  await enterDemo(page,'aspis','00-start-kit-choice.png');
+  assert.equal(await page.locator('.play04').getAttribute('data-cleared'),'','A fresh South run starts with no cleared North encounter.');
+  await move(page,'forward','→ East · 2,5');
+  await move(page,'forward','→ East · 3,5');
+  await page.getByText(/Tier III Bronze Xiphos/).waitFor({state:'visible'});
+  await move(page,'turn-right','↓ South · 3,5');
+  await move(page,'forward','↓ South · 3,6');
+  await move(page,'forward','↓ South · 3,7');
+  await move(page,'turn-left','→ East · 3,7');
+  await move(page,'forward','→ East · 4,7');
+  assert.equal(await page.locator('.play04').getAttribute('data-start-gear'),'aspis');
+  assert.equal(await page.locator('.play04').getAttribute('data-cleared'),'','The first fight is the South Gateward, without a prior North victory.');
+  await capture(page,'17-fresh-run-south-visible-gateward.png');
+  await fightAndLoot(page,'Venom Fang');
+  const run=page.locator('.play04');
+  assert.ok((await run.getAttribute('data-cleared')).includes('south-gateward'));
+  assert.ok(!(await run.getAttribute('data-cleared')).includes('north-raider'));
+  assert.equal(await run.getAttribute('data-threads'),'5');
+  assert.equal(await run.getAttribute('data-drachmas'),'30','South awards 20 Drachmas without first clearing North.');
+  assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP');
+  await capture(page,'18-fresh-run-south-victory-and-loot.png');
+}
+
+async function inconclusiveRetryRun(page) {
+  await enterDemo(page,'kopis');
+  await move(page,'forward','→ East · 2,5');
+  await move(page,'forward','→ East · 3,5');
+  await move(page,'turn-left','↑ North · 3,5');
+  await move(page,'forward','↑ North · 3,4');
+  await move(page,'forward','↑ North · 3,3');
+  await move(page,'turn-right','→ East · 3,3');
+  await move(page,'forward','→ East · 4,3');
+  await page.getByRole('button',{name:'Fight',exact:true}).click();
+  await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
+  await page.getByRole('heading',{name:'Bronze Xiphos',exact:true}).waitFor({state:'visible'});
+  await page.locator('.play-pack .play-board button[data-cell="2,0"]').click();
+  await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
+  assert.equal(await page.locator('.play-pack .play-board button[data-item-id="north-xiphos"]').count(),3,'The Tier III Xiphos is placed at its actual (2,0) footprint.');
+  await move(page,'forward','→ East · 5,3');
+  await move(page,'forward','→ East · 6,3');
+  await move(page,'forward','→ East · 7,3');
+  await move(page,'turn-right','↓ South · 7,3');
+  await move(page,'forward','↓ South · 7,4');
+  await move(page,'forward','↓ South · 7,5');
+  await move(page,'turn-left','→ East · 7,5');
+  await move(page,'forward','→ East · 8,5');
+  await move(page,'forward','→ East · 9,5'); // Charon is intentionally skipped.
+  assert.equal(await page.getByRole('button',{name:'Talk to Charon'}).count(),1);
+  assert.equal(await page.locator('.play04').getAttribute('data-purchases'),'');
+  await page.getByRole('button',{name:'Fight',exact:true}).click();
+  await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
+  assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP','The Vault victory restores full HP before the final encounter.');
+  await page.getByRole('button',{name:'Decline loot'}).click();
+  await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
+  assert.deepEqual((await page.locator('.play04').getAttribute('data-cleared')).split(',').sort(),['north-raider','vault-plunderer']);
+  assert.deepEqual((await page.locator('.play04').getAttribute('data-claimed')).split(',').sort(),['north-raider','vault-plunderer']);
+  assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'24');
+  await move(page,'forward','→ East · 10,5');
+  await move(page,'forward','→ East · 11,5');
+  const fightsBefore=await page.locator('.play-pack .play-board button[data-item-id]').count();
+  await page.getByRole('button',{name:'Fight',exact:true}).click();
+  await page.locator('.play04[data-floor-phase="battle-problem"]').waitFor({state:'visible',timeout:20_000});
+  const stopped=page.locator('.play04');
+  assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP','A draw restores the valid pre-fight HP rather than storing zero.');
+  assert.equal(await stopped.getAttribute('data-threads'),'5','An inconclusive result spends no Thread.');
+  assert.deepEqual((await stopped.getAttribute('data-cleared')).split(',').sort(),['north-raider','vault-plunderer']);
+  assert.deepEqual((await stopped.getAttribute('data-claimed')).split(',').sort(),['north-raider','vault-plunderer']);
+  assert.equal(await stopped.getAttribute('data-drachmas'),'24','An inconclusive result grants no reward.');
+  assert.equal(await page.locator('.play-pack .play-board button[data-item-id]').count(),fightsBefore,'An inconclusive result does not change the inventory.');
+  await capture(page,'19-gatekeeper-draw-safe-retry.png');
+  for(const [attempt,expected] of [[1,'draw'],[2,'victory']]){
+    await page.getByRole('button',{name:'Retry battle'}).click();
+    if(expected==='draw'){
+      await page.locator('.play04[data-floor-phase="battle-problem"]').waitFor({state:'visible',timeout:20_000});
+      assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP');
+      assert.equal(await stopped.getAttribute('data-threads'),'5');
+      assert.equal(await stopped.getAttribute('data-drachmas'),'24');
+      assert.ok(!(await stopped.getAttribute('data-cleared')).includes('floor-guardian'));
+    }else{
+      await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible',timeout:20_000});
+      assert.ok((await stopped.getAttribute('data-cleared')).includes('floor-guardian'),'Only the actual winning retry records the Gatekeeper.');
+      assert.equal(await stopped.getAttribute('data-threads'),'5');
+      assert.equal(await stopped.getAttribute('data-drachmas'),'24');
+      assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP');
+      await capture(page,'20-gatekeeper-retry-victory.png');
+    }
+  }
+}
 async function makeSafeRoute(page,photos=true) {
   await capture(page,'00-floor-entry.png');
   assert.equal(await page.locator('.play-map [data-map-cell="5,3"].map-foe').count(),1,'The north route enemy must appear on the minimap tile.');
@@ -92,6 +287,7 @@ async function makeSafeRoute(page,photos=true) {
   await move(page,'forward','→ East · 4,3');
   await blockedMove(page,'forward','blocks the passage','→ East · 4,3');
   await page.locator('.play-scene canvas').waitFor({state:'visible'});
+  await capture(page,'22-wall-and-item-assets-rendered.png');
   await fightAndLoot(page,'Bronze Xiphos',photos?'02-safe-route-raider-and-loot.png':undefined);
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'18');
   await move(page,'forward','→ East · 5,3');
@@ -251,7 +447,7 @@ async function checkpointPersistenceRun(page) {
   await page.getByRole('button',{name:'Leave Charon'}).click();
 }
 async function riskThreadRun(page) {
-  await enterDemo(page);
+  await enterDemo(page,'kopis');
   await capture(page,'08-risk-route-start.png');
   for(let loss=1;loss<=5;loss++) {
     await reachRiskEncounter(page);
@@ -260,7 +456,26 @@ async function riskThreadRun(page) {
       await page.locator('.play04[data-floor-phase="defeat"]').waitFor({state:'visible',timeout:15_000});
       assert.equal(await page.locator('.play04').getAttribute('data-threads'),String(5-loss),`Defeat ${loss} must spend exactly one Thread node.`);
       if(loss===1)await capture(page,'09-first-thread-loss.png');
-      await page.waitForFunction(()=>document.querySelector('.play04')?.getAttribute('data-floor-phase')==='explore' && document.querySelector('.play-compass')?.innerText.trim()==='→ East · 1,5',null,{timeout:5_000});
+      await wait(250); // Let the last ordinary tile step finish before measuring the return.
+      const beforeTeleport=await canvasHash(page);
+      if(loss===1)assert.equal(await page.locator('.play-scene canvas').getAttribute('data-camera-tile'),'4,7');
+      await page.evaluate(()=>{
+        const canvas=document.querySelector('.play-scene canvas');
+        window.__abPlay04CameraTiles=[];
+        window.__abPlay04CameraObserver=new MutationObserver(()=>window.__abPlay04CameraTiles.push(canvas.dataset.cameraTile));
+        window.__abPlay04CameraObserver.observe(canvas,{attributes:true,attributeFilter:['data-camera-tile']});
+      });
+      await page.waitForFunction(expected=>document.querySelector('.play04')?.getAttribute('data-floor-phase')==='explore' && document.querySelector('.play-compass')?.innerText.trim()==='→ East · 1,5' && document.querySelector('.play04')?.getAttribute('data-teleport-token')===String(expected) && document.querySelector('.play-scene canvas')?.dataset.cameraTile==='1,5',loss,{timeout:5_000});
+      const firstReturnFrame=await canvasHash(page);
+      await wait(220);
+      if(loss===1){
+        const settledReturn=await canvasHash(page);
+        const cameraTiles=await page.evaluate(()=>{window.__abPlay04CameraObserver.disconnect();return window.__abPlay04CameraTiles;});
+        assert.deepEqual(cameraTiles,['1,5'],'Checkpoint camera goes directly from tile 4,7 to 1,5 without crossing wall tile 2,6.');
+        assert.notEqual(firstReturnFrame,beforeTeleport,'Checkpoint return must redraw from its previous position.');
+        assert.equal(firstReturnFrame,settledReturn,'The first rendered checkpoint frame is already settled; it does not interpolate through the intervening wall.');
+        await capture(page,'21-checkpoint-return-snap.png');
+      }
       assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP','Thread return restores full HP.');
       assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'10','Failed battles cannot award Drachmas.');
     } else {
@@ -271,6 +486,8 @@ async function riskThreadRun(page) {
     }
   }
   await page.getByRole('button',{name:'Restart Floor 1'}).click();
+  await page.locator('.play04[data-floor-phase="start-kit"]').waitFor({state:'visible'});
+  await page.locator('.play-start-kits button[data-start-kit="kopis"]').click();
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
   assert.equal(await page.locator('.play04').getAttribute('data-threads'),'5');
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'10');
@@ -282,12 +499,7 @@ async function riskThreadRun(page) {
 async function createContext() {
   return browser.newContext({viewport:{width:1560,height:980},deviceScaleFactor:1});
 }
-
-async function run() {
-  const errors=[]; const badResponses=[];
-  const origin=await startServer();
-  browser=await chromium.launch({executablePath,headless:true,args:['--no-sandbox']});
-  const context=await createContext();
+async function instrumentContext(context) {
   await context.addInitScript(()=>{
     localStorage.setItem('maze_of_the_minotaur_fps_r2a_save_v2','{"isolationFixture":"current-save"}');
     localStorage.setItem('aether_crawl_fps_r1_save_v1','{"isolationFixture":"legacy-save"}');
@@ -295,12 +507,23 @@ async function run() {
     const draw=CanvasRenderingContext2D.prototype.drawImage;
     CanvasRenderingContext2D.prototype.drawImage=function(image,...args){
       const source=image instanceof HTMLImageElement?image.currentSrc||image.src:'';
-      if(source && this.canvas.getAttribute('aria-label')==='First-person labyrinth') {
-        const evidence=window.__abPlay04DrawSources[source]??={calls:0}; evidence.calls++;
+      const worldCanvas=this.canvas.getAttribute('aria-label')==='First-person labyrinth';
+      const registeredSurface=source.includes('/assets/maze/static_art/surfaces/');
+      if(source&&(worldCanvas||registeredSurface)){
+        const evidence=window.__abPlay04DrawSources[source]??={calls:0,targets:[]};evidence.calls++;
+        const target=worldCanvas?'world':'offscreen';if(!evidence.targets.includes(target))evidence.targets.push(target);
       }
       return draw.call(this,image,...args);
     };
   });
+}
+
+async function run() {
+  const errors=[]; const badResponses=[];
+  const origin=await startServer();
+  browser=await chromium.launch({executablePath,headless:true,args:['--no-sandbox']});
+  const context=await createContext();
+  await instrumentContext(context);
   const page=await context.newPage();
   page.on('pageerror',error=>errors.push(`pageerror: ${error.message}`));
   page.on('console',message=>{if(message.type()==='error')errors.push(`console: ${message.text()}`);});
@@ -309,17 +532,27 @@ async function run() {
   await page.goto(`${origin}${base}`,{waitUntil:'networkidle'});
   await page.getByRole('heading',{name:/MAZE OF THE MINOTAUR/}).waitFor({state:'visible'});
   const saveBefore=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(key=>/maze_of_the_minotaur|aether_save|aether_fps|aether_crawl_fps/i.test(key)).sort().map(key=>[key,localStorage.getItem(key)])));
-  await enterDemo(page);
+  await southFirstRun(page);
+  await page.getByRole('button',{name:'Main menu'}).click();
+  await page.getByRole('button',{name:'Play Autobattler Demo'}).waitFor({state:'visible'});
+  await enterDemo(page,'kopis');
   await page.locator('.play-scene canvas').waitFor({state:'visible'});
   await page.waitForFunction(()=>Object.values(window.__abPlay04DrawSources??{}).some(entry=>entry.calls>0),null,{timeout:10_000});
+  await rotateAndCheckInputScope(page);
+  const reducedMotion=await checkReducedMotion(page);
+  await page.locator('.play-scene canvas').waitFor({state:'visible'});
   assert.ok(await page.locator('.thread-track .thread-node.available').count()===5,'Five Ariadne Thread nodes are shown at run start.');
   assert.equal(await page.locator('.play-map [data-map-cell="14,5"].floor-exit').count(),1,'The map marks the floor exit.');
   await makeSafeRoute(page,true);
+  const textureEvidence=await verifyWorldTexturesAndItem(page);
   await page.getByRole('button',{name:'Main menu'}).click();
   await page.getByRole('button',{name:'Play Autobattler Demo'}).waitFor({state:'visible'});
   const saveAfter=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(key=>/maze_of_the_minotaur|aether_save|aether_fps|aether_crawl_fps/i.test(key)).sort().map(key=>[key,localStorage.getItem(key)])));
   assert.deepEqual(saveAfter,saveBefore,'The floor run must not write, migrate or clear FPS saves.');
   await checkpointPersistenceRun(page);
+  await page.getByRole('button',{name:'Main menu'}).click();
+  await page.getByRole('button',{name:'Play Autobattler Demo'}).waitFor({state:'visible'});
+  await inconclusiveRetryRun(page);
   await page.getByRole('button',{name:'Main menu'}).click();
   await page.getByRole('button',{name:'Play Autobattler Demo'}).waitFor({state:'visible'});
   await riskThreadRun(page);
@@ -332,6 +565,11 @@ async function run() {
   mobile.on('response',response=>{if(response.status()>=400)badResponses.push(`${response.status()} ${response.url()}`);});
   await mobile.goto(`${origin}${base}`,{waitUntil:'networkidle'});
   await enterDemo(mobile);
+  const mobileKopis=mobile.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first();
+  await mobileKopis.tap();
+  assert.ok(await mobile.locator('.play-touch-rotate').isVisible(),'Mobile exposes a visible rotation control after selecting an item.');
+  await mobile.locator('.play-touch-rotate').tap();
+  assert.equal(await mobile.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]').getAttribute('data-rotation'),'1','Touch rotation changes the item orientation.');
   await mobile.locator('.play-controls [data-motion="forward"]').tap();
   await mobile.locator('.play-controls [data-motion="forward"]').tap();
   assert.equal((await mobile.locator('.play-compass').innerText()).trim(),'→ East · 3,5','Touch movement reaches the floor fork in discrete tiles.');
@@ -353,6 +591,7 @@ async function run() {
 
   // Run the complete safe path against the Vite production bundle mounted below a hosting subpath.
   const subContext=await createContext();
+  await instrumentContext(subContext);
   const subPage=await subContext.newPage();
   subPage.on('pageerror',error=>errors.push(`subpath pageerror: ${error.message}`));
   subPage.on('console',message=>{if(message.type()==='error')errors.push(`subpath console: ${message.text()}`);});
@@ -361,13 +600,15 @@ async function run() {
   await subPage.getByRole('heading',{name:/MAZE OF THE MINOTAUR/}).waitFor({state:'visible'});
   await enterDemo(subPage);
   await makeSafeRoute(subPage,false);
+  const subpathTextures=await verifyWorldTexturesAndItem(subPage);
   await subContext.close();
 
   assert.deepEqual(errors,[],'Production-browser runs should not emit runtime, console or request errors.');
   assert.deepEqual(badResponses,[],'Root and subpath production assets should load without HTTP errors.');
-  console.log(JSON.stringify({base,rootRoute:'safe passage → Charon → Tomb Plunderer → Bronze Gatekeeper → floor exit',
+  console.log(JSON.stringify({base,freshSouth:'Aspis II → South Gateward → Venom Fang (North not fought)',rootRoute:'safe passage → Charon → Tomb Plunderer → Bronze Gatekeeper → floor exit',
     subpathRoute:'safe passage → Charon → Tomb Plunderer → Bronze Gatekeeper → floor exit',riskRoute:'five true defeats → zero Threads → fresh restart',mobile:mobileLayout,
-    fpsSaveKeys:Object.keys(saveBefore),errors,badResponses,artifacts:artifactRoot},null,2));
+    inconclusive:'Vault victory → declined Flask → Gatekeeper draw → HP restored → two seeded retries → victory',textureEvidence,subpathTextures,reducedMotion,
+    input:'R focus/hover, right-click, form and outside-game defaults',checkpoint:'snap-to-safe-point with no requestAnimationFrame interpolation',fpsSaveKeys:Object.keys(saveBefore),errors,badResponses,artifacts:artifactRoot},null,2));
   await browser.close(); server.kill('SIGTERM');
 }
 

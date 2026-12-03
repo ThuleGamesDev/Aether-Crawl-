@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ahead, charonOffer, claimEncounterLoot, collectFloorCache, createFloorProgress, finishFloor, floorActors,
-  floorContent, floorEncounters, floorMap, floorStart, initialFloorBoard, loseOneThread, markCheckpoint,
-  purchaseCharonOffer, recordEncounterVictory, simulateFloorEncounter, type FloorProgress,
+  ahead, charonOffer, claimEncounterLoot, collectFloorCache, createFloorProgress, createFloorStartBoard, finishFloor, floorActors,
+  floorContent, floorEncounters, floorMap, floorStart, floorStartKits, initialFloorBoard, loseOneThread, markCheckpoint,
+  purchaseCharonOffer, recordEncounterVictory, simulateFloorEncounter, tierLabel, type FloorProgress,
 } from '../../../autobattler/run/play04';
 import { applyCommand, type Cell, type InventoryCommand, type Rotation } from '../../../autobattler/inventory';
 import type { BattleEvent, BattleResult } from '../../../autobattler/combat';
@@ -12,7 +12,7 @@ import { makeInventoryBoardView } from '../inventoryPresentation';
 import { World, asset } from './World';
 import './play.css';
 
-type Phase = 'explore' | 'battle' | 'loot' | 'shop' | 'defeat' | 'gameover' | 'complete' | 'battle-problem';
+type Phase = 'start-kit' | 'explore' | 'battle' | 'loot' | 'shop' | 'defeat' | 'gameover' | 'complete' | 'battle-problem';
 type Motion = 'Forward' | 'Back' | 'Turn left' | 'Turn right';
 const motions: Motion[] = ['Turn left','Forward','Turn right','Back'];
 const keys: Record<string,Motion> = { w:'Forward', ArrowUp:'Forward', s:'Back', ArrowDown:'Back',
@@ -65,7 +65,8 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const [board,setBoard] = useState(initialFloorBoard);
   const [progress,setProgress] = useState<FloorProgress>(createFloorProgress);
   const [hp,setHp] = useState(64_000);
-  const [phase,setPhase] = useState<Phase>('explore');
+  const [phase,setPhase] = useState<Phase>('start-kit');
+  const [startKitId,setStartKitId] = useState('');
   const [selected,select] = useState('');
   const [message,tell] = useState('');
   const [battle,setBattle] = useState<BattleResult>();
@@ -78,6 +79,9 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const hold = useRef<Hold>();
   const battleSettled = useRef(false);
   const defeatTimer = useRef<number>();
+  const preBattleHp = useRef(64_000);
+  const retryCounts = useRef(new Map<string,number>());
+  const [teleportToken,setTeleportToken] = useState(0);
   const positionRef = useRef(position); positionRef.current = position;
   const facingRef = useRef(facing); facingRef.current = facing;
   const phaseRef = useRef(phase); phaseRef.current = phase;
@@ -178,6 +182,20 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     setPendingLootId(undefined); setCurrentEnemyId(undefined); setBattle(undefined); select(''); changePhase('explore');
     announce(accept ? `${encounter?.itemDrop ? floorContent.inventoryRegistry.get(encounter.itemDrop.definitionId)?.name : 'Loot'} added to your pack.` : 'Loot declined. You can continue through the cleared tile.');
   }
+  function chooseStartKit(id: string) {
+    if (phaseRef.current !== 'start-kit') return;
+    const kit = floorStartKits.find(candidate => candidate.id === id);
+    if (!kit) return;
+    try {
+      const startBoard = createFloorStartBoard(kit.id);
+      boardRef.current = startBoard;
+      setBoard(startBoard);
+    } catch (error) { announce(error instanceof Error ? error.message : String(error)); return; }
+    setStartKitId(kit.id);
+    changePhase('explore');
+    const itemName = kit.item ? floorContent.inventoryRegistry.get(kit.item.definitionId)?.name : undefined;
+    announce(itemName ? `${itemName} ready. Choose your passage.` : 'Challenge start chosen. Choose your passage.');
+  }
   function choose(cell: Cell,id?: string) {
     if (!editable) return;
     if (phase === 'loot' && pendingLootId) {
@@ -196,13 +214,28 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       if (id) tell('');
     } else if (command({type:'Move',instanceId:selected,anchor:cell})) { select(''); tell(''); }
   }
-  function fight() {
-    if (phaseRef.current !== 'explore' || !nextEnemy) return;
+  function startBattle(enemyId: string, attempt: number) {
     stopHold();
     battleSettled.current = false;
-    setCurrentEnemyId(nextEnemy.id);
-    const result = simulateFloorEncounter(boardRef.current,hp,nextEnemy.id);
-    setBattle(result); setElapsed(0); select(''); changePhase('battle');
+    preBattleHp.current = Math.max(1,Math.min(64_000,hp));
+    setCurrentEnemyId(enemyId);
+    try {
+      const result = simulateFloorEncounter(boardRef.current,preBattleHp.current,enemyId,attempt);
+      setBattle(result); setElapsed(0); select(''); changePhase('battle');
+    } catch (error) {
+      setHp(preBattleHp.current); setBattle(undefined); setElapsed(0); select(''); changePhase('battle-problem');
+      announce(`Simulator stopped: ${error instanceof Error ? error.message : String(error)}. No result was recorded.`);
+    }
+  }
+  function fight() {
+    if (phaseRef.current !== 'explore' || !nextEnemy) return;
+    startBattle(nextEnemy.id,retryCounts.current.get(nextEnemy.id) ?? 0);
+  }
+  function retryBattle() {
+    if (phaseRef.current !== 'battle-problem' || !currentEnemyId) return;
+    const attempt = (retryCounts.current.get(currentEnemyId) ?? 0) + 1;
+    retryCounts.current.set(currentEnemyId,attempt);
+    startBattle(currentEnemyId,attempt);
   }
   function openCharon() {
     if (phaseRef.current !== 'explore' || !nearCharon) return;
@@ -296,7 +329,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       const combatHp = battle.finalStates.find(actor => actor.combatantId === 'hoplite')?.hpMilli ?? 0;
       const enemyHp = enemyId ? battle.finalStates.find(actor => actor.combatantId === enemyId)?.hpMilli ?? 0 : 0;
       if (battle.outcome.type === 'simulationError' || battle.outcome.type === 'draw' || battle.outcome.type === 'timeout') {
-        setHp(Math.max(0,combatHp)); changePhase('battle-problem');
+        setHp(Math.max(1,Math.min(64_000,preBattleHp.current))); changePhase('battle-problem');
         tell(battle.outcome.type === 'simulationError' ? `Simulator stopped: ${battle.outcome.diagnostic}` : 'The battle ended without a winner; no Thread node was spent.');
         return;
       }
@@ -325,6 +358,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           defeatTimer.current = window.setTimeout(() => {
             positionRef.current = progressRef.current.checkpoint;
             setPosition(progressRef.current.checkpoint);
+            setTeleportToken(token => token + 1);
             setHp(64_000); setBattle(undefined); setCurrentEnemyId(undefined); setActiveCacheId(undefined);
             changePhase('explore');
             tell(`Returned to the safe point at ${progressRef.current.checkpoint.x},${progressRef.current.checkpoint.y} · full HP.`);
@@ -373,8 +407,11 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const exitVisible = phase === 'explore' && exitInReach;
   const routeVisible = phase === 'explore' && atFork;
   const contextVisible = phase !== 'explore' || fightVisible || merchantVisible || cacheVisible || exitVisible || routeVisible;
+  const northDrop = floorEncounters.find(candidate => candidate.id === 'north-raider')?.itemDrop;
+  const northDropName = northDrop ? floorContent.inventoryRegistry.get(northDrop.definitionId)?.name ?? 'weapon' : 'weapon';
 
-  return <main className="play01 play04" ref={root} tabIndex={-1} data-floor-phase={phase}
+  return <main className="play01 play04" ref={root} tabIndex={-1} data-floor-phase={phase} data-start-gear={startKitId}
+    data-teleport-token={teleportToken}
     data-checkpoint={`${progress.checkpoint.x},${progress.checkpoint.y}`} data-drachmas={progress.drachmas} data-threads={progress.threads}
     data-cleared={progress.cleared.join(',')} data-claimed={progress.claimedLoot.join(',')} data-collected={progress.collected.join(',')} data-purchases={progress.purchases.join(',')}>
     <header className="play04-header">
@@ -408,7 +445,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       </aside>
       <section className="play-center">
         <div className="play-scene">
-          <World position={position} facing={facing} cleared={progress.cleared} collected={progress.collected}/>
+          <World position={position} facing={facing} cleared={progress.cleared} collected={progress.collected} teleportToken={teleportToken}/>
           <span className="play-compass" aria-label={`Facing ${facingName[facing]}; tile ${position.x}, ${position.y}`}>
             <span aria-hidden="true">{facingGlyph[facing]}</span> {facingName[facing]} · {position.x},{position.y}
           </span>
@@ -418,11 +455,20 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             </div>)}
           </div>}
           {contextVisible && <div className={`play-overlay${phase === 'battle' ? ' battle-overlay' : ''}`}>
+            {phase === 'start-kit' && <><small>PREPARE BEFORE THE FORK</small><h2>Choose starting gear</h2><p>The South treasury is winnable from a fresh run with its shield kit, but leaves little margin.</p>
+              <div className="play-start-kits">{floorStartKits.map(kit => {
+                const itemName = kit.item ? floorContent.inventoryRegistry.get(kit.item.definitionId)?.name ?? 'Gear' : 'Bronze Kopis only';
+                const itemTier = kit.item ? ` · ${tierLabel(kit.item.tier)}` : '';
+                return <button key={kit.id} type="button" data-start-kit={kit.id} onClick={() => chooseStartKit(kit.id)}>
+                  <strong>{itemName}{itemTier}</strong><span>{kit.description}</span>
+                </button>;
+              })}</div>
+            </>}
             {phase === 'explore' && fightVisible && <><small>VISIBLE ENCOUNTER</small><h2>{nextEnemy?.name}</h2><button onClick={fight}>Fight</button></>}
             {phase === 'explore' && merchantVisible && <><small>CHARON’S CROSSING</small><h2>Charon the Ferryman</h2><p>One fixed offer · Drachmas only · no rerolls.</p><button onClick={openCharon}>Talk to Charon</button></>}
             {phase === 'explore' && cacheVisible && <><small>FLOOR CACHE</small><h2>{(activeCache ?? standingCache)?.id === 'south-cache' ? 'Risk-route Drachmas' : 'Safe-route Drachmas'}</h2><p>A one-time floor cache. Backtracking cannot claim it twice.</p><button onClick={collectCache}>Collect Drachmas</button></>}
             {phase === 'explore' && exitVisible && <><small>FLOOR EXIT</small><h2>{progress.cleared.includes('floor-guardian') ? 'The sealed descent' : 'Bronze seal intact'}</h2><p>{progress.cleared.includes('floor-guardian') ? 'The Gatekeeper is defeated. Finish Floor 1.' : 'Defeat the Bronze Gatekeeper to open this exit.'}</p>{progress.cleared.includes('floor-guardian') && <button onClick={finishAtExit}>Finish Floor</button>}</>}
-            {phase === 'explore' && routeVisible && <><small>THE FORK</small><h2>Choose a passage</h2><p><strong>North · safer passage</strong> — a raider, a Tier II Xiphos and a small purse.</p><p><strong>South · riskier treasury</strong> — a tougher Gateward, a Venom Fang and more Drachmas.</p><span className="route-hint">Turn toward a branch and walk it. Both paths rejoin at Charon.</span></>}
+            {phase === 'explore' && routeVisible && <><small>THE FORK</small><h2>Choose a passage</h2><p><strong>North · safer passage</strong> — a raider, {northDrop ? `${tierLabel(northDrop.tier)} ${northDropName}` : northDropName} and a small purse.</p><p><strong>South · riskier treasury</strong> — a tougher Gateward, a Venom Fang and more Drachmas.</p><span className="route-hint">Turn toward a branch and walk it. Both paths rejoin at Charon.</span></>}
             {phase === 'battle' && <><small>R2B SIMULATION</small><h2>{currentEnemy?.name} · {(elapsed / 1000).toFixed(1)}s</h2>{acts.map(event => {
               const src = event.source && 'combatantId' in event.source ? event.source : undefined;
               return <div key={event.eventId}>{src?.combatantId === 'hoplite' ? 'Hoplite' : currentEnemy?.name} · {floorContent.inventoryRegistry.get(src?.definitionId ?? '')?.name ?? 'An item'}</div>;
@@ -435,7 +481,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             {phase === 'defeat' && <><small>THREAD FRAYED · {progress.threads} NODES REMAIN</small><h2>Defeat</h2><p>Returning to safe point {progress.checkpoint.x},{progress.checkpoint.y} with full HP. Cleared encounters, claimed loot and paid Drachmas remain.</p></>}
             {phase === 'gameover' && <><small>NO THREAD NODES REMAIN</small><h2>Run ended</h2><p>Nothing from this run changes FPS saves. Start a fresh floor to try again.</p><button onClick={restart}>Restart Floor 1</button></>}
             {phase === 'complete' && <><small>GUARDIAN DEFEATED · EXIT REACHED</small><h2>Floor 1 Complete</h2><p>The Bronze Gatekeeper’s seal is broken. This run is complete.</p><button onClick={restart}>Play Floor 1 again</button></>}
-            {phase === 'battle-problem' && <><small>NO THREAD LOST</small><h2>Battle stopped</h2><p>{message}</p><button onClick={returnFromBattleProblem}>Return to the floor</button></>}
+            {phase === 'battle-problem' && <><small>NO THREAD LOST · HP RESTORED</small><h2>Battle stopped</h2><p>{message}</p><button onClick={retryBattle}>Retry battle</button><button className="play-overlay-secondary" onClick={returnFromBattleProblem}>Adjust build</button></>}
           </div>}
         </div>
         <div className="play-controls" aria-label="Labyrinth movement">

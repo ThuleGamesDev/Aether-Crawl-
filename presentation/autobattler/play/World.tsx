@@ -39,12 +39,13 @@ function makeCharonSprite(): HTMLCanvasElement {
   return image;
 }
 
-export function World({position,facing,cleared,collected}: {
-  position: Cell; facing: number; cleared: readonly string[]; collected: readonly string[];
+export function World({position,facing,cleared,collected,teleportToken}: {
+  position: Cell; facing: number; cleared: readonly string[]; collected: readonly string[]; teleportToken: number;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const camera = useRef<Camera>({x:position.x + 0.5,y:position.y + 0.5,angle:0});
   const initialized = useRef(false);
+  const lastTeleportToken = useRef(teleportToken);
   const [images,setImages] = useState<HTMLImageElement[]>([]);
   const [failed,setFailed] = useState(false);
   useEffect(() => {
@@ -93,6 +94,7 @@ export function World({position,facing,cleared,collected}: {
       }
     };
     const draw = (view: Camera) => {
+      ctx.canvas.dataset.cameraTile = `${Math.floor(view.x)},${Math.floor(view.y)}`;
       ctx.imageSmoothingEnabled = false;
       drawPerspectivePlanes(ctx,width,height,ceiling,floor,{x:view.x,y:view.y,angle:view.angle});
       const lookX = Math.cos(view.angle),lookY = Math.sin(view.angle);
@@ -109,7 +111,9 @@ export function World({position,facing,cleared,collected}: {
     const from = {...camera.current};
     const delta = Math.atan2(Math.sin(target.angle - from.angle),Math.cos(target.angle - from.angle));
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!initialized.current || reduced) {
+    const teleported = lastTeleportToken.current !== teleportToken;
+    lastTeleportToken.current = teleportToken;
+    if (!initialized.current || reduced || teleported) {
       initialized.current = true; camera.current = target; draw(target); return;
     }
     const started = performance.now();
@@ -123,6 +127,6 @@ export function World({position,facing,cleared,collected}: {
     };
     frame = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(frame);
-  },[images,position,facing,cleared,collected]);
+  },[images,position,facing,cleared,collected,teleportToken]);
   return <><canvas aria-label="First-person labyrinth" ref={canvas} width={560} height={360}/>{failed && <p role="alert">Dungeon artwork failed to load.</p>}</>;
 }

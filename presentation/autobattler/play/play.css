@@ -70,6 +70,10 @@
 .play-overlay{z-index:6;max-height:82%;overflow:auto;padding:clamp(8px,1.4vw,15px)}
 .play-overlay h2{margin:4px 0 8px}.play-overlay p{margin:6px 0;font-size:13px}
 .play-overlay button{margin:6px 4px 0;min-height:40px}
+.play-start-kits{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px auto 2px;max-width:760px}
+.play-start-kits button{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;min-width:0}
+.play-start-kits button span{font:12px/1.3 Georgia,serif;color:#e2d5b2}
+.play-start-kits button strong{font-size:12px}
 .play-overlay .play-overlay-secondary{background:#252b25;border-color:#756644}
 .play-overlay .route-hint{display:block;margin:8px 0 2px;color:#dfc987;font-size:12px}
 .play-overlay .shop-balance{color:#f0d18b;font-weight:bold}.play-overlay .shop-closed{color:#c7b78a}
@@ -91,4 +95,5 @@
   .play04 .play-layout{grid-template-columns:minmax(0,1fr)}.play04 .play-center{grid-column:auto;grid-row:auto}.play04 .play-pack{order:2}.play04 .play-enemy{order:3;grid-column:auto}
   .play04 .play-map{max-width:none}.play04 .play-map span{font-size:10px}
   .play-overlay{bottom:4px;left:3%;right:3%;max-height:80%;font-size:13px}.play-overlay p{font-size:12px}
+  .play-start-kits{grid-template-columns:1fr;gap:3px;margin-top:4px}.play-start-kits button{width:100%;margin:2px 0;min-height:44px;padding:5px 8px}.play-start-kits button span{font-size:11px}
 }

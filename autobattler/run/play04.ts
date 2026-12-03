@@ -74,6 +74,37 @@ export const floorEncounters: readonly FloorEncounter[] = [
     ]), rewardDrachmas: 0, route: 'guardian' },
 ];
 
+export interface FloorStartKit {
+  readonly id: 'xiphos' | 'aspis' | 'kopis';
+  readonly item?: ItemInstance;
+  readonly anchor?: Cell;
+  readonly description: string;
+}
+
+// Reuse the canonical R1A items and placement transactions. This is a one-time
+// floor setup choice, not a new content catalog or a reward-table change.
+export const floorStartKits: readonly FloorStartKit[] = [
+  { id: 'xiphos', item: { instanceId: 'start-xiphos', definitionId: 'bronze_xiphos', tier: 2 }, anchor: { x: 2, y: 0 },
+    description: 'A straight blade for the safer north passage.' },
+  { id: 'aspis', item: { instanceId: 'start-aspis', definitionId: 'bronze_aspis', tier: 2 }, anchor: { x: 3, y: 0 },
+    description: 'A shield that makes the first South fight possible, but close.' },
+  { id: 'kopis', description: 'Keep the starter Kopis only · challenge start.' },
+];
+
+export function createFloorStartBoard(kitId: string): InventoryState {
+  const kit = floorStartKits.find(candidate => candidate.id === kitId);
+  if (!kit) throw new Error(`Unknown floor start kit: ${kitId}`);
+  if (!kit.item || !kit.anchor) return starter;
+  const placed = applyCommand(starter,{type:'Place',instance:kit.item,anchor:kit.anchor,rotation:0},floorContent.inventoryRegistry,floorContent.inventoryRules);
+  if (!placed.ok) throw new Error(placed.diagnostic);
+  return placed.state;
+}
+
+export function tierLabel(tier: number): string {
+  const roman = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+  return roman[tier] ? `Tier ${roman[tier]}` : `Tier ${tier}`;
+}
+
 export const floorActors = [
   { id: 'charon', kind: 'charon' as const, name: 'Charon', x: 9, y: 4 },
   { id: 'north-cache', kind: 'cache' as const, name: 'Safe-route drachmas', x: 6, y: 3, requiresClear: 'north-raider' },
@@ -169,10 +200,10 @@ export function ahead(position: Cell, facing: number, step = 1): Cell {
   return { x: position.x + dx * step, y: position.y + dy * step };
 }
 
-export function simulateFloorEncounter(inventory: InventoryState, hp: number, enemyId: string): BattleResult {
+export function simulateFloorEncounter(inventory: InventoryState, hp: number, enemyId: string, attempt = 0): BattleResult {
   const enemy = floorEncounters.find(candidate => candidate.id === enemyId);
   if (!enemy) throw new Error(`Unknown floor encounter: ${enemyId}`);
-  const seed = 0x504c0000 + floorEncounters.indexOf(enemy) * 101;
+  const seed = 0x504c0000 + floorEncounters.indexOf(enemy) * 101 + attempt * 1009;
   function snapshot(combatantId: string, board: InventoryState, max: number, start: number) {
     return value(resolveCombatantSnapshot({ combatantId, inventory: board, baseStats: {
       ...createDefaultBaseCombatantStats(floorContent.ruleset), maxHpMilli: max, startingHpMilli: start,

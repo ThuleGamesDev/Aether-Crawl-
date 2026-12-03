@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { applyCommand } from '../autobattler/inventory';
 import {
   ahead, charonOffer, charonCheckpoint, collectFloorCache, createFloorProgress, floorEncounters, floorMap, floorStart,
-  claimEncounterLoot, finishFloor, loseOneThread, markCheckpoint, purchaseCharonOffer, recordEncounterVictory, simulateFloorEncounter,
+  claimEncounterLoot, createFloorStartBoard, finishFloor, floorStartKits, loseOneThread, markCheckpoint,
+  purchaseCharonOffer, recordEncounterVictory, simulateFloorEncounter, tierLabel,
 } from '../autobattler/run/play04';
 import { maxHp, starter } from '../autobattler/run/play01';
 import { floorContent } from '../autobattler/run/play04';
@@ -81,32 +82,36 @@ describe('AB-PLAY04 floor', () => {
     expect(first.events.some(event => event.type === 'activation')).toBe(true);
   });
 
-  it('gives both route choices a useful but distinct build reward before the common guardian gate', () => {
-    const safe = place(starter, 'bronze_xiphos', 'north-xiphos', 3, 0, 3);
-    const risky = place(starter, 'venom_fang', 'south-fang', 3, 0);
-    const safeFight = simulateFloorEncounter(safe, maxHp, 'vault-plunderer');
-    const riskyFight = simulateFloorEncounter(risky, maxHp, 'vault-plunderer');
-    const safeReady = place(place(safe,'bronze_aspis','shop-aspis',4,0),'ambrosia_flask','vault-flask',0,0);
-    const riskReady = place(place(risky,'bronze_aspis','shop-aspis',4,0),'ambrosia_flask','vault-flask',0,0);
-    const bareRisk = simulateFloorEncounter(starter,maxHp,'south-gateward');
-    const shopOnly = place(starter,'bronze_aspis','shop-only-aspis',3,0);
-    const shopOnlyRisk = simulateFloorEncounter(shopOnly,maxHp,'south-gateward');
-    const shopOnlyVault = simulateFloorEncounter(shopOnly,maxHp,'vault-plunderer');
-    const safeReadyFight = simulateFloorEncounter(safeReady,maxHp,'floor-guardian');
-    const riskReadyFight = simulateFloorEncounter(riskReady,maxHp,'floor-guardian');
-    const safeGuardian = simulateFloorEncounter(place(safe,'ambrosia_flask','vault-flask',0,0),maxHp,'floor-guardian');
-    expect(safeFight.outcome).toEqual({ type:'victory',winnerId:'hoplite' });
-    expect(riskyFight.outcome).toEqual({ type:'victory',winnerId:'vault-plunderer' });
-    expect(bareRisk.outcome).toEqual({ type:'victory',winnerId:'south-gateward' });
-    expect(shopOnlyRisk.outcome).toEqual({ type:'victory',winnerId:'hoplite' });
-    expect(shopOnlyVault.outcome).toEqual({ type:'victory',winnerId:'vault-plunderer' });
-    expect(safeReadyFight.outcome).toEqual({ type:'victory',winnerId:'hoplite' });
-    expect(riskReadyFight.outcome).toEqual({ type:'victory',winnerId:'hoplite' });
-    expect(safeGuardian.outcome).toEqual({ type:'victory',winnerId:'hoplite' });
-    expect(simulateFloorEncounter(starter,maxHp,'floor-guardian').outcome).toEqual({ type:'victory',winnerId:'floor-guardian' });
-    expect(safeFight.events.some(event => event.type === 'activation' && event.source && 'definitionId' in event.source && event.source.definitionId === 'bronze_xiphos')).toBe(true);
-    expect(riskyFight.events.some(event => event.type === 'activation' && event.source && 'definitionId' in event.source && event.source.definitionId === 'venom_fang')).toBe(true);
-    expect(['victory', 'draw', 'timeout']).toContain(safeFight.outcome.type);
-    expect(['victory', 'draw', 'timeout']).toContain(riskyFight.outcome.type);
+  it('offers a fresh-run South kit that wins narrowly and a distinct safer-route kit', () => {
+    expect(floorStartKits.map(kit => kit.id)).toEqual(['xiphos','aspis','kopis']);
+    const safe = createFloorStartBoard('xiphos');
+    const risk = createFloorStartBoard('aspis');
+    expect(safe.placements.some(item => item.instanceId === 'start-xiphos')).toBe(true);
+    expect(risk.placements.some(item => item.instanceId === 'start-aspis')).toBe(true);
+    expect(createFloorStartBoard('kopis').placements).toEqual(starter.placements);
+    const north = simulateFloorEncounter(safe,maxHp,'north-raider');
+    const south = simulateFloorEncounter(risk,maxHp,'south-gateward');
+    const nakedSouth = simulateFloorEncounter(createFloorStartBoard('kopis'),maxHp,'south-gateward');
+    const xiphosReward = floorEncounters.find(enemy => enemy.id === 'north-raider')?.itemDrop;
+    expect(xiphosReward?.tier).toBe(3);
+    expect(tierLabel(xiphosReward!.tier)).toBe('Tier III');
+    expect(north.outcome).toEqual({type:'victory',winnerId:'hoplite'});
+    expect(south.outcome).toEqual({type:'victory',winnerId:'hoplite'});
+    expect(south.finalStates.find(state => state.combatantId === 'hoplite')?.hpMilli).toBe(1_336);
+    expect(nakedSouth.outcome).toEqual({type:'victory',winnerId:'south-gateward'});
+  });
+
+  it('reproduces the north → Vault → Gatekeeper draw and uses deterministic retry seeds', () => {
+    const north = floorEncounters.find(enemy => enemy.id === 'north-raider')!;
+    const vault = floorEncounters.find(enemy => enemy.id === 'vault-plunderer')!;
+    const guardian = floorEncounters.find(enemy => enemy.id === 'floor-guardian')!;
+    const xiphosAtTwoZero = place(starter,'bronze_xiphos','north-xiphos',2,0,3);
+    expect(xiphosAtTwoZero.placements.some(item => item.instanceId === 'bronze_kopis' && item.anchor.x === 1 && item.anchor.y === 1)).toBe(true);
+    expect(simulateFloorEncounter(xiphosAtTwoZero,maxHp,north.id).outcome).toEqual({type:'victory',winnerId:'hoplite'});
+    expect(simulateFloorEncounter(xiphosAtTwoZero,maxHp,vault.id).outcome).toEqual({type:'victory',winnerId:'hoplite'});
+    expect(simulateFloorEncounter(xiphosAtTwoZero,maxHp,guardian.id,0)).toMatchObject({outcome:{type:'draw'}});
+    expect(simulateFloorEncounter(xiphosAtTwoZero,maxHp,guardian.id,0).finalStates.find(state => state.combatantId === 'hoplite')?.hpMilli).toBe(0);
+    expect(simulateFloorEncounter(xiphosAtTwoZero,maxHp,guardian.id,1).outcome).toEqual({type:'draw'});
+    expect(simulateFloorEncounter(xiphosAtTwoZero,maxHp,guardian.id,2).outcome).toEqual({type:'victory',winnerId:'hoplite'});
   });
 });
