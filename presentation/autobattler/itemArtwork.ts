@@ -26,6 +26,20 @@ export const FIXTURE_ITEM_ARTWORK: Readonly<Record<string, string>> = Object.fre
   r2b_purifying_laurel: '/assets/maze/items/preview/r2b-purifying-laurel.svg',
 });
 
+/** Full-footprint transparent sprites used only by placed inventory items in the playable demo. */
+export const POLYOMINO_ITEM_ARTWORK: Readonly<Record<string, string>> = Object.freeze({
+  bronze_kopis: '/assets/maze/items/polyomino/bronze-kopis.png',
+  bronze_xiphos: '/assets/maze/items/polyomino/bronze-xiphos.png',
+  r2b_venom_fang: '/assets/maze/items/polyomino/venom-fang.png',
+  bronze_aspis: '/assets/maze/items/polyomino/bronze-aspis.png',
+  ambrosia_flask: '/assets/maze/items/polyomino/ambrosia-flask.png',
+  r2b_purifying_laurel: '/assets/maze/items/polyomino/purifying-laurel.png',
+});
+
 export function itemArtworkPath(definitionId: string): string | undefined {
   return FIXTURE_ITEM_ARTWORK[definitionId];
+}
+
+export function itemBoardArtworkPath(definitionId: string): string | undefined {
+  return POLYOMINO_ITEM_ARTWORK[definitionId] ?? itemArtworkPath(definitionId);
 }

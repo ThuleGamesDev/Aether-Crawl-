@@ -20,7 +20,8 @@
     "test:ab-r2b-browser": "node scripts/ab-r2b-browser-smoke.cjs",
     "test:r6f1-browser": "node scripts/r6f1-browser-smoke.cjs",
     "test:hf1-browser": "node scripts/hf1-artwork-browser-smoke.cjs",
-    "test:ab-play01-browser": "node scripts/ab-play01-browser-smoke.cjs"
+    "test:ab-play01-browser": "node scripts/ab-play01-browser-smoke.cjs",
+    "test:ab-play02-art-browser": "node scripts/ab-play02-art-browser-smoke.cjs"
   },
   "dependencies": {
     "react": "^18.2.0",

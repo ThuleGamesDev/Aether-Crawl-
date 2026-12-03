@@ -1,0 +1,13 @@
+html,body,#root{min-height:100%;margin:0}
+.ab-play02-fixture{min-height:100vh;box-sizing:border-box;padding:20px 24px;background:#101713;color:#f3e6c5;font:16px/1.45 Georgia,serif}
+.ab-play02-fixture>header{max-width:980px;margin:0 auto 22px;border-bottom:1px solid #786846;padding-bottom:12px}
+.ab-play02-fixture small{letter-spacing:.14em;color:#dfbe79;font:bold 12px/1.5 monospace}
+.ab-play02-fixture h1,.ab-play02-fixture h2{margin:4px 0 8px;color:#f4d89a;font-family:Georgia,serif}
+.ab-play02-fixture h1{font-size:32px}.ab-play02-fixture h2{font-size:18px}
+.ab-play02-fixture-boards{max-width:980px;margin:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
+.ab-play02-fixture-boards section{background:#1d251e;border:1px solid #4c5040;padding:14px;min-width:0}
+.ab-play02-fixture-boards p{margin:6px 0 12px;color:#ddd0b5}
+.ab-play02-fixture-board{width:min(100%,360px)}
+.ab-play02-fixture button{margin-top:12px;min-height:44px;background:#344136;color:#fff1ce;border:1px solid #8c7952;padding:8px 12px;font:inherit;cursor:pointer}
+.ab-play02-fixture button:focus-visible{outline:3px solid white;outline-offset:2px}
+@media(max-width:760px){.ab-play02-fixture{padding:12px}.ab-play02-fixture-boards{grid-template-columns:1fr}.ab-play02-fixture-boards section{padding:10px}.ab-play02-fixture-board{width:100%;max-width:360px}}

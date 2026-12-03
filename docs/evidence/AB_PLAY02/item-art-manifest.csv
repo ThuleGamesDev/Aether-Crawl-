@@ -1,0 +1,7 @@
+item_id,file,footprint_cells,png_dimensions,source_and_form,sha256
+bronze_kopis,bronze-kopis.png,1x2,128x256,Hand-painted pixel clusters; curved Kopis silhouette referenced from the repo's R2B Bloodletting Kopis sprite.,150f9616f6dac4499f678ab35184833b820858fd5121873806e9b6d8faf701cb
+bronze_xiphos,bronze-xiphos.png,1x3,128x384,Original straight leaf-blade Xiphos; local pixel-art drawing informed by the repo's Xiphos world sprite.,14ea450cc744f021115cbcef65fb7a7fd039b66caa5b10f000d9398459257a75
+r2b_venom_fang,venom-fang.png,1x2,128x256,Original bone-and-poison sprite; palette and tooth motif referenced from the repo's R2B Venom Fang preview.,0cb201700b54531dcbf6c82c4d81fbaeface31500b82892932a8766141632620
+bronze_aspis,bronze-aspis.png,2x2,256x256,Original Minoan round shield sprite; material palette and silhouette referenced from the repo's transparent Aspis hand sprite and Static Art prop sheet.,5a14a706a83f7f706ce6e26d029972bd848b28985e24a911a3a841a1ba8324d5
+ambrosia_flask,ambrosia-flask.png,1x1,128x128,Original honey-glass flask sprite; material palette referenced from the repo's Ambrosia Flask preview and Amphora prop.,ed8f0c487cef33a96d4544a86d8105ad13d108add02f601db4045d9f378f598b
+r2b_purifying_laurel,purifying-laurel.png,2x2,256x256,Original laurel bough composed only on the canonical L footprint; leaf palette referenced from the repo's Purifying Laurel preview.,bf7f4f9be32057f15c93e14b24e91da3b6dd186a220b501ed08a7d80b93969bb
