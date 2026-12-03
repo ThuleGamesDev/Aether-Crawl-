@@ -111,7 +111,7 @@ Captured and run twice from the unchanged tree of `5fc6329d21b72d578db4952b2954f
 - **Combat & Status Engineer:** authored the R2B simulator/status integration and `tests/abR2bCombat.test.ts`, including `autobattler/combat/simulator.ts`, `model.ts`, and `cooldown.ts`. Review confirmed lethal reaction waves drain accepted extra-activation facts before terminal checks and identified the status-ledger charging gap; that gap is now covered by deterministic charging and targeted regressions.
 - **Studio & UX Engineer:** extended `ABStudio`, `BattleSandbox`, replay/seed sweep/worker, Content Editor, `InventoryEditor`, tooltips, and `tests/abR2bStudio.test.ts` for versioned fixture selection, typed editing, resolver-backed target highlights, replay/status/chain/results, and export/sweep data.
 - **QA Engineer:** authored `tests/abR2bIntegration.test.ts` and `scripts/ab-r2b-browser-smoke.cjs`; the smoke exercises root and `/r2b/`, direct/worker parity, linked/unlinked builds, 50-seed completion, 100-seed cancellation, save isolation, responsive views, and real simulator events. Independent review found the 10-seed report assertions and selected-target screenshot missing. The smoke now checks `seedCount`/`attempted` and captures the resolver-backed marked target.
-- Independent final review findings resolved: status-ledger work charging including final-state materialization, lethal-wave terminal ordering, selector work budget, Studio target-highlight evidence, 10-seed report assertions, and the final documentation log. Copilot review feedback is being checked on the open PR.
+- Independent final review findings resolved: status-ledger work charging including final-state materialization, lethal-wave terminal ordering, selector work budget, Studio target-highlight evidence, 10-seed report assertions, and the final documentation log. No Copilot review, inline comment, or issue comment was present at the final PR check.
 
 ### Profiling boundaries
 
@@ -127,7 +127,8 @@ Executed successfully on the feature branch:
 - `npm run build` — passed; Vite reported the existing large-chunk warning (`three` 552.42 kB and app entry 714.89 kB minified).
 - `CHROMIUM_PATH=/usr/bin/chromium npm run test:run` — passed. This includes the FPS main-menu, save/continue, WebGL and fallback checks; HF1 art/browser checks; R1C0, R1C1, R2A root/subpath, and R2B root/subpath browser suites.
 - `CHROMIUM_PATH=/usr/bin/chromium npm run test:ab-r2b-browser` — passed independently at `/` and `/r2b/` against production bundles.
-- `git diff --check` is run once more as the last repository check before commit/PR.
+- `git diff --check` and the staged diff check passed before commit.
+- GitHub Actions for PR #45: `validate` passed; `browser-smoke` passed.
 
 R2B's production smoke asserts the linked build creates six accepted extras while the unmarked build creates zero, compares direct simulation and worker first-seed output, asserts exact 10- and 50-seed counts, verifies 100-seed cancellation produces no complete result, and checks FPS save sentinels. Both browser paths exercised 1366×768, 1920×1080, 390×844 touch portrait, and 844×390 touch landscape without horizontal overflow. The selected linked Thunderstone target appears in `studio-spatial-target-1366x768.png`.
 
@@ -142,4 +143,4 @@ Pull request: https://github.com/ThuleGamesDev/Aether-Crawl-/pull/45 (open; not 
 - Fixture numbers and item effects are engineering hypotheses, not approved balance. No human playtest, GPU profile, or heap profile has been performed.
 - SVG illustrations are explicitly local preview art, not final production assets. Curse and Soul statuses remain unimplemented; no extra trigger/effect families are implied.
 - R2B remains test-only content. Shop, loot, crafting, class passives, expedition runtime, PvP, and Google AI Studio import-recovery are out of scope. The next wave is AB-R3 — Economy, Loot, Market, Fusion & Bag Expansion.
-- The production Vite build may still report its existing large-entry/Three.js chunk warning; document the final build output below if it recurs. Google AI Studio compatibility has not been tested or claimed.
+- The production Vite build reports the existing large-chunk warning (`three` 552.42 kB and app entry 714.89 kB minified). Google AI Studio compatibility has not been tested or claimed.
