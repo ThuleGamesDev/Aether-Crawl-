@@ -1,0 +1,216 @@
+import { TileType } from '../../types';
+import { applyCommand, createInventoryState, type Cell, type InventoryState, type ItemInstance } from '../inventory';
+import { R2B_FIXTURE_CONTENT } from '../content';
+import { createBattleSpec, createDefaultBaseCombatantStats, resolveCombatantSnapshot } from '../build';
+import { simulateBattle, type BattleResult } from '../combat';
+import { maxHp, starter } from './play01';
+
+function value<T>(result: { ok: true; value: T } | { ok: false; diagnostic: string }): T {
+  if (!result.ok) throw new Error(result.diagnostic);
+  return result.value;
+}
+
+export const floorContent = value(R2B_FIXTURE_CONTENT);
+export const FLOOR_WIDTH = 15;
+export const FLOOR_HEIGHT = 11;
+const corridors: readonly Cell[] = [
+  { x: 1, y: 5 }, { x: 2, y: 5 }, { x: 3, y: 5 },
+  { x: 3, y: 4 }, { x: 3, y: 3 }, { x: 4, y: 3 }, { x: 5, y: 3 }, { x: 6, y: 3 }, { x: 7, y: 3 }, { x: 7, y: 4 }, { x: 7, y: 5 },
+  { x: 3, y: 6 }, { x: 3, y: 7 }, { x: 4, y: 7 }, { x: 5, y: 7 }, { x: 6, y: 7 }, { x: 7, y: 7 }, { x: 7, y: 6 },
+  { x: 8, y: 5 }, { x: 9, y: 5 }, { x: 10, y: 5 }, { x: 11, y: 5 }, { x: 12, y: 5 }, { x: 13, y: 5 },
+  { x: 9, y: 4 }, { x: 10, y: 4 },
+];
+export const floorMap = Array.from({ length: FLOOR_HEIGHT }, (_, y) => Array.from({ length: FLOOR_WIDTH }, (_, x) =>
+  x === 14 && y === 5 ? TileType.EXIT : corridors.some(cell => cell.x === x && cell.y === y) ? TileType.EMPTY : TileType.WALL));
+export const floorStart: Cell = { x: 1, y: 5 };
+export const charonCheckpoint: Cell = { x: 8, y: 5 };
+export const directions = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const;
+
+function enemyBoard(id: string, items: readonly { definitionId: string; anchor: Cell }[]): InventoryState {
+  let board = createInventoryState();
+  for (const [index, item] of items.entries()) {
+    const placed = applyCommand(board, {
+      type: 'Place', instance: { instanceId: `${id}-${index + 1}`, definitionId: item.definitionId, tier: 1 }, anchor: item.anchor, rotation: 0,
+    }, floorContent.inventoryRegistry, floorContent.inventoryRules);
+    if (!placed.ok) throw new Error(placed.diagnostic);
+    board = placed.state;
+  }
+  return board;
+}
+
+export interface FloorEncounter {
+  readonly id: string;
+  readonly name: string;
+  readonly sprite: string;
+  readonly x: number;
+  readonly y: number;
+  readonly hp: number;
+  readonly inventory: InventoryState;
+  readonly rewardDrachmas: number;
+  readonly itemDrop?: ItemInstance;
+  readonly route: 'safe' | 'risk' | 'main' | 'guardian';
+}
+
+export const floorEncounters: readonly FloorEncounter[] = [
+  { id: 'north-raider', name: 'Labyrinth Raider', sprite: 'labyrinth_raider', x: 5, y: 3, hp: 24_000,
+    inventory: enemyBoard('north-raider', [{ definitionId: 'bronze_kopis', anchor: { x: 1, y: 1 } }]),
+    rewardDrachmas: 8, itemDrop: { instanceId: 'north-xiphos', definitionId: 'bronze_xiphos', tier: 3 }, route: 'safe' },
+  { id: 'south-gateward', name: 'Bronze Gateward', sprite: 'bronze_gateward', x: 5, y: 7, hp: 64_000,
+    inventory: enemyBoard('south-gateward', [
+      { definitionId: 'bronze_xiphos', anchor: { x: 1, y: 0 } },
+      { definitionId: 'bronze_kopis', anchor: { x: 3, y: 0 } },
+    ]),
+    rewardDrachmas: 20, itemDrop: { instanceId: 'south-fang', definitionId: 'venom_fang', tier: 3 }, route: 'risk' },
+  { id: 'vault-plunderer', name: 'Tomb Plunderer', sprite: 'tomb_plunderer', x: 10, y: 5, hp: 70_000,
+    inventory: enemyBoard('vault-plunderer', [
+      { definitionId: 'bronze_xiphos', anchor: { x: 1, y: 0 } },
+      { definitionId: 'bronze_kopis', anchor: { x: 3, y: 0 } },
+    ]),
+    rewardDrachmas: 6, itemDrop: { instanceId: 'vault-flask', definitionId: 'ambrosia_flask', tier: 2 }, route: 'main' },
+  { id: 'floor-guardian', name: 'Bronze Gatekeeper', sprite: 'guardian_bronze_gatekeeper', x: 12, y: 5, hp: 80_000,
+    inventory: enemyBoard('floor-guardian', [
+      { definitionId: 'bronze_kopis', anchor: { x: 0, y: 1 } },
+      { definitionId: 'bronze_aspis', anchor: { x: 3, y: 1 } },
+    ]), rewardDrachmas: 0, route: 'guardian' },
+];
+
+export interface FloorStartKit {
+  readonly id: 'xiphos' | 'aspis' | 'kopis';
+  readonly item?: ItemInstance;
+  readonly anchor?: Cell;
+  readonly description: string;
+}
+
+// Reuse the canonical R1A items and placement transactions. This is a one-time
+// floor setup choice, not a new content catalog or a reward-table change.
+export const floorStartKits: readonly FloorStartKit[] = [
+  { id: 'xiphos', item: { instanceId: 'start-xiphos', definitionId: 'bronze_xiphos', tier: 2 }, anchor: { x: 2, y: 0 },
+    description: 'A straight blade for the safer north passage.' },
+  { id: 'aspis', item: { instanceId: 'start-aspis', definitionId: 'bronze_aspis', tier: 2 }, anchor: { x: 3, y: 0 },
+    description: 'A shield that makes the first South fight possible, but close.' },
+  { id: 'kopis', description: 'Keep the starter Kopis only · challenge start.' },
+];
+
+export function createFloorStartBoard(kitId: string): InventoryState {
+  const kit = floorStartKits.find(candidate => candidate.id === kitId);
+  if (!kit) throw new Error(`Unknown floor start kit: ${kitId}`);
+  if (!kit.item || !kit.anchor) return starter;
+  const placed = applyCommand(starter,{type:'Place',instance:kit.item,anchor:kit.anchor,rotation:0},floorContent.inventoryRegistry,floorContent.inventoryRules);
+  if (!placed.ok) throw new Error(placed.diagnostic);
+  return placed.state;
+}
+
+export function tierLabel(tier: number): string {
+  const roman = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+  return roman[tier] ? `Tier ${roman[tier]}` : `Tier ${tier}`;
+}
+
+export const floorActors = [
+  { id: 'charon', kind: 'charon' as const, name: 'Charon', x: 9, y: 4 },
+  { id: 'north-cache', kind: 'cache' as const, name: 'Safe-route drachmas', x: 6, y: 3, requiresClear: 'north-raider' },
+  { id: 'south-cache', kind: 'cache' as const, name: 'Risk-route drachmas', x: 6, y: 7, requiresClear: 'south-gateward' },
+];
+
+export const charonOffer = {
+  id: 'charon-bronze-aspis',
+  name: 'Bronze Aspis · Tier II',
+  cost: 24,
+  item: { instanceId: 'charon-aspis', definitionId: 'bronze_aspis', tier: 2 } as const,
+};
+
+export interface FloorProgress {
+  readonly threads: number;
+  readonly drachmas: number;
+  readonly checkpoint: Cell;
+  readonly cleared: readonly string[];
+  readonly claimedLoot: readonly string[];
+  readonly collected: readonly string[];
+  readonly purchases: readonly string[];
+  readonly complete: boolean;
+}
+
+export function createFloorProgress(): FloorProgress {
+  return { threads: 5, drachmas: 10, checkpoint: floorStart, cleared: [], claimedLoot: [], collected: [], purchases: [], complete: false };
+}
+
+function once(ids: readonly string[], id: string): boolean { return !ids.includes(id); }
+
+export function markCheckpoint(progress: FloorProgress, cell: Cell): FloorProgress {
+  if (cell.x !== charonCheckpoint.x || cell.y !== charonCheckpoint.y) return progress;
+  return { ...progress, checkpoint: charonCheckpoint };
+}
+
+export function recordEncounterVictory(progress: FloorProgress, enemy: FloorEncounter): FloorProgress {
+  if (!once(progress.cleared, enemy.id)) return progress;
+  return { ...progress, cleared: [...progress.cleared, enemy.id], drachmas: progress.drachmas + enemy.rewardDrachmas };
+}
+
+export function claimEncounterLoot(progress: FloorProgress, encounterId: string): FloorProgress {
+  if (!progress.cleared.includes(encounterId) || !once(progress.claimedLoot, encounterId)) return progress;
+  return { ...progress, claimedLoot: [...progress.claimedLoot, encounterId] };
+}
+
+export function collectFloorCache(progress: FloorProgress, cacheId: string): FloorProgress {
+  if (!once(progress.collected, cacheId)) return progress;
+  const cache = floorActors.find(actor => actor.id === cacheId && actor.kind === 'cache');
+  if (!cache || !('requiresClear' in cache) || !cache.requiresClear || !progress.cleared.includes(cache.requiresClear)) return progress;
+  const amount = cacheId === 'south-cache' ? 16 : 8;
+  return { ...progress, collected: [...progress.collected, cacheId], drachmas: progress.drachmas + amount };
+}
+
+function placeInFirstOpenCell(board: InventoryState, item: ItemInstance): { state: InventoryState; anchor: Cell } | undefined {
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 6; x++) {
+    const result = applyCommand(board, { type: 'Place', instance: item, anchor: { x, y }, rotation: 0 }, floorContent.inventoryRegistry, floorContent.inventoryRules);
+    if (result.ok) return { state: result.state, anchor: { x, y } };
+  }
+  return undefined;
+}
+
+export type FloorPurchase =
+  | { readonly ok: true; readonly progress: FloorProgress; readonly board: InventoryState; readonly anchor: Cell }
+  | { readonly ok: false; readonly reason: 'already-purchased' | 'insufficient-drachmas' | 'no-room' | 'offer-closed' };
+
+export function purchaseCharonOffer(progress: FloorProgress, board: InventoryState): FloorPurchase {
+  if (progress.purchases.includes(charonOffer.id)) return { ok: false, reason: 'already-purchased' };
+  if (progress.drachmas < charonOffer.cost) return { ok: false, reason: 'insufficient-drachmas' };
+  if (!progress.cleared.some(id => id === 'north-raider' || id === 'south-gateward')) return { ok: false, reason: 'offer-closed' };
+  const placed = placeInFirstOpenCell(board, charonOffer.item);
+  if (!placed) return { ok: false, reason: 'no-room' };
+  return {
+    ok: true,
+    board: placed.state,
+    anchor: placed.anchor,
+    progress: { ...progress, drachmas: progress.drachmas - charonOffer.cost, purchases: [...progress.purchases, charonOffer.id] },
+  };
+}
+
+export type ThreadLoss = { readonly progress: FloorProgress; readonly ended: boolean };
+export function loseOneThread(progress: FloorProgress): ThreadLoss {
+  if (progress.complete || progress.threads <= 0) return { progress, ended: progress.threads <= 0 };
+  const threads = progress.threads - 1;
+  return { progress: { ...progress, threads }, ended: threads === 0 };
+}
+
+export function finishFloor(progress: FloorProgress): FloorProgress {
+  return progress.cleared.includes('floor-guardian') ? { ...progress, complete: true } : progress;
+}
+
+export function ahead(position: Cell, facing: number, step = 1): Cell {
+  const [dx, dy] = directions[facing];
+  return { x: position.x + dx * step, y: position.y + dy * step };
+}
+
+export function simulateFloorEncounter(inventory: InventoryState, hp: number, enemyId: string, attempt = 0): BattleResult {
+  const enemy = floorEncounters.find(candidate => candidate.id === enemyId);
+  if (!enemy) throw new Error(`Unknown floor encounter: ${enemyId}`);
+  const seed = 0x504c0000 + floorEncounters.indexOf(enemy) * 101 + attempt * 1009;
+  function snapshot(combatantId: string, board: InventoryState, max: number, start: number) {
+    return value(resolveCombatantSnapshot({ combatantId, inventory: board, baseStats: {
+      ...createDefaultBaseCombatantStats(floorContent.ruleset), maxHpMilli: max, startingHpMilli: start,
+    } }, floorContent));
+  }
+  const spec = value(createBattleSpec(seed, snapshot('hoplite', inventory, maxHp, hp), snapshot(enemy.id, enemy.inventory, enemy.hp, enemy.hp), floorContent));
+  return value(simulateBattle(spec, floorContent));
+}
+
+export const initialFloorBoard = starter;
