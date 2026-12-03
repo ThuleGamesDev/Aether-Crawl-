@@ -38,7 +38,7 @@ Der [verbindliche Nachtrag im GDD](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md#verbin
 
 Die Menüoption **Play Autobattler Demo** startet die vollständige erste Etage aus AB-PLAY04: Startausrüstung, zwei Routen, Charon, Wächter und Ausgang. AB-PLAY05A1 liefert reale, ausdrücklich lootbare Gegneritems. Der aktuelle Layout-Pass nutzt die volle Desktopbreite und hält Kontextaktionen unter dem Weltbild. AB-PLAY05B3 schaltet die Minotaurus-Intervention nur im Expedition-Ruleset ein; schnelle Kämpfe und der unkonfigurierte Simulator bleiben unverändert.
 
-AB-PLAY05C ergänzt kompakte, PNG-gestützte Itemdetails für beide Inventare, Loot und Charons vorhandenes Angebot; angezeigte Werte stammen aus den vorhandenen Itemdaten. Der separate Review-PR ist in Vorbereitung.
+AB-PLAY05C ergänzt kompakte, PNG-gestützte Itemdetails für beide Inventare, Loot und Charons vorhandenes Angebot; angezeigte Werte stammen aus den vorhandenen Itemdaten. [PR #63](https://github.com/ThuleGamesDev/Aether-Crawl-/pull/63) ist offen.
 
 | Reihenfolge | Paket | Abnahmekriterien | Status |
 | --- | --- | --- | --- |
