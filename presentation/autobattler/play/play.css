@@ -174,9 +174,8 @@
 /* AB-PLAY05A2a · use the viewport and keep action panels below the world image. */
 .play04 header.play04-header,.play04 .play-layout{width:100%;max-width:none}
 .play04 .play-layout{grid-template-columns:minmax(0,26fr) minmax(0,48fr) minmax(0,26fr);gap:clamp(10px,1.25vw,24px)}
-.play04 .play-scene{display:flex;flex-direction:column;overflow:hidden}
-.play04 .play-overlay{position:static;inset:auto;order:2;flex:none;width:auto;max-height:none;overflow:visible;margin:8px 0 0;padding:10px 12px;text-align:left}
+.play04 .play-overlay{position:static;inset:auto;width:auto;max-height:none;overflow:visible;margin:8px 0 0;padding:10px 12px;text-align:left}
 .play04 .play-overlay h2,.play04 .play-overlay>small{text-align:left}
 @media(max-width:1100px){.play04 .play-layout{grid-template-columns:minmax(0,27fr) minmax(0,46fr) minmax(0,27fr);gap:9px}.play04 header.play04-header{gap:10px}}
-@media(max-width:760px){.play04 .play-layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:9px}.play04 .play-center{grid-column:1/-1;grid-row:1}.play04 .play-pack{order:2}.play04 .play-enemy{grid-column:auto;order:3}.play04 .play-scene canvas{max-height:none}}
+@media(max-width:900px){.play04 .play-layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:9px}.play04 .play-center{grid-column:1/-1;grid-row:1}.play04 .play-pack{order:2}.play04 .play-enemy{grid-column:auto;order:3}.play04 .play-scene canvas{max-height:none}}
 @media(max-width:520px){.play04{padding:8px}.play04 .play-layout{grid-template-columns:minmax(0,1fr);gap:6px}.play04 .play-center{grid-column:auto;grid-row:1}.play04 .play-pack{grid-column:1;order:2;padding:6px}.play04 .play-enemy{grid-column:1;order:3;padding:6px}.play04 .play-pack .play-board{max-width:420px}.play04 .play-enemy .play-board{max-width:420px}.play04 .play-overlay{font-size:12px}.play04 .play-overlay p{font-size:11px}.play04 .play-map{max-width:none}}
