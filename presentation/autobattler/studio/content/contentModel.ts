@@ -1,8 +1,11 @@
 import {
   ContentRegistry,
+  type BattleCondition,
   type BattleEffect,
   type BattleItemDefinition,
   type BattleItemTier,
+  type BattleStatusDefinition,
+  type BattleStatusId,
   type CombatAction,
   type ContentPackageInput,
   type InventoryItemDefinition,
@@ -79,10 +82,33 @@ export function copyPackage(input: ContentPackageInput): ContentPackageInput {
           selector: { ...rule.selector },
           modifier: { ...rule.modifier },
         })) }),
-        effects: tier.effects.map(effect => ({ ...effect, action: { ...effect.action } as CombatAction })),
+        effects: tier.effects.map(copyEffect),
       })),
     })),
-    ruleset: { ...input.ruleset },
+    ruleset: {
+      ...input.ruleset,
+      ...(input.ruleset.statusDefinitions && {
+        statusDefinitions: input.ruleset.statusDefinitions.map(definition => ({ ...definition })),
+      }),
+    },
+  };
+}
+
+export function copyCombatAction(action: CombatAction): CombatAction {
+  if (action.type === 'triggerItem') return { ...action, selector: { ...action.selector } };
+  if (action.type === 'convertStat') return { ...action, source: { ...action.source }, output: { ...action.output } };
+  return { ...action };
+}
+
+export function copyCondition(condition: BattleCondition): BattleCondition {
+  return { ...condition };
+}
+
+export function copyEffect(effect: BattleEffect): BattleEffect {
+  return {
+    ...effect,
+    action: copyCombatAction(effect.action),
+    ...(effect.conditions && { conditions: effect.conditions.map(copyCondition) }),
   };
 }
 
@@ -118,6 +144,22 @@ export function replaceTier(
       ...item,
       tiers: item.tiers.map(tier => tier.tier === tierNumber ? update(tier) : tier),
     }),
+  };
+}
+
+export function replaceStatusDefinition(
+  input: ContentPackageInput,
+  status: BattleStatusId,
+  update: (definition: BattleStatusDefinition) => BattleStatusDefinition,
+): ContentPackageInput {
+  const definitions = input.ruleset.statusDefinitions;
+  if (!definitions) return input;
+  return {
+    ...input,
+    ruleset: {
+      ...input.ruleset,
+      statusDefinitions: definitions.map(definition => definition.status === status ? update(definition) : definition),
+    },
   };
 }
 

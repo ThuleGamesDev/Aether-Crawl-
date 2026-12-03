@@ -9,12 +9,66 @@ export const CONTENT_VERSION = 'ab-r1b-fixtures-v1';
 export const RULESET_VERSION = 'ab-r1b-rules-v1';
 export const R2A_CONTENT_VERSION = 'ab-r2a-spatial-fixtures-v1';
 export const R2A_RULESET_VERSION = 'ab-r2a-spatial-rules-v1';
+export const R2B_CONTENT_VERSION = 'ab-r2b-dynamic-fixtures-v1';
+export const R2B_RULESET_VERSION = 'ab-r2b-dynamic-rules-v1';
 
 export type DamageType = 'physical' | 'magic' | 'true';
 export type ActionTarget = 'self' | 'opponent';
-export type EffectTrigger = 'onActivate' | 'onOwnHit' | 'onDamageTaken';
+export type EffectTrigger =
+  | 'battleStart' | 'onActivate' | 'onOwnHit' | 'onDamageDealt' | 'onDamageTaken'
+  | 'onArmorGained' | 'onHeal' | 'onStatusApplied' | 'onStatusTick';
+export type BattleStatusId = 'burn' | 'poison' | 'bleed' | 'shock' | 'chill' | 'regeneration';
+export type RemovableBattleStatusId = Exclude<BattleStatusId, 'regeneration'>;
 
-export type CombatAction =
+export type BattleStatusDefinition =
+  | Readonly<{
+      status: 'burn' | 'poison' | 'bleed'; behavior: 'periodicDamage'; durationMs: number;
+      tickIntervalMs: number; amountPerStackMilli: number; damageType: 'physical' | 'magic';
+      stackPolicy: 'add'; refreshPolicy: 'duration'; stackLossPerTick: 1;
+    }>
+  | Readonly<{
+      status: 'regeneration'; behavior: 'periodicHeal'; durationMs: number;
+      tickIntervalMs: number; amountPerStackMilli: number;
+      stackPolicy: 'add'; refreshPolicy: 'duration'; stackLossPerTick: 1;
+    }>
+  | Readonly<{
+      status: 'shock'; behavior: 'counter'; durationMs: number;
+      stackPolicy: 'add'; refreshPolicy: 'duration';
+    }>
+  | Readonly<{
+      status: 'chill'; behavior: 'slow'; durationMs: number; slowBpsPerStack: number;
+      stackPolicy: 'add'; refreshPolicy: 'duration';
+    }>;
+
+export type BattleCondition =
+  | Readonly<{ type: 'hpThreshold'; subject: 'owner' | 'opponent'; comparison: 'below' | 'atOrAbove'; thresholdBps: number }>
+  | Readonly<{ type: 'resourceAtLeast'; subject: 'owner' | 'opponent'; resource: 'armor' | 'stamina'; amountMilli: number }>
+  | Readonly<{ type: 'statusStacksAtLeast'; subject: 'owner' | 'opponent'; status: BattleStatusId; stacks: number }>
+  | Readonly<{ type: 'eventDamageType'; damageType: DamageType }>
+  | Readonly<{ type: 'eventStatus'; status: BattleStatusId }>
+  | Readonly<{
+      type: 'eventAmountAtLeast';
+      measure: 'rawDamageMilli' | 'effectiveHpDamageMilli' | 'armorAbsorbedMilli' | 'effectiveHealingMilli' | 'armorGainedMilli' | 'statusStacksAdded' | 'statusStacksAtTick';
+      threshold: number;
+    }>
+  | Readonly<{ type: 'activationKind'; kind: 'regular' | 'extra' }>
+  | Readonly<{
+      type: 'sourceItem'; relation: 'self' | BattleSynergyGeometry;
+      affinity?: InventoryItemDefinition['affinities'][number];
+      kind?: InventoryItemDefinition['kind'];
+      definitionId?: string;
+    }>;
+
+export type BattleConversionSource =
+  | Readonly<{ type: 'ownerArmor' }>
+  | Readonly<{ type: 'eventEffectiveHealing' }>
+  | Readonly<{ type: 'opponentStatusStacks'; status: BattleStatusId }>;
+
+export type BattleConversionOutput =
+  | Readonly<{ type: 'damage'; target: ActionTarget; damageType: DamageType }>
+  | Readonly<{ type: 'grantArmor' | 'heal'; target: ActionTarget }>;
+
+export type LegacyCombatAction =
   | Readonly<{
       type: 'damage'; target: ActionTarget; damageType: DamageType;
       amountMilli: number; allowReactions?: boolean;
@@ -35,10 +89,24 @@ export type CombatAction =
     }>
   | Readonly<{ type: 'gainResource'; target: ActionTarget; resource: 'stamina'; amountMilli: number }>;
 
+export type R2BCombatAction =
+  | Readonly<{ type: 'applyStatus'; target: ActionTarget; status: BattleStatusId; stacks: number }>
+  | Readonly<{ type: 'removeStatus'; target: ActionTarget; status: RemovableBattleStatusId; stacks: number | 'all' }>
+  | Readonly<{
+      type: 'convertStat'; source: BattleConversionSource; output: BattleConversionOutput;
+      numerator: number; denominator: number;
+    }>
+  | Readonly<{ type: 'triggerItem'; selector: BattleSynergySelector; select: 'firstMatch' | 'eachMatch' }>;
+
+export type CombatAction = LegacyCombatAction | R2BCombatAction;
+
 export interface BattleEffect {
   readonly id: string;
   readonly trigger: EffectTrigger;
   readonly action: CombatAction;
+  readonly conditions?: readonly BattleCondition[];
+  readonly chanceBps?: number;
+  readonly internalCooldownMs?: number;
 }
 
 export type BattleSynergyGeometry = 'adjacent' | 'marked' | 'global';
@@ -118,6 +186,7 @@ export interface BattleRuleset {
   readonly maxEventsPerBattle: number;
   readonly maxReactionsPerRoot: number;
   readonly maxSchedulerWork: number;
+  readonly statusDefinitions?: readonly BattleStatusDefinition[];
 }
 
 export interface ContentPackageInput {
@@ -187,7 +256,7 @@ export interface BattleSpec {
 export type ContentErrorCode =
   | 'INVALID_CONTENT' | 'INVALID_RULESET' | 'INVALID_BATTLE_ITEM' | 'INVALID_EFFECT'
   | 'UNKNOWN_DEFINITION' | 'DUPLICATE_DEFINITION' | 'MISSING_BATTLE_ITEM'
-  | 'INVALID_SNAPSHOT' | 'INVALID_BATTLE_SPEC' | 'UNSUPPORTED_VERSION';
+  | 'INVALID_SNAPSHOT' | 'INVALID_BATTLE_SPEC' | 'UNSUPPORTED_VERSION' | 'INVALID_CONDITION';
 
 export type ValidationFailure = Readonly<{ ok: false; code: ContentErrorCode; diagnostic: string }>;
 export type ValidationResult<T> = Readonly<{ ok: true; value: T }> | ValidationFailure;
@@ -210,6 +279,21 @@ export const DEFAULT_BATTLE_RULESET: BattleRuleset = Object.freeze({
   maxEventsPerBattle: 1_000_000,
   maxReactionsPerRoot: 1_024,
   maxSchedulerWork: 500_000,
+});
+
+export const R2B_STATUS_DEFINITIONS: readonly BattleStatusDefinition[] = deepFreeze([
+  { status: 'burn', behavior: 'periodicDamage', durationMs: 4_000, tickIntervalMs: 1_000, amountPerStackMilli: 1_500, damageType: 'magic', stackPolicy: 'add', refreshPolicy: 'duration', stackLossPerTick: 1 },
+  { status: 'poison', behavior: 'periodicDamage', durationMs: 8_000, tickIntervalMs: 1_000, amountPerStackMilli: 1_000, damageType: 'magic', stackPolicy: 'add', refreshPolicy: 'duration', stackLossPerTick: 1 },
+  { status: 'bleed', behavior: 'periodicDamage', durationMs: 6_000, tickIntervalMs: 1_000, amountPerStackMilli: 1_000, damageType: 'physical', stackPolicy: 'add', refreshPolicy: 'duration', stackLossPerTick: 1 },
+  { status: 'shock', behavior: 'counter', durationMs: 6_000, stackPolicy: 'add', refreshPolicy: 'duration' },
+  { status: 'chill', behavior: 'slow', durationMs: 5_000, slowBpsPerStack: 500, stackPolicy: 'add', refreshPolicy: 'duration' },
+  { status: 'regeneration', behavior: 'periodicHeal', durationMs: 5_000, tickIntervalMs: 1_000, amountPerStackMilli: 1_000, stackPolicy: 'add', refreshPolicy: 'duration', stackLossPerTick: 1 },
+]);
+
+export const R2B_BATTLE_RULESET: BattleRuleset = deepFreeze({
+  ...DEFAULT_BATTLE_RULESET,
+  version: R2B_RULESET_VERSION,
+  statusDefinitions: R2B_STATUS_DEFINITIONS,
 });
 
 export function deepFreeze<T>(value: T): T {

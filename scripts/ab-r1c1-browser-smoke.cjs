@@ -119,7 +119,7 @@ async function runBasePath() {
   await page.goto(menuUrl, { waitUntil: 'networkidle' });
   const fpsSentinels = await readFPSKeys(page);
 
-  await page.goto(`${menuUrl}?mode=ab-studio`, { waitUntil: 'networkidle' });
+  await page.goto(`${menuUrl}?mode=ab-studio&package=r2a`, { waitUntil: 'networkidle' });
   await page.locator('[data-ab-studio]').waitFor({ state: 'visible', timeout: 10_000 });
   assert.match(await page.locator('.ab-studio-header').innerText(), /DEVELOPMENT STUDIO/i);
   const heroBoard = page.locator('[data-studio-board="hero"]');
@@ -409,7 +409,7 @@ async function runBasePath() {
   try {
     const touchPage = await touchContext.newPage();
     recordPageErrors(touchPage, errors, badResponses);
-    await touchPage.goto(`${menuUrl}?mode=ab-studio`, { waitUntil: 'networkidle' });
+    await touchPage.goto(`${menuUrl}?mode=ab-studio&package=r2a`, { waitUntil: 'networkidle' });
     await touchPage.locator('[data-ab-studio]').waitFor({ state: 'visible', timeout: 10_000 });
     await touchPage.locator('.ab-studio-mobile-nav').getByRole('button', { name: 'Hero Board' }).tap();
     const touchBoard = touchPage.locator('[data-studio-board="hero"]');
@@ -457,7 +457,7 @@ async function runBasePath() {
   assert.deepEqual(errors, [], `Production routes should not emit runtime or request errors: ${errors.join('; ')}`);
   console.log(JSON.stringify({
     status: 'passed',
-    productionPreview: `${menuUrl}?mode=ab-studio`,
+    productionPreview: `${menuUrl}?mode=ab-studio&package=r2a`,
     basePath: normalizedBase,
     assertions: [
       'direct lazy studio URL and original fixture preview', 'independent 6×5 R1A boards and staging areas',

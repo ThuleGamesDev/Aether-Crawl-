@@ -1,5 +1,5 @@
 import type {
-  BattleEffect, BattleItemTier, BattleSynergyBonusTotals, BattleSynergyContribution,
+  BattleCondition, BattleEffect, BattleItemTier, BattleStatusDefinition, BattleStatusId, BattleSynergyBonusTotals, BattleSynergyContribution,
   InventoryItemDefinition, ResolvedBattleItem, Rotation,
 } from '../../autobattler/content';
 import { formatMilli } from './fixtureReplay';
@@ -38,12 +38,32 @@ export interface ItemTooltipResolution {
   readonly globalActivationRateBps?: number;
   readonly effectiveCooldownMs?: number;
   readonly staged?: boolean;
+  readonly statusDefinitions?: readonly BattleStatusDefinition[];
 }
 
 const seconds = (milliseconds: number): string => `${(milliseconds / 1_000).toFixed(milliseconds % 1_000 === 0 ? 0 : 1)}s`;
 const percent = (basisPoints: number): string => `${basisPoints >= 0 ? '+' : ''}${Number((basisPoints / 100).toFixed(2))}%`;
 
-function describeAction(effect: BattleEffect): string {
+function statusDefinition(status: BattleStatusId, definitions?: readonly BattleStatusDefinition[]): BattleStatusDefinition | undefined {
+  return definitions?.find(definition => definition.status === status);
+}
+
+function describeStatus(status: BattleStatusId, stacks: number, target: string, definitions?: readonly BattleStatusDefinition[]): string {
+  const definition = statusDefinition(status, definitions);
+  if (!definition) return `Apply ${stacks} ${status} stack${stacks === 1 ? '' : 's'} to the ${target}.`;
+  if (definition.behavior === 'periodicDamage') {
+    return `Apply ${stacks} ${status} stack${stacks === 1 ? '' : 's'} to the ${target}; ${formatMilli(definition.amountPerStackMilli)} ${definition.damageType} damage per stack every ${seconds(definition.tickIntervalMs)} for ${seconds(definition.durationMs)}.`;
+  }
+  if (definition.behavior === 'periodicHeal') {
+    return `Apply ${stacks} regeneration stack${stacks === 1 ? '' : 's'} to the ${target}; ${formatMilli(definition.amountPerStackMilli)} healing per stack every ${seconds(definition.tickIntervalMs)} for ${seconds(definition.durationMs)}.`;
+  }
+  if (definition.behavior === 'slow') {
+    return `Apply ${stacks} chill stack${stacks === 1 ? '' : 's'} to the ${target}; each stack slows future timers by ${percent(definition.slowBpsPerStack)} for ${seconds(definition.durationMs)}.`;
+  }
+  return `Apply ${stacks} shock stack${stacks === 1 ? '' : 's'} to the ${target} for ${seconds(definition.durationMs)}. Shock has no automatic damage.`;
+}
+
+function describeAction(effect: BattleEffect, definitions?: readonly BattleStatusDefinition[]): string {
   const action = effect.action;
   switch (action.type) {
     case 'damage': {
@@ -54,9 +74,25 @@ function describeAction(effect: BattleEffect): string {
     }
     case 'heal': return `Restore ${formatMilli(action.amountMilli)} health to the ${action.target}.`;
     case 'grantArmor': return `Grant ${formatMilli(action.amountMilli)} armor to the ${action.target}.`;
-    case 'applyStatus': return `Apply ${action.stacks} ${action.status} stack${action.stacks === 1 ? '' : 's'} to the ${action.target}.`;
+    case 'applyStatus': return 'damagePerStackMilli' in action
+      ? `Apply ${action.stacks} burn stack${action.stacks === 1 ? '' : 's'} to the ${action.target}; ${formatMilli(action.damagePerStackMilli)} magic damage per stack every ${seconds(action.tickIntervalMs)} for ${seconds(action.durationMs)}.`
+      : describeStatus(action.status, action.stacks, action.target, definitions);
     case 'modifyStat': return `Change activation rate by ${percent(action.amountBps)} for ${seconds(action.durationMs)}.`;
     case 'gainResource': return `Restore ${formatMilli(action.amountMilli)} ${action.resource} to the ${action.target}.`;
+    case 'removeStatus': return `Remove ${action.stacks === 'all' ? 'all' : action.stacks} ${action.status} stack${action.stacks === 1 ? '' : 's'} from the ${action.target}.`;
+    case 'convertStat': {
+      const source = action.source.type === 'ownerArmor' ? 'the owner’s current armor'
+        : action.source.type === 'eventEffectiveHealing' ? 'this event’s effective healing'
+          : `the opponent’s ${action.source.status} stacks`;
+      const output = action.output.type === 'damage'
+        ? `${action.output.damageType} damage to the ${action.output.target}`
+        : `${action.output.type === 'heal' ? 'healing' : 'armor'} to the ${action.output.target}`;
+      return `Convert ${source} to ${output} at ${action.numerator}:${action.denominator} (non-consuming, rounded down).`;
+    }
+    case 'triggerItem': {
+      const filters = [action.selector.affinity, action.selector.kind, action.selector.definitionId].filter(Boolean).join(' · ');
+      return `Extra-activate ${action.select === 'eachMatch' ? 'each matching' : 'the first matching'} ${action.selector.geometry} item${filters ? ` (${filters})` : ''}.`;
+    }
   }
 }
 
@@ -65,6 +101,29 @@ function triggerLabel(effect: BattleEffect): string {
     case 'onActivate': return 'When this item activates';
     case 'onOwnHit': return 'When this item hits';
     case 'onDamageTaken': return 'When its bearer takes damage';
+    case 'battleStart': return 'At battle start';
+    case 'onDamageDealt': return 'When its bearer deals damage';
+    case 'onArmorGained': return 'When its bearer gains armor';
+    case 'onHeal': return 'When its bearer is effectively healed';
+    case 'onStatusApplied': return 'When a positive status is applied';
+    case 'onStatusTick': return 'When a status ticks';
+  }
+}
+
+function describeCondition(condition: BattleCondition): string {
+  switch (condition.type) {
+    case 'hpThreshold': return `${condition.subject} HP ${condition.comparison === 'below' ? 'below' : 'at or above'} ${percent(condition.thresholdBps)} of maximum`;
+    case 'resourceAtLeast': return `${condition.subject} ${condition.resource} at least ${formatMilli(condition.amountMilli)}`;
+    case 'statusStacksAtLeast': return `${condition.subject} has at least ${condition.stacks} ${condition.status} stack${condition.stacks === 1 ? '' : 's'}`;
+    case 'eventDamageType': return `event damage is ${condition.damageType}`;
+    case 'eventStatus': return `event status is ${condition.status}`;
+    case 'eventAmountAtLeast': return `event ${condition.measure} at least ${condition.measure.endsWith('Milli') ? formatMilli(condition.threshold) : condition.threshold}`;
+    case 'activationKind': return `activation is ${condition.kind}`;
+    case 'sourceItem': {
+      const relation = condition.relation === 'self' ? 'this item' : `${condition.relation} to this item`;
+      const filters = [condition.affinity, condition.kind, condition.definitionId].filter(Boolean);
+      return `source item is ${relation}${filters.length ? ` and matches ${filters.join(' · ')}` : ''}`;
+    }
   }
 }
 
@@ -146,8 +205,13 @@ export function makeItemTooltipData(
     ...(tier.staminaCostMilli !== undefined && { staminaCost: formatMilli(tier.staminaCostMilli) }),
     ...(armor !== undefined && { armor: formatMilli(armor) }),
     ...(healing !== undefined && { healing: formatMilli(healing) }),
-    effects: tier.effects.map(describeAction),
-    triggerConditions: [...new Set(tier.effects.map(triggerLabel))],
+    effects: tier.effects.map(effect => describeAction(effect, resolution?.statusDefinitions)),
+    triggerConditions: [...new Set(tier.effects.map(effect => {
+      const conditions = effect.conditions?.map(describeCondition) ?? [];
+      if (effect.chanceBps !== undefined && effect.chanceBps < 10_000) conditions.push(`${percent(effect.chanceBps)} proc chance`);
+      if (effect.internalCooldownMs !== undefined) conditions.push(`${seconds(effect.internalCooldownMs)} internal cooldown`);
+      return `${triggerLabel(effect)}${conditions.length ? ` if ${conditions.join(' and ')}` : ''}.`;
+    }))],
     markerCount: footprint.markers.length,
     synergyRules: resolution?.staged ? ['Synergies inactive while this item is staged.'] : synergyRules,
     synergyContributions,

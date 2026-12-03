@@ -11,8 +11,10 @@ import {
   type Rotation,
 } from '../../../../autobattler/inventory';
 import { resolveEffectiveCooldownMs } from '../../../../autobattler/combat';
+import { resolveTriggerItemTargets } from '../../../../autobattler/combat';
 import type { BattleItemTier, ResolvedBattleItem } from '../../../../autobattler/content';
-import { resolveSynergyLayout } from '../../../../autobattler/synergy';
+import type { BattleSynergySelector } from '../../../../autobattler/content';
+import { resolveSynergyLayout, resolveSynergyTargets } from '../../../../autobattler/synergy';
 import type { SynergyMarkerState, SynergyRuleResolution } from '../../../../autobattler/synergy';
 import { makeFootprintPreview, makeInventoryBoardView, type BoardItemView } from '../../inventoryPresentation';
 import { makeItemTooltipData } from '../../itemTooltipData';
@@ -24,6 +26,122 @@ import './inventoryEditor.css';
 const BOARD_WIDTH = 6;
 const BOARD_HEIGHT = 5;
 const HISTORY_LIMIT = 30;
+
+export interface R2BSpatialSelectorPreview {
+  readonly key: string;
+  readonly effectId: string;
+  readonly kind: 'triggerTarget' | 'conditionSource';
+  readonly geometry: 'self' | BattleSynergySelector['geometry'];
+  readonly selector: BattleSynergySelector;
+  readonly matchIds: readonly string[];
+  readonly select?: 'firstMatch' | 'eachMatch';
+  readonly diagnostic?: string;
+}
+
+function itemMatchesSelector(
+  state: InventoryState,
+  content: InventoryEditorProps['content'],
+  instanceId: string,
+  selector: BattleSynergySelector,
+): boolean {
+  if (!state.placements.some(placement => placement.instanceId === instanceId)) return false;
+  const instance = state.instances.find(item => item.instanceId === instanceId);
+  const definition = instance && content.getInventoryDefinition(instance.definitionId);
+  return Boolean(definition &&
+    (selector.affinity === undefined || definition.affinities.includes(selector.affinity)) &&
+    (selector.kind === undefined || definition.kind === selector.kind) &&
+    (selector.definitionId === undefined || definition.id === selector.definitionId));
+}
+
+/** Projects the shared spatial resolver's actual R2B selector matches for the selected placed item. */
+export function resolveR2BSpatialSelectorPreviews(
+  state: InventoryState,
+  content: InventoryEditorProps['content'],
+  listenerInstanceId: string,
+  activeItems: readonly ResolvedBattleItem[] = [],
+): readonly R2BSpatialSelectorPreview[] {
+  const instance = state.instances.find(item => item.instanceId === listenerInstanceId);
+  if (!instance) return [];
+  const tier = content.getBattleItem(instance.definitionId)?.tiers.find(itemTier => itemTier.tier === instance.tier);
+  if (!tier) return [];
+  const previews: R2BSpatialSelectorPreview[] = [];
+  const query = (
+    key: string,
+    effectId: string,
+    kind: R2BSpatialSelectorPreview['kind'],
+    selector: BattleSynergySelector,
+    select?: R2BSpatialSelectorPreview['select'],
+  ) => {
+    const result = kind === 'triggerTarget' && select
+      ? resolveTriggerItemTargets(state, content, listenerInstanceId, { type: 'triggerItem', selector, select }, activeItems)
+      : resolveSynergyTargets(state, content, listenerInstanceId, selector);
+    previews.push({
+      key, effectId, kind, selector,
+      geometry: selector.geometry,
+      matchIds: result.ok ? result.value : [],
+      ...(select && { select }),
+      ...(!result.ok && { diagnostic: `${result.code}: ${result.diagnostic}` }),
+    });
+  };
+
+  for (const effect of tier.effects) {
+    if (effect.action.type === 'triggerItem') {
+      query(JSON.stringify([effect.id, 'triggerItem']), effect.id, 'triggerTarget', effect.action.selector, effect.action.select);
+    }
+    effect.conditions?.forEach((condition, index) => {
+      if (condition.type !== 'sourceItem') return;
+      if (condition.relation === 'self') {
+        const selector: BattleSynergySelector = {
+          geometry: 'global',
+          ...(condition.affinity && { affinity: condition.affinity }),
+          ...(condition.kind && { kind: condition.kind }),
+          ...(condition.definitionId && { definitionId: condition.definitionId }),
+        };
+        previews.push({
+          key: JSON.stringify([effect.id, 'sourceItem', index]), effectId: effect.id, kind: 'conditionSource', selector, geometry: 'self',
+          matchIds: itemMatchesSelector(state, content, listenerInstanceId, selector) ? [listenerInstanceId] : [],
+        });
+      } else {
+        const selector: BattleSynergySelector = {
+          geometry: condition.relation,
+          ...(condition.affinity && { affinity: condition.affinity }),
+          ...(condition.kind && { kind: condition.kind }),
+          ...(condition.definitionId && { definitionId: condition.definitionId }),
+        };
+        query(JSON.stringify([effect.id, 'sourceItem', index]), effect.id, 'conditionSource', selector);
+      }
+    });
+  }
+  return previews;
+}
+
+export function R2BSpatialSelectorPanel({
+  previews, state, content,
+}: {
+  previews: readonly R2BSpatialSelectorPreview[];
+  state: InventoryState;
+  content: InventoryEditorProps['content'];
+}) {
+  if (!previews.length) return null;
+  return <section className="ab-studio-synergy-details" data-testid="ab-r2b-spatial-selector-preview" aria-label="R2B spatial selector preview">
+    <strong>R2B Spatial Preview · shared resolver</strong>
+    <p>Green item cells are eligible extra-activation targets; gold outlines are potential sourceItem matches. Geometry and filters come from the shared resolver. Staged and passive items stay inactive.</p>
+    {previews.map(preview => <article key={preview.key} data-r2b-selector-kind={preview.kind} data-r2b-effect-id={preview.effectId} data-r2b-geometry={preview.geometry}>
+      <div><b>{preview.kind === 'triggerTarget' ? 'Eligible extra-activation targets' : 'Potential triggering sources'}</b><span>{preview.effectId} · {preview.geometry}{preview.select ? ` · ${preview.select}` : ''}</span></div>
+      {preview.diagnostic
+        ? <small role="status">Preview unavailable · {preview.diagnostic}</small>
+        : preview.matchIds.length
+          ? preview.matchIds.map(instanceId => {
+            const instance = state.instances.find(item => item.instanceId === instanceId);
+            const definition = instance && content.getInventoryDefinition(instance.definitionId);
+            return <small key={instanceId} data-r2b-spatial-match={preview.kind} data-item-id={instanceId}>
+              {definition?.name ?? instance?.definitionId ?? instanceId} · {instanceId}
+            </small>;
+          })
+          : <small>{preview.kind === 'triggerTarget' ? 'No eligible placed items can be activated by this selector.' : 'No active placed items match these filters.'}</small>}
+    </article>)}
+  </section>;
+}
 
 type Location = 'board' | 'staging';
 interface SelectionAnchor {
@@ -291,8 +409,13 @@ export function InventoryEditor({
       globalActivationRateBps: resolvedSnapshot?.resolvedStats.activationRateBps,
       effectiveCooldownMs,
       staged: selectedLocation === 'staging',
+      statusDefinitions: content.ruleset.statusDefinitions,
     })
     : undefined;
+  const r2bSpatialPreviews = useMemo(
+    () => selectedId ? resolveR2BSpatialSelectorPreviews(state, content, selectedId, resolvedSnapshot?.activeItems) : [],
+    [state, content, selectedId, resolvedSnapshot],
+  );
   const describeSynergyDelta = (candidateState: InventoryState): string => {
     const candidateResolution = resolveSynergyLayout(candidateState, content);
     if (!candidateResolution.ok) return `Synergy preview unavailable: ${candidateResolution.diagnostic}`;
@@ -812,13 +935,19 @@ export function InventoryEditor({
           const markerOwners = markerByCell.get(key) ?? [];
           const synergyMarker = markerStateByCell.get(key);
           const targetContact = Boolean(itemId && matchedCellsByItem.get(itemId)?.has(key));
-          const matchedItem = Boolean(itemId && selectedMatchIds.has(itemId));
-          const sourceItem = Boolean(itemId && relatedSourceIds.has(itemId));
+          const r2bTargetMatches = itemId ? r2bSpatialPreviews.filter(preview => preview.kind === 'triggerTarget' && preview.matchIds.includes(itemId)) : [];
+          const r2bSourceMatches = itemId ? r2bSpatialPreviews.filter(preview => preview.kind === 'conditionSource' && preview.matchIds.includes(itemId)) : [];
+          const matchedItem = Boolean(itemId && (selectedMatchIds.has(itemId) || r2bTargetMatches.length > 0));
+          const sourceItem = Boolean(itemId && (relatedSourceIds.has(itemId) || r2bSourceMatches.length > 0));
           const matchState = synergyMarker?.status ?? (targetContact ? 'matched' : undefined);
           const matchRuleId = synergyMarker?.ruleId ?? (targetContact && itemId
             ? relatedRules.find(rule => rule.matches.some(match => match.instanceId === itemId && match.cells.some(point => cellKey(point) === key)))?.ruleId
             : undefined);
           const matchAnnotation = matchState ? ` · synergy ${matchState}${matchRuleId ? ` (${matchRuleId})` : ''}` : '';
+          const r2bAnnotation = [
+            ...(r2bTargetMatches.length ? ['R2B triggerItem target'] : []),
+            ...(r2bSourceMatches.length ? ['R2B sourceItem candidate'] : []),
+          ].join(' · ');
           const isGhost = ghostCells.has(key);
           const ghostValid = drag?.valid ?? rotationPreview?.valid;
           const dropLabel = item ? `${boardItem?.definition.name ?? item.definitionId} item cell` : unlocked ? 'Open' : 'Sealed';
@@ -831,7 +960,7 @@ export function InventoryEditor({
             role="gridcell"
             className={`ab-studio-board-cell ${unlocked ? 'is-open' : 'is-locked'} ${selected ? 'is-selected' : ''} ${sourceItem ? 'is-synergy-source' : ''} ${matchedItem ? 'is-synergy-target' : ''} ${targetContact ? 'is-synergy-contact' : ''} ${matchState ? `match-${matchState}` : ''} ${isGhost ? 'is-ghost' : ''} ${isGhost ? ghostValid ? 'ghost-valid' : 'ghost-invalid' : ''} ${hideDragged ? 'is-drag-hidden' : ''}`}
             style={{ gridColumn: cell.x + 1, gridRow: cell.y + 1 }}
-            aria-label={`Row ${cell.y + 1}, column ${cell.x + 1}: ${dropLabel}${markerOwners.length ? ', geometric marker' : ''}${matchAnnotation}`}
+            aria-label={`Row ${cell.y + 1}, column ${cell.x + 1}: ${dropLabel}${markerOwners.length ? ', geometric marker' : ''}${matchAnnotation}${r2bAnnotation ? ` · ${r2bAnnotation}` : ''}`}
             aria-pressed={selected}
             data-studio-cell
             data-studio-action={selectedId || catalogId ? 'place-or-move' : 'select-cell'}
@@ -840,6 +969,8 @@ export function InventoryEditor({
             data-item-id={itemId}
             data-match-state={matchState}
             data-synergy-rule-id={matchRuleId}
+            data-r2b-selector-match={r2bTargetMatches.length ? r2bTargetMatches.map(preview => preview.key).join(' ') : undefined}
+            data-r2b-condition-source-match={r2bSourceMatches.length ? r2bSourceMatches.map(preview => preview.key).join(' ') : undefined}
             tabIndex={focusedCell.x === cell.x && focusedCell.y === cell.y ? 0 : -1}
             onFocus={() => setFocusedCell(cell)}
             onClick={event => clickCell(event, cell)}
@@ -864,7 +995,7 @@ export function InventoryEditor({
           </button>;
         })}
       </div>
-      <div className="ab-studio-board-legend"><span><i className="open" /> Open</span><span><i className="sealed" /> Sealed</span><span><i className="marker" /> Marker</span><span><i className="synergy-hit" /> Match</span><span><i className="synergy-filtered">×</i> Filtered</span></div>
+      <div className="ab-studio-board-legend"><span><i className="open" /> Open</span><span><i className="sealed" /> Sealed</span><span><i className="marker" /> Marker</span><span><i className="synergy-hit" /> Match</span><span><i className="synergy-filtered">×</i> Filtered</span>{r2bSpatialPreviews.some(preview => preview.kind === 'triggerTarget') && <span><i className="synergy-hit" /> R2B target</span>}{r2bSpatialPreviews.some(preview => preview.kind === 'conditionSource') && <span><i className="open" style={{ border: '2px solid #f3cf86', background: 'transparent' }} /> R2B source</span>}</div>
     </div>
     {selectedInstance && selectedDefinition && <div className="ab-studio-selection" aria-live="polite">
       <ItemIcon definition={selectedDefinition} compact />
@@ -872,8 +1003,9 @@ export function InventoryEditor({
       <div><strong>{selectedDefinition.name}</strong><span>Tier {selectedInstance.tier} · {selectedDefinition.rarity} · {selectedLocation === 'staging' ? 'staged' : 'on board'}</span></div>
       {rotationPreview && <b className={rotationPreview.valid ? 'preview-good' : 'preview-bad'}>{rotationPreview.rotation * 90}° preview</b>}
     </div>}
-    {selectedInstance && selectedDefinition && selectedTier && selectedTooltip && <section className="ab-studio-item-details" aria-label={`${selectedDefinition.name} resolved item details`} data-item-id={selectedInstance.instanceId}>
+    {selectedInstance && selectedDefinition && selectedTier && selectedTooltip && <section className="ab-studio-item-details" data-testid="ab-r2b-item-details" aria-label={`${selectedDefinition.name} resolved item details`} data-item-id={selectedInstance.instanceId}>
       <div className="ab-studio-item-details-head"><strong>Selected Item · Tier {selectedTooltip.tier}</strong><span>{selectedTooltip.affinities.join(' / ') || 'No affinity'}</span></div>
+      {selectedDefinition.iconAssetId?.startsWith('r2b_') && <small className="ab-studio-art-note" data-art-source="preview-only">LOCAL TEST PREVIEW ART · NOT FINAL GAME ART</small>}
       {!((selectedDefinition.iconAssetId && FIXTURE_ITEM_ARTWORK[selectedDefinition.iconAssetId]) || itemArtworkPath(selectedDefinition.id)) && <small className="ab-studio-art-note" data-art-source="local-studio-placeholder">LOCAL STUDIO PREVIEW ART · placeholder glyph pending a dedicated illustration</small>}
       <div className="ab-studio-item-detail-values">
         {selectedTooltip.damage && <span>Damage <b>{selectedTooltip.damage} {selectedTooltip.damageType}</b></span>}
@@ -899,6 +1031,7 @@ export function InventoryEditor({
         Timer preview uses the simulator formula and the global rate plus this item’s local rate: {selectedTooltip.effectiveCooldown}.
       </p>}
       {selectedTooltip.actionValues.length > 0 && <div className="ab-studio-action-values"><strong>Base → effective actions</strong>{selectedTooltip.actionValues.map(value => <span key={value}>{value}</span>)}</div>}
+      <R2BSpatialSelectorPanel previews={r2bSpatialPreviews} state={state} content={content} />
       <div className="ab-studio-synergy-details" aria-label="Spatial synergy resolution">
         <strong>Spatial Rules</strong>
         {selectedLocation === 'staging' ? <p>Staged items cannot source or receive synergy bonuses.</p> : selectedSourceRules.length ? selectedSourceRules.map(rule => {

@@ -1,4 +1,5 @@
 export { resolveSynergyLayout } from './resolver';
+export { resolveSynergyTargets, resolveExtraActivationTargets } from './selector';
 export type {
   SynergyItemResolution,
   SynergyMarkerCell,
@@ -9,3 +10,4 @@ export type {
   SynergyRuleResolution,
   SynergyTargetMatch,
 } from './model';
+export type { SelectorWorkConsumer, SynergyTargetQueryResult } from './selector';

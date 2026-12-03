@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   canonicalJson,
+  R2B_RULESET_VERSION,
   type BaseCombatantStats,
   type BattleItemTier,
   type BattleSynergyStat,
@@ -12,7 +13,7 @@ import {
   createBattleSpec,
   resolveCombatantSnapshot,
 } from '../../../../autobattler/build';
-import { resolveEffectiveCooldownMs, serializeBattleResult, simulateBattle, type BattleEvent, type BattleResult } from '../../../../autobattler/combat';
+import { resolveEffectiveCooldownMs, serializeBattleResult, simulateBattle, type BattleEvent, type BattleResult, type ItemBattleStats } from '../../../../autobattler/combat';
 import { biomeVisuals, classPortraits, enemyVisuals } from '../../../../data/assetRegistry';
 import { resolveAssetUrl } from '../../../../services/assetUrl';
 import type { BattleSandboxProps, StudioSide } from '../contracts';
@@ -199,8 +200,25 @@ function downloadText(filename: string, content: string, mimeType: string): void
 }
 
 function resultCsv(report: SeedSweepReport): string {
+  const isR2B = report.schemaVersion === 'ab-r2b-seed-sweep-v2';
+  const baseItemRow = (row: SeedSweepReport['itemTotals'][number]) => [
+    row.combatantId, row.itemInstanceId, row.definitionId, row.acceptedActivations, row.rejectedActivations,
+    (row.rawDamageMilli / 1_000).toFixed(3), 'HP', (row.effectiveHpDamageMilli / 1_000).toFixed(3), 'HP',
+    (row.armorAbsorbedMilli / 1_000).toFixed(3), 'HP', (row.effectiveHealingMilli / 1_000).toFixed(3), 'HP',
+    (row.armorGeneratedMilli / 1_000).toFixed(3), 'HP', (row.overkillMilli / 1_000).toFixed(3), 'HP',
+    (row.overhealMilli / 1_000).toFixed(3), 'HP', row.statusTicks, row.reactions,
+  ];
+  const itemRows = report.schemaVersion === 'ab-r2b-seed-sweep-v2'
+    ? report.itemTotals.map(row => [
+      ...baseItemRow(row), row.regularActivations, row.extraActivations, row.rejectedExtraActivations,
+      row.acceptedReactions, row.suppressedReactions, row.statusStacksAdded, row.statusStacksRemoved,
+      row.conversionCount, (row.conversionInputArmorMilli / 1_000).toFixed(3), 'armor',
+      (row.conversionInputHealingMilli / 1_000).toFixed(3), 'HP', row.conversionInputStatusStacks,
+      (row.conversionOutputMilli / 1_000).toFixed(3), 'milli',
+    ].join(','))
+    : report.itemTotals.map(row => baseItemRow(row).join(','));
   const lines = [
-    '# AB-R2A Seed Sweep',
+    isR2B ? '# AB-R2B Seed Sweep' : '# AB-R1C1 Seed Sweep',
     `# schemaVersion,${report.schemaVersion}`,
     `# contentVersion,${report.contentVersion}`,
     `# rulesetVersion,${report.rulesetVersion}`,
@@ -216,23 +234,19 @@ function resultCsv(report: SeedSweepReport): string {
     `# error,${report.outcomes.error}`,
     `# validCompletedBattles,${report.validCompletedBattles}`,
     `# medianCompletedDurationMs,${report.medianCompletedDurationMs ?? ''}`,
-    'combatantId,itemInstanceId,definitionId,acceptedActivations,rejectedActivations,rawDamage,rawDamageUnit,effectiveDamage,effectiveDamageUnit,armorAbsorbed,armorAbsorbedUnit,effectiveHealing,effectiveHealingUnit,armorGenerated,armorGeneratedUnit,overkill,overkillUnit,overheal,overhealUnit,statusTicks,reactions',
-    ...report.itemTotals.map(row => [
-      row.combatantId, row.itemInstanceId, row.definitionId, row.acceptedActivations, row.rejectedActivations,
-      (row.rawDamageMilli / 1_000).toFixed(3), 'HP', (row.effectiveHpDamageMilli / 1_000).toFixed(3), 'HP',
-      (row.armorAbsorbedMilli / 1_000).toFixed(3), 'HP', (row.effectiveHealingMilli / 1_000).toFixed(3), 'HP',
-      (row.armorGeneratedMilli / 1_000).toFixed(3), 'HP', (row.overkillMilli / 1_000).toFixed(3), 'HP',
-      (row.overhealMilli / 1_000).toFixed(3), 'HP', row.statusTicks, row.reactions,
-    ].join(',')),
+    isR2B
+      ? 'combatantId,itemInstanceId,definitionId,acceptedActivations,rejectedActivations,rawDamage,rawDamageUnit,effectiveDamage,effectiveDamageUnit,armorAbsorbed,armorAbsorbedUnit,effectiveHealing,effectiveHealingUnit,armorGenerated,armorGeneratedUnit,overkill,overkillUnit,overheal,overhealUnit,statusTicks,reactions,regularActivations,extraActivations,rejectedExtraActivations,acceptedReactions,suppressedReactions,statusStacksAdded,statusStacksRemoved,conversionCount,conversionInputArmor,conversionInputArmorUnit,conversionInputHealing,conversionInputHealingUnit,conversionInputStatusStacks,conversionOutput,conversionOutputUnit'
+      : 'combatantId,itemInstanceId,definitionId,acceptedActivations,rejectedActivations,rawDamage,rawDamageUnit,effectiveDamage,effectiveDamageUnit,armorAbsorbed,armorAbsorbedUnit,effectiveHealing,effectiveHealingUnit,armorGenerated,armorGeneratedUnit,overkill,overkillUnit,overheal,overhealUnit,statusTicks,reactions',
+    ...itemRows,
   ];
   return `${lines.join('\n')}\n`;
 }
 
 function eventCategory(event: BattleEvent): EventFilter {
-  if (event.type === 'activation' || event.type === 'activationRejected' || event.type === 'itemTimerScheduled') return 'activation';
-  if (event.type === 'statusApplied' || event.type === 'statusTick' || event.type === 'statusExpired' || event.type === 'modifierApplied' || event.type === 'modifierExpired' || event.type === 'reactionSuppressed') return 'status';
+  if (event.type === 'activation' || event.type === 'activationRejected' || event.type === 'itemTimerScheduled' || event.type === 'extraActivationRequested') return 'activation';
+  if (event.type === 'statusApplied' || event.type === 'statusTick' || event.type === 'statusExpired' || event.type === 'statusRemoved' || event.type === 'modifierApplied' || event.type === 'modifierExpired' || event.type === 'reactionTriggered' || event.type === 'reactionSuppressed') return 'status';
   if (event.type === 'resourceChanged' || event.type === 'regeneration') return 'resources';
-  if (event.type === 'damage' || event.type === 'healing' || event.type === 'armorGained' || event.type === 'wrathTick' || event.type === 'battleEnd' || event.type === 'simulationError') return 'combat';
+  if (event.type === 'damage' || event.type === 'healing' || event.type === 'armorGained' || event.type === 'conversionResolved' || event.type === 'wrathTick' || event.type === 'battleEnd' || event.type === 'simulationError') return 'combat';
   return 'all';
 }
 
@@ -246,19 +260,32 @@ function eventText(
   const target = event.targetCombatantId ? sideLabel(event.targetCombatantId) : 'the arena';
   const amount = (name: string) => typeof event.data[name] === 'number' ? formatBattleMilli(Number(event.data[name])) : undefined;
   switch (event.type) {
-    case 'activation': return `${itemName} activated for ${sideLabel(source?.combatantId ?? '')}.`;
-    case 'activationRejected': return `${itemName} could not activate (${String(event.data.reason ?? 'rejected')}).`;
+    case 'activation': return `${itemName} ${event.data.activationKind === 'extra' ? 'received an extra activation' : 'activated'} for ${sideLabel(source?.combatantId ?? '')}.`;
+    case 'activationRejected': return `${itemName} ${event.data.activationKind === 'extra' ? 'extra activation' : 'activation'} was rejected (${String(event.data.reason ?? 'rejected')}).`;
     case 'damage': return `${itemName} dealt ${amount('effectiveHpDamageMilli') ?? amount('rawAmountMilli') ?? '—'} effective damage to ${target}.`;
     case 'healing': return `${itemName} restored ${amount('effectiveHealingMilli') ?? '—'} health to ${target}.`;
     case 'armorGained': return `${itemName} generated ${amount('amountMilli') ?? '—'} armor for ${target}.`;
     case 'statusApplied': return `${String(event.data.status ?? 'Effect')} applied to ${target} (${String(event.data.stacksAdded ?? event.data.stacksTotal ?? 1)} stack).`;
-    case 'statusTick': return `${String(event.data.status ?? 'Status')} ticked on ${target} for ${amount('damageMilli') ?? '—'}.`;
+    case 'statusTick': return event.data.healing === true
+      ? `${String(event.data.status ?? 'Status')} restored ${amount('tickAmountMilli') ?? '—'} health to ${target}.`
+      : `${String(event.data.status ?? 'Status')} ticked on ${target} for ${amount('tickAmountMilli') ?? amount('damageMilli') ?? '—'} damage.`;
     case 'statusExpired': return `${String(event.data.status ?? 'Status')} expired on ${target}.`;
+    case 'statusRemoved': return `${String(event.data.status ?? 'Status')} · ${String(event.data.stacksRemoved ?? 'some')} stack(s) removed from ${target}.`;
     case 'modifierApplied': return `Activation-rate effect applied to ${target}.`;
     case 'modifierExpired': return `Activation-rate effect expired on ${target}.`;
     case 'resourceChanged': return `${sideLabel(event.targetCombatantId ?? source?.combatantId ?? '')} stamina changed to ${amount('staminaMilli') ?? '—'}.`;
     case 'regeneration': return `${sideLabel(event.targetCombatantId ?? source?.combatantId ?? '')} regenerated stamina.`;
-    case 'reactionSuppressed': return `A reaction was suppressed by the simulator's safety rules.`;
+    case 'reactionTriggered': return `${itemName} accepted ${String(event.data.trigger ?? 'a trigger')} after matching a simulator event.`;
+    case 'reactionSuppressed': return `${itemName} ${String(event.data.trigger ?? 'reaction')} was suppressed (${String(event.data.reason ?? 'condition not met')}).`;
+    case 'extraActivationRequested': return `${itemName} requested an extra activation for ${String(event.data.targetItemInstanceId ?? event.data.targetDefinitionId ?? 'a linked item')} (${String(event.data.result ?? event.data.requestResult ?? event.data.reason ?? 'queued')}).`;
+    case 'conversionResolved': {
+      const sourceType = String(event.data.conversionSource ?? event.data.sourceType ?? 'input');
+      const input = typeof event.data.inputValue === 'number'
+        ? sourceType === 'opponentStatusStacks' ? `${event.data.inputValue} stacks` : formatBattleMilli(Number(event.data.inputValue))
+        : String(event.data.sourceValue ?? '—');
+      const output = typeof event.data.outputMilli === 'number' ? formatBattleMilli(Number(event.data.outputMilli)) : amount('outputAmountMilli') ?? '—';
+      return `${itemName} converted ${input} ${sourceType} → ${String(event.data.outputType ?? 'output')} ${output} for ${target}.`;
+    }
     case 'wrathTick': return `Wrath damage affected ${target}.`;
     case 'simulationError': return `Simulator diagnostic: ${String(event.data.diagnostic ?? event.data.code ?? 'unknown error')}`;
     case 'battleEnd': return `Battle ended: ${String(event.data.outcome ?? 'complete')}.`;
@@ -361,8 +388,8 @@ function BattleCombatantCard({
     <ResourceLine label="Health" current={hp} max={current?.maxHpMilli ?? snapshot.resolvedStats.maxHpMilli} kind="health" />
     <ResourceLine label="Stamina" current={stamina} max={current?.maxStaminaMilli ?? snapshot.resolvedStats.maxStaminaMilli} kind="stamina" />
     <div className="ab-studio-combat-readout"><span>Armor <b>{formatBattleMilli(armor)}</b></span><span>Rate <b>{formatFixedUnits(current?.activationRateBps ?? snapshot.resolvedStats.activationRateBps, 100, 2)}%</b></span></div>
-    <div className="ab-studio-statuses" aria-label={`${label} active effects`}>
-      {statuses.length ? statuses.map(status => <span className={status.kind} key={status.key}>{status.label}{status.stacks > 1 ? ` ×${status.stacks}` : ''}{status.expiresAtMs !== undefined ? ` · ${Math.max(0, status.expiresAtMs - timeMs)}ms` : ''}</span>) : <i>No active effects</i>}
+    <div className="ab-studio-statuses" data-testid="ab-r2b-status-chips" aria-label={`${label} active effects`}>
+      {statuses.length ? statuses.map(status => <span className={status.kind} key={status.key}>{status.label}{status.stacks > 1 ? ` ×${status.stacks}` : ''}{status.expiresAtMs !== undefined ? ` · ${Math.max(0, status.expiresAtMs - timeMs)}ms` : ''}{status.nextTickMs !== undefined ? ` · tick ${Math.max(0, status.nextTickMs - timeMs)}ms` : ''}</span>) : <i>No active effects</i>}
     </div>
     <div className="ab-studio-timers" aria-label={`${label} item activation timers`}>
       <strong>ITEM TIMERS</strong>
@@ -397,8 +424,10 @@ function ResultSummary({
   session, heroLabel, opponentLabel, content,
 }: { session: BattleSession; heroLabel: string; opponentLabel: string; content: BattleSandboxProps['content'] }) {
   const { result } = session;
-  const metric = (combatantId: string, key: 'rawDamageMilli' | 'effectiveHpDamageMilli' | 'armorAbsorbedMilli' | 'effectiveHealingMilli' | 'armorGeneratedMilli' | 'overkillMilli' | 'overhealMilli' | 'acceptedActivations' | 'failedActivationAttempts' | 'statusTicks' | 'reactions') => {
-    return sumSafeAggregate(result.itemStats.filter(row => row.combatantId === combatantId).map(row => row[key]));
+  const isR2B = content.ruleset.version === R2B_RULESET_VERSION;
+  const metric = (combatantId: string, key: keyof ItemBattleStats) => {
+    return sumSafeAggregate(result.itemStats.filter(row => row.combatantId === combatantId)
+      .map(row => typeof row[key] === 'number' ? row[key] as number : 0));
   };
   const showMetric = (value: number | undefined, fixedPoint: boolean) =>
     value === undefined ? 'Exceeds safe integer range' : fixedPoint ? formatBattleMilli(value) : value.toLocaleString('en-US');
@@ -419,14 +448,22 @@ function ResultSummary({
           <span>Raw / effective damage <b>{showMetric(metric(side.id, 'rawDamageMilli'), true)} / {showMetric(metric(side.id, 'effectiveHpDamageMilli'), true)}</b></span>
           <span>Armor absorbed / generated <b>{showMetric(metric(side.id, 'armorAbsorbedMilli'), true)} / {showMetric(metric(side.id, 'armorGeneratedMilli'), true)}</b></span>
           <span>Effective healing <b>{showMetric(metric(side.id, 'effectiveHealingMilli'), true)}</b></span>
-          <span>Overkill / overheal <b>{showMetric(metric(side.id, 'overkillMilli'), true)} / {showMetric(metric(side.id, 'overhealMilli'), true)}</b></span>
+          <span>Overkill <b>{showMetric(metric(side.id, 'overkillMilli'), true)}</b></span>
+          <span>Overheal <b>{showMetric(metric(side.id, 'overhealMilli'), true)}</b></span>
           <span>Accepted / rejected activations <b>{showMetric(metric(side.id, 'acceptedActivations'), false)} / {showMetric(metric(side.id, 'failedActivationAttempts'), false)}</b></span>
           <span>Status ticks / reactions <b>{showMetric(metric(side.id, 'statusTicks'), false)} / {showMetric(metric(side.id, 'reactions'), false)}</b></span>
+          {isR2B && <span data-testid="ab-r2b-extra-activation">Regular / extra / rejected extra <b>{showMetric(metric(side.id, 'regularActivations'), false)} / {showMetric(metric(side.id, 'extraActivations'), false)} / {showMetric(metric(side.id, 'rejectedExtraActivations'), false)}</b></span>}
+          {isR2B && <span>Accepted / suppressed reactions <b>{showMetric(metric(side.id, 'acceptedReactions'), false)} / {showMetric(metric(side.id, 'suppressedReactions'), false)}</b></span>}
+          {isR2B && <span>Status stacks added / removed <b>{showMetric(metric(side.id, 'statusStacksAdded'), false)} / {showMetric(metric(side.id, 'statusStacksRemoved'), false)}</b></span>}
+          {isR2B && <span>Conversions · input armor / healing / status stacks <b>{showMetric(metric(side.id, 'conversionCount'), false)} · {showMetric(metric(side.id, 'conversionInputArmorMilli'), true)} / {showMetric(metric(side.id, 'conversionInputHealingMilli'), true)} / {showMetric(metric(side.id, 'conversionInputStatusStacks'), false)}</b></span>}
+          {isR2B && <span>Converted output <b>{showMetric(metric(side.id, 'conversionOutputMilli'), true)}</b></span>}
         </div>
         <div className="ab-studio-item-summary">
           {result.itemStats.filter(row => row.combatantId === side.id).map(row => <div key={`${row.combatantId}:${row.itemInstanceId}`}>
             <span>{content.getInventoryDefinition(row.definitionId)?.name ?? row.definitionId}<small>{row.itemInstanceId}</small></span>
-            <b>{formatBattleMilli(row.effectiveHpDamageMilli)} dmg · {row.acceptedActivations}/{row.failedActivationAttempts} act.</b>
+            <b>{formatBattleMilli(row.effectiveHpDamageMilli)} effective dmg · {row.acceptedActivations}/{row.failedActivationAttempts} activations</b>
+            <small>Overkill {formatBattleMilli(row.overkillMilli)} · overheal {formatBattleMilli(row.overhealMilli)} · armor {formatBattleMilli(row.armorGeneratedMilli)} · healing {formatBattleMilli(row.effectiveHealingMilli)}</small>
+            {isR2B && <small data-r2b-item-counters>{row.regularActivations ?? 0} regular / {row.extraActivations ?? 0} extra / {row.rejectedExtraActivations ?? 0} rejected extra · {row.acceptedReactions ?? 0} accepted / {row.suppressedReactions ?? 0} suppressed · {row.conversionCount ?? 0} conversions</small>}
           </div>)}
           {!result.itemStats.some(row => row.combatantId === side.id) && <small>No active item contributions.</small>}
         </div>
@@ -476,6 +513,81 @@ function EventTimeline({
   </section>;
 }
 
+const R2B_CHAIN_EVENT_TYPES = new Set([
+  'reactionTriggered', 'reactionSuppressed', 'extraActivationRequested', 'conversionResolved',
+  'statusApplied', 'statusTick', 'statusRemoved', 'statusExpired',
+]);
+
+function isR2BChainEvent(event: BattleEvent): boolean {
+  return R2B_CHAIN_EVENT_TYPES.has(event.type) ||
+    (event.type === 'activation' && event.data.activationKind === 'extra') ||
+    (event.type === 'activationRejected' && event.data.activationKind === 'extra');
+}
+
+function eventScalarDetails(event: BattleEvent): readonly [string, string][] {
+  const keys = [
+    'trigger', 'triggerEventId', 'conditionsPassed', 'conditionResults', 'reason', 'priorResolution', 'chanceBps', 'chanceRollBps',
+    'targetItemInstanceId', 'targetDefinitionId', 'requestResult', 'result', 'staminaCostMilli', 'staminaBeforeMilli', 'requiredMilli', 'availableMilli',
+    'conversionSource', 'inputValue', 'sourceType', 'sourceValue', 'numerator', 'denominator', 'outputType', 'damageType', 'outputMilli', 'outputAmountMilli', 'target',
+    'status', 'stacksAdded', 'stacksTotal', 'stacksBefore', 'stacksRemoved', 'stacksAfter', 'stacksAtTick',
+    'tickAmountMilli', 'nextTickMs', 'expiresAtMs', 'sourceStatusIdentity',
+  ] as const;
+  return keys.flatMap(key => event.data[key] === undefined
+    ? []
+    : [[key, String(event.data[key])] as [string, string]]);
+}
+
+export function R2BChainInspector({
+  result, timeMs, content, hero, opponent, onSeek,
+}: {
+  result: BattleResult; timeMs: number; content: BattleSandboxProps['content'];
+  hero: BattleSandboxProps['hero']; opponent: BattleSandboxProps['opponent']; onSeek: (timeMs: number) => void;
+}) {
+  const events = useMemo(() => result.events.filter(isR2BChainEvent), [result]);
+  let low = 0;
+  let high = events.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (events[middle].timeMs <= timeMs) low = middle + 1;
+    else high = middle;
+  }
+  const visible = events.slice(Math.max(0, low - 48), low);
+  const roots = new Map<string, BattleEvent[]>();
+  for (const event of visible) {
+    const entries = roots.get(event.rootEventId) ?? [];
+    entries.push(event);
+    roots.set(event.rootEventId, entries);
+  }
+  const sideLabels = new Map([[hero.combatantId, hero.label], [opponent.combatantId, opponent.label]]);
+  const sideLabel = (id: string) => sideLabels.get(id) ?? id;
+
+  return <section className="ab-studio-chain-inspector" data-testid="ab-r2b-chain-inspector" aria-label="R2B trigger chain inspector">
+    <header><div><span>R2B CAUSAL TRACE</span><strong>Trigger, status and conversion events</strong></div><small>{visible.length} recent simulator events · roots are grouped by causal ID</small></header>
+    {[...roots.entries()].map(([rootId, chain]) => <details className="ab-studio-chain-root" key={rootId} open={roots.size === 1}>
+      <summary><span>Root {rootId}</span><small>{chain.length} events · {timestampLabel(chain[0].timeMs)}–{timestampLabel(chain[chain.length - 1].timeMs)}</small></summary>
+      <ol>
+        {chain.map(event => {
+          const source = event.source && 'combatantId' in event.source ? event.source : undefined;
+          const details = eventScalarDetails(event);
+          const conditionResults = typeof event.data.conditionResults === 'string' ? event.data.conditionResults : undefined;
+          return <li key={event.eventId} data-testid="ab-r2b-chain-step" data-event-id={event.eventId} data-root-event-id={event.rootEventId} data-parent-event-id={event.parentEventId ?? ''} data-event-type={event.type}>
+            <div className={`ab-studio-chain-step ${event.type}`}>
+              <button type="button" onClick={() => onSeek(event.timeMs)} aria-label={`Seek to ${event.type} event ${event.eventId}`}>
+                <time>{timestampLabel(event.timeMs)}</time><strong>{event.type}</strong>
+              </button>
+              <p>{eventText(event, content, sideLabel)}{source?.itemInstanceId ? ` · ${source.itemInstanceId}` : ''}</p>
+              <small>event {event.eventId} · root {event.rootEventId}{event.parentEventId ? ` · parent ${event.parentEventId}` : ''}</small>
+              {details.length > 0 && <dl>{details.filter(([key]) => key !== 'conditionResults').map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>}
+              {conditionResults && <details className="ab-studio-chain-conditions"><summary>Condition evaluation</summary><pre>{conditionResults}</pre></details>}
+            </div>
+          </li>;
+        })}
+      </ol>
+    </details>)}
+    {visible.length === 0 && <p className="ab-studio-muted">No R2B trigger-chain events have occurred by this replay time.</p>}
+  </section>;
+}
+
 function recentEventBatches(timeline: BattleReplayTimeline | null, timeMs: number): readonly BattleReplayBatch[] {
   if (!timeline?.batches.length) return [];
   let low = 0;
@@ -510,6 +622,7 @@ function ResolvedBuildSummary({ label, snapshot, content }: { label: string; sna
       resolvedItem: item,
       globalActivationRateBps: snapshot.resolvedStats.activationRateBps,
       effectiveCooldownMs: cooldown?.ok ? cooldown.value : undefined,
+      statusDefinitions: content.ruleset.statusDefinitions,
     }) : undefined;
     return { item, definition, tier, bonuses, cooldown, tooltip };
   });
@@ -555,6 +668,7 @@ function ResolvedBuildSummary({ label, snapshot, content }: { label: string; sna
 
 export function BattleSandbox(props: BattleSandboxProps) {
   const { content, hero, opponent, seed, setupRevision, onSeedChange, onStatsChange, onReplayLockChange } = props;
+  const isR2BPackage = content.ruleset.version === R2B_RULESET_VERSION;
   const [seedDraft, setSeedDraft] = useState(String(seed));
   const [seedError, setSeedError] = useState('');
   const [session, setSession] = useState<BattleSession | null>(null);
@@ -785,20 +899,20 @@ export function BattleSandbox(props: BattleSandboxProps) {
   const exportBattle = () => {
     if (!session) return;
     const contentText = JSON.stringify({
-      schemaVersion: 'ab-r1c1-battle-export-v1',
+      schemaVersion: content.ruleset.version === R2B_RULESET_VERSION ? 'ab-r2b-battle-export-v1' : 'ab-r1c1-battle-export-v1',
       contentVersion: content.contentVersion,
       rulesetVersion: content.ruleset.version,
       spec: session.spec,
       result: JSON.parse(serializeBattleResult(session.result)),
     }, null, 2);
-    downloadText(`ab-r1c1-battle-${session.spec.seed}.json`, `${contentText}\n`, 'application/json');
+    downloadText(`${content.ruleset.version === R2B_RULESET_VERSION ? 'ab-r2b' : 'ab-r1c1'}-battle-${session.spec.seed}.json`, `${contentText}\n`, 'application/json');
   };
   const exportSweepJson = () => sweepState.status === 'complete' && downloadText(
-    `ab-r1c1-seed-sweep-${sweepState.report.startingSeed}-${sweepState.report.seedCount}.json`,
+    `${sweepState.report.schemaVersion === 'ab-r2b-seed-sweep-v2' ? 'ab-r2b' : 'ab-r1c1'}-seed-sweep-${sweepState.report.startingSeed}-${sweepState.report.seedCount}.json`,
     `${JSON.stringify(sweepState.report, null, 2)}\n`, 'application/json',
   );
   const exportSweepCsv = () => sweepState.status === 'complete' && downloadText(
-    `ab-r1c1-seed-sweep-${sweepState.report.startingSeed}-${sweepState.report.seedCount}.csv`, resultCsv(sweepState.report), 'text/csv',
+    `${sweepState.report.schemaVersion === 'ab-r2b-seed-sweep-v2' ? 'ab-r2b' : 'ab-r1c1'}-seed-sweep-${sweepState.report.startingSeed}-${sweepState.report.seedCount}.csv`, resultCsv(sweepState.report), 'text/csv',
   );
 
   const liveFrame = frame;
@@ -820,8 +934,15 @@ export function BattleSandbox(props: BattleSandboxProps) {
     {mode === 'setup' && <div className="ab-studio-setup">
       <div className="ab-studio-duel-preview">
         <div className="ab-studio-portrait-pair"><img src={resolveAssetUrl(HERO_PORTRAIT)} alt="Hero class portrait" /><span>VS</span><img src={resolveAssetUrl(OPPONENT_PORTRAIT)} alt="Opponent portrait" /></div>
-        <div className="ab-studio-duel-copy"><span>BUILD TEST · NO EXPEDITION STATE</span><strong>{hero.label} <i>versus</i> {opponent.label}</strong><p>Board-placed items enter versioned R2A snapshots. The same spatial resolver supplies item bonuses; staging remains inactive.</p></div>
+        <div className="ab-studio-duel-copy"><span>BUILD TEST · NO EXPEDITION STATE</span><strong>{hero.label} <i>versus</i> {opponent.label}</strong><p>{isR2BPackage ? 'R2B fixtures use the shared R1A/R2A geometry resolver and the deterministic trigger simulator; staging remains inactive.' : 'Board-placed items enter versioned snapshots and are resolved by the active content package; staging remains inactive.'}</p></div>
       </div>
+      {props.fixtureScenarios && props.selectedFixtureScenario && props.onFixtureScenarioChange && <section className="ab-r2b-fixture-picker" data-testid="ab-r2b-selected-fixture" data-fixture-id={props.selectedFixtureScenario.id}>
+        <label><span>R2B test fixture</span><select data-testid="ab-r2b-fixture-picker" aria-label="R2B test fixture" value={props.selectedFixtureScenario.id} onChange={event => props.onFixtureScenarioChange?.(event.currentTarget.value)}>
+          {props.fixtureScenarios.map(scenario => <option key={scenario.id} value={scenario.id}>{scenario.name}</option>)}
+        </select></label>
+        <div><strong>{props.selectedFixtureScenario.name}</strong><p>{props.selectedFixtureScenario.description}</p></div>
+        <small>Test hypothesis · not a balance approval · seed {props.selectedFixtureScenario.seed}</small>
+      </section>}
       <div className="ab-studio-seed-row">
         <label>Deterministic seed <span><input aria-label="Battle seed" inputMode="numeric" value={seedDraft} onChange={event => setSeedDraft(event.currentTarget.value)} onBlur={finishSeedInput} onKeyDown={event => event.key === 'Enter' && finishSeedInput()} /><small>uint32</small></span></label>
         <p>Same content, builds and seed produce the same simulator result.</p>
@@ -836,7 +957,7 @@ export function BattleSandbox(props: BattleSandboxProps) {
         <StatsEditor side="opponent" label={opponent.label} stats={opponent.baseStats} disabled={false} onStatsChange={handleStatsChange} />
       </div>
       <section className="ab-studio-sweep" aria-label="Seed sweep analysis">
-        <div className="ab-studio-sweep-heading"><div><span>BOUNDED ANALYSIS</span><strong>Seed Sweep</strong></div><p>Uses the same immutable R2A builds and deterministic simulator. Result aggregates do not retain event logs.</p></div>
+        <div className="ab-studio-sweep-heading"><div><span>BOUNDED ANALYSIS</span><strong>Seed Sweep</strong></div><p>Uses the same immutable builds and deterministic simulator as a direct battle. R2B dynamic counters are versioned in the report; no event logs are retained.</p></div>
         <div className="ab-studio-sweep-actions">
           {SWEEP_SIZES.map(count => <button type="button" key={count} disabled={!build.ok || sweepState.status === 'running' || sweepState.status === 'cancelling'} aria-pressed={sweepCount === count} onClick={() => startSweep(count)}>{count} seeds</button>)}
           {(sweepState.status === 'running' || sweepState.status === 'cancelling') && <button type="button" className="danger" disabled={sweepState.status === 'cancelling'} onClick={stopSweep}>{sweepState.status === 'cancelling' ? 'Cancelling…' : 'Cancel'}</button>}
@@ -855,7 +976,9 @@ export function BattleSandbox(props: BattleSandboxProps) {
           <div className="ab-studio-sweep-downloads"><button type="button" onClick={exportSweepJson}>Export JSON</button><button type="button" onClick={exportSweepCsv}>Export CSV</button></div>
           <details><summary>First-seed direct comparison record · {sweepState.report.firstBattleSummary.seed}</summary><pre>{JSON.stringify(sweepState.report.firstBattleSummary, null, 2)}</pre></details>
           {sweepState.report.technicalErrorSamples.length > 0 && <details><summary>Technical failure samples ({sweepState.report.technicalErrorSamples.length})</summary>{sweepState.report.technicalErrorSamples.map(sample => <p key={`${sample.seed}:${sample.code}`}>Seed {sample.seed} · {sample.code} · {sample.diagnostic}</p>)}</details>}
-          {sweepState.report.itemTotals.length > 0 && <details><summary>Per-item aggregate · milli values converted in export</summary><div className="ab-studio-sweep-items">{sweepState.report.itemTotals.map(row => <p key={`${row.combatantId}:${row.itemInstanceId}`}>{row.combatantId} · {row.itemInstanceId} · {formatBattleMilli(row.effectiveHpDamageMilli)} effective damage · {row.acceptedActivations}/{row.rejectedActivations} activations</p>)}</div></details>}
+          {sweepState.report.itemTotals.length > 0 && <details><summary>Per-item aggregate · milli values converted in export</summary><div className="ab-studio-sweep-items">{sweepState.report.schemaVersion === 'ab-r2b-seed-sweep-v2'
+            ? sweepState.report.itemTotals.map(row => <p key={`${row.combatantId}:${row.itemInstanceId}`}>{row.combatantId} · {row.itemInstanceId} · {formatBattleMilli(row.effectiveHpDamageMilli)} effective damage · {row.acceptedActivations}/{row.rejectedActivations} activations · {row.regularActivations}/{row.extraActivations} regular/extra · {row.acceptedReactions}/{row.suppressedReactions} reactions · {row.conversionCount} conversions</p>)
+            : sweepState.report.itemTotals.map(row => <p key={`${row.combatantId}:${row.itemInstanceId}`}>{row.combatantId} · {row.itemInstanceId} · {formatBattleMilli(row.effectiveHpDamageMilli)} effective damage · {row.acceptedActivations}/{row.rejectedActivations} activations</p>)}</div></details>}
         </div> : null}
       </section>
     </div>}
@@ -880,6 +1003,7 @@ export function BattleSandbox(props: BattleSandboxProps) {
         <label className="ab-studio-seek"><span>{timestampLabel(timeMs)}</span><input aria-label="Seek battle replay" type="range" min={0} max={Math.max(1, session.result.durationMs)} step={1} value={Math.min(timeMs, session.result.durationMs)} onChange={event => { setPlaybackTime(Number(event.currentTarget.value)); setPlaying(false); }} /><span>{timestampLabel(session.result.durationMs)}</span></label>
       </div>
       <ResultSummary session={session} heroLabel={hero.label} opponentLabel={opponent.label} content={content} />
+      {isR2BPackage && <R2BChainInspector result={session.result} timeMs={timeMs} content={content} hero={hero} opponent={opponent} onSeek={next => { setPlaybackTime(next); setPlaying(false); }} />}
       <EventTimeline batches={recentBatches} content={content} hero={hero} opponent={opponent} onSeek={next => { setPlaybackTime(next); setPlaying(false); }} />
       <div className="ab-studio-replay-footnote">Replay is a presentation of one immutable result. Playback speed and seeking do not change simulation output.</div>
     </div>}

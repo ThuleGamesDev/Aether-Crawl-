@@ -162,7 +162,7 @@ async function runBasePath() {
   assert.equal(fpsSentinels.maze_of_the_minotaur_fps_r2a_save_v2, 'fps-save-sentinel-ab-r2a');
   assert.equal(fpsSentinels.aether_save, 'legacy-fps-save-sentinel-ab-r2a');
 
-  await page.goto(`${menuUrl}?mode=ab-studio`, { waitUntil: 'networkidle' });
+  await page.goto(`${menuUrl}?mode=ab-studio&package=r2a`, { waitUntil: 'networkidle' });
   await page.locator('[data-ab-studio]').waitFor({ state: 'visible', timeout: 10_000 });
   assert.match(await page.locator('.ab-studio-header').innerText(), /DEVELOPMENT STUDIO/i);
   const heroBoard = studioBoard(page, 'hero');
@@ -313,7 +313,7 @@ async function runBasePath() {
   });
   const touchPage = await touchContext.newPage();
   recordPageErrors(touchPage, errors, badResponses);
-  await touchPage.goto(`${menuUrl}?mode=ab-studio`, { waitUntil: 'networkidle' });
+  await touchPage.goto(`${menuUrl}?mode=ab-studio&package=r2a`, { waitUntil: 'networkidle' });
   await touchPage.locator('[data-ab-studio]').waitFor({ state: 'visible', timeout: 10_000 });
   await touchPage.locator('.ab-studio-mobile-nav').getByRole('button', { name: 'Hero Board' }).tap();
   const touchHeroBoard = studioBoard(touchPage, 'hero');
@@ -345,7 +345,7 @@ async function runBasePath() {
   assert.deepEqual(errors, [], `Production browser emitted runtime/request errors: ${errors.join('; ')}`);
   console.log(JSON.stringify({
     status: 'passed',
-    productionPreview: `${menuUrl}?mode=ab-studio`,
+    productionPreview: `${menuUrl}?mode=ab-studio&package=r2a`,
     basePath: normalizedBase,
     activeXiphosCooldownMs: activeCooldownMs,
     inactiveXiphosCooldownMs: inactiveCooldownMs,

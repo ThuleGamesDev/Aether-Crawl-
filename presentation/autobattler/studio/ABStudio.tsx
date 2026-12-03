@@ -1,16 +1,22 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   ContentRegistry,
+  FIXTURE_CONTENT_INPUT,
+  R2A_RULESET_VERSION,
   R2A_FIXTURE_CONTENT_INPUT,
+  R2B_FIXTURE_CONTENT_INPUT,
+  R2B_STUDIO_SCENARIOS,
+  R2B_RULESET_VERSION,
   type BaseCombatantStats,
   type ContentPackageInput,
+  type R2BStudioScenario,
 } from '../../../autobattler/content';
 import { createDefaultBaseCombatantStats, resolveCombatantSnapshot } from '../../../autobattler/build';
-import { createInventoryState, validateInventoryState } from '../../../autobattler/inventory';
+import { applyCommand, createInventoryState, validateInventoryState, type InventoryState } from '../../../autobattler/inventory';
 import { resolveSynergyLayout } from '../../../autobattler/synergy';
 import { classPortraits, getEnemyVisualPath } from '../../../data/assetRegistry';
 import { resolveAssetUrl } from '../../../services/assetUrl';
-import { createR2aStudioInventories } from '../fixtureReplay';
+import { createFixtureInventories, createR2aStudioInventories } from '../fixtureReplay';
 import { InventoryEditor } from './inventory/InventoryEditor';
 import { ContentEditor } from './content/ContentEditor';
 import { BattleSandbox } from './battle/BattleSandbox';
@@ -21,7 +27,15 @@ import './abStudio.css';
 
 type StudioPanel = 'battle' | 'items' | 'build';
 type MobileColumn = 'hero' | 'studio' | 'opponent';
-const FIXTURE_SEED = 0x4d4f544d;
+const FALLBACK_FIXTURE_SEED = 0x4d4f544d;
+const DEFAULT_R2B_SCENARIO = R2B_STUDIO_SCENARIOS[0];
+
+export type StudioFixturePackage = 'r1b' | 'r2a' | 'r2b';
+
+export function resolveStudioFixturePackage(search: string): StudioFixturePackage {
+  const requested = new URLSearchParams(search).get('package');
+  return requested === 'r1b' || requested === 'r2a' ? requested : 'r2b';
+}
 
 function cloneContentPackage(input: ContentPackageInput): ContentPackageInput {
   return JSON.parse(JSON.stringify(input)) as ContentPackageInput;
@@ -37,33 +51,95 @@ function downloadText(filename: string, value: string, type = 'application/json'
   window.setTimeout(() => URL.revokeObjectURL(href), 0);
 }
 
-const FIXTURE_BUILDS = createR2aStudioInventories();
+function buildR2bScenarioInventory(content: ContentRegistry, placements: R2BStudioScenario['theseus']['items']): InventoryState {
+  let state = createInventoryState();
+  for (const item of placements) {
+    const placed = applyCommand(state, {
+      type: 'Place',
+      instance: { instanceId: item.instanceId, definitionId: item.definitionId, tier: item.tier },
+      anchor: item.anchor,
+      rotation: item.rotation,
+    }, content.inventoryRegistry, content.inventoryRules);
+    if (!placed.ok) throw new Error(`R2B fixture ${item.instanceId}: ${placed.code} — ${placed.diagnostic}`);
+    state = placed.state;
+  }
+  return state;
+}
+
+function buildR2bScenarioInventories(content: ContentRegistry, scenario: R2BStudioScenario) {
+  const heroInventory = buildR2bScenarioInventory(content, scenario.theseus.items);
+  const opponentInventory = buildR2bScenarioInventory(content, scenario.gateward.items);
+  const defaultStats = createDefaultBaseCombatantStats(content.ruleset);
+  const opponentDefaults = { ...defaultStats, maxHpMilli: 82_000, startingHpMilli: 82_000, maxStaminaMilli: 55_000, startingStaminaMilli: 55_000 };
+  return {
+    heroInventory,
+    opponentInventory,
+    heroStats: { ...defaultStats, ...scenario.theseus.baseStats },
+    opponentStats: { ...opponentDefaults, ...scenario.gateward.baseStats },
+  };
+}
+
+export function createStudioInitialState(packageName: StudioFixturePackage) {
+  const input = packageName === 'r1b'
+    ? FIXTURE_CONTENT_INPUT
+    : packageName === 'r2a' ? R2A_FIXTURE_CONTENT_INPUT : R2B_FIXTURE_CONTENT_INPUT;
+  const validated = ContentRegistry.create(input);
+  if (!validated.ok) throw new Error(`${packageName.toUpperCase()} test content is invalid: ${validated.diagnostic}`);
+  const content = validated.value;
+  if (packageName === 'r2b') {
+    const builds = buildR2bScenarioInventories(content, DEFAULT_R2B_SCENARIO);
+    return {
+      input,
+      content,
+      heroInventory: builds.heroInventory,
+      opponentInventory: builds.opponentInventory,
+      heroStats: builds.heroStats,
+      opponentStats: builds.opponentStats,
+      seed: DEFAULT_R2B_SCENARIO.seed,
+      message: 'R2B fixture build loaded. No battle has been run.',
+    };
+  }
+
+  const builds = packageName === 'r2a' ? createR2aStudioInventories() : createFixtureInventories();
+  const defaults = createDefaultBaseCombatantStats(content.ruleset);
+  return {
+    input,
+    content,
+    heroInventory: builds.heroInventory,
+    opponentInventory: builds.enemyInventory,
+    heroStats: defaults,
+    opponentStats: {
+      ...defaults,
+      maxHpMilli: 82_000,
+      startingHpMilli: 82_000,
+      maxStaminaMilli: 55_000,
+      startingStaminaMilli: 55_000,
+    },
+    seed: FALLBACK_FIXTURE_SEED,
+    message: `${packageName.toUpperCase()} fixture build loaded. No battle has been run.`,
+  };
+}
 
 export function ABStudio() {
-  const initialContent = useMemo(() => ContentRegistry.create(R2A_FIXTURE_CONTENT_INPUT), []);
-  if (!initialContent.ok) throw new Error(`R2A test content is invalid: ${initialContent.diagnostic}`);
+  const packageName = typeof window === 'undefined' ? 'r2b' : resolveStudioFixturePackage(window.location.search);
+  const initialStudio = useMemo(() => createStudioInitialState(packageName), [packageName]);
 
-  const [content, setContent] = useState(initialContent.value);
-  const [appliedInput, setAppliedInput] = useState<ContentPackageInput>(() => cloneContentPackage(R2A_FIXTURE_CONTENT_INPUT));
-  const [draft, setDraft] = useState<ContentPackageInput>(() => cloneContentPackage(R2A_FIXTURE_CONTENT_INPUT));
-  const [heroInventory, setHeroInventory] = useState(FIXTURE_BUILDS.heroInventory);
-  const [opponentInventory, setOpponentInventory] = useState(FIXTURE_BUILDS.enemyInventory);
-  const [heroStats, setHeroStats] = useState<BaseCombatantStats>(() => createDefaultBaseCombatantStats(initialContent.value.ruleset));
-  const [opponentStats, setOpponentStats] = useState<BaseCombatantStats>(() => ({
-    ...createDefaultBaseCombatantStats(initialContent.value.ruleset),
-    maxHpMilli: 82_000,
-    startingHpMilli: 82_000,
-    maxStaminaMilli: 55_000,
-    startingStaminaMilli: 55_000,
-  }));
-  const [seed, setSeed] = useState(FIXTURE_SEED);
+  const [content, setContent] = useState(initialStudio.content);
+  const [appliedInput, setAppliedInput] = useState<ContentPackageInput>(() => cloneContentPackage(initialStudio.input));
+  const [draft, setDraft] = useState<ContentPackageInput>(() => cloneContentPackage(initialStudio.input));
+  const [heroInventory, setHeroInventory] = useState(initialStudio.heroInventory);
+  const [opponentInventory, setOpponentInventory] = useState(initialStudio.opponentInventory);
+  const [heroStats, setHeroStats] = useState<BaseCombatantStats>(initialStudio.heroStats);
+  const [opponentStats, setOpponentStats] = useState<BaseCombatantStats>(initialStudio.opponentStats);
+  const [seed, setSeed] = useState(initialStudio.seed);
+  const [fixtureScenarioId, setFixtureScenarioId] = useState(DEFAULT_R2B_SCENARIO.id);
   const [setupRevision, setSetupRevision] = useState(0);
   const [boardResetTokens, setBoardResetTokens] = useState({ hero: 0, opponent: 0 });
   const [mobileColumn, setMobileColumn] = useState<MobileColumn>('studio');
   const [studioPanel, setStudioPanel] = useState<StudioPanel>('battle');
   const [replayLocked, setReplayLocked] = useState(false);
   const [applyDiagnostics, setApplyDiagnostics] = useState<readonly string[]>([]);
-  const [workspaceMessage, setWorkspaceMessage] = useState('R2A test builds loaded with an active Storm adjacency rule. No battle has been run.');
+  const [workspaceMessage, setWorkspaceMessage] = useState(initialStudio.message);
   const buildInputRef = useRef<HTMLInputElement>(null);
 
   const draftValidation = useMemo(() => ContentRegistry.create(draft), [draft]);
@@ -73,6 +149,8 @@ export function ABStudio() {
   const opponent: import('./contracts').StudioBuild = {
     combatantId: 'studio-gateward', label: 'Bronze Gateward', baseStats: opponentStats, inventory: opponentInventory,
   };
+  const selectedFixtureScenario = R2B_STUDIO_SCENARIOS.find(scenario => scenario.id === fixtureScenarioId) ?? DEFAULT_R2B_SCENARIO;
+  const isR2BPackage = content.ruleset.version === R2B_RULESET_VERSION;
 
   const heroSynergy = useMemo(() => resolveSynergyLayout(heroInventory, content), [heroInventory, content]);
   const opponentSynergy = useMemo(() => resolveSynergyLayout(opponentInventory, content), [opponentInventory, content]);
@@ -110,36 +188,90 @@ export function ABStudio() {
     setWorkspaceMessage(`${side === 'hero' ? 'Hero' : 'Opponent'} board cleared to an empty 6×5 inventory.`);
   };
 
+  const applyFixtureScenario = (scenarioId: string) => {
+    if (replayLocked || !isR2BPackage) return;
+    const scenario = R2B_STUDIO_SCENARIOS.find(candidate => candidate.id === scenarioId);
+    if (!scenario) return;
+    try {
+      const fixture = buildR2bScenarioInventories(content, scenario);
+      const heroCheck = validateInventoryState(fixture.heroInventory, content.inventoryRegistry, content.inventoryRules);
+      const opponentCheck = validateInventoryState(fixture.opponentInventory, content.inventoryRegistry, content.inventoryRules);
+      if (!heroCheck.ok) throw new Error(heroCheck.diagnostic);
+      if (!opponentCheck.ok) throw new Error(opponentCheck.diagnostic);
+      const heroSnapshot = resolveCombatantSnapshot({ combatantId: hero.combatantId, baseStats: fixture.heroStats, inventory: heroCheck.value }, content);
+      const opponentSnapshot = resolveCombatantSnapshot({ combatantId: opponent.combatantId, baseStats: fixture.opponentStats, inventory: opponentCheck.value }, content);
+      if (!heroSnapshot.ok) throw new Error(heroSnapshot.diagnostic);
+      if (!opponentSnapshot.ok) throw new Error(opponentSnapshot.diagnostic);
+      setHeroInventory(heroSnapshot.value.inventory);
+      setOpponentInventory(opponentSnapshot.value.inventory);
+      setHeroStats(fixture.heroStats);
+      setOpponentStats(fixture.opponentStats);
+      setSeed(scenario.seed);
+      setFixtureScenarioId(scenario.id);
+      setBoardResetTokens(tokens => ({ hero: tokens.hero + 1, opponent: tokens.opponent + 1 }));
+      markSetupChanged();
+      setWorkspaceMessage(`Loaded R2B fixture: ${scenario.name}. ${scenario.description}`);
+    } catch (error) {
+      setWorkspaceMessage(`R2B fixture rejected: ${error instanceof Error ? error.message : 'invalid fixture build'}`);
+    }
+  };
+
   const restoreFixtureBuilds = () => {
     if (replayLocked) return;
-    const heroCheck = validateInventoryState(FIXTURE_BUILDS.heroInventory, content.inventoryRegistry, content.inventoryRules);
-    const opponentCheck = validateInventoryState(FIXTURE_BUILDS.enemyInventory, content.inventoryRegistry, content.inventoryRules);
+    let restoredHeroInventory: InventoryState;
+    let restoredOpponentInventory: InventoryState;
+    let restoredHeroStats: BaseCombatantStats;
+    let restoredOpponentStats: BaseCombatantStats;
+    let restoredSeed = FALLBACK_FIXTURE_SEED;
+    if (isR2BPackage) {
+      try {
+        const fixture = buildR2bScenarioInventories(content, selectedFixtureScenario);
+        restoredHeroInventory = fixture.heroInventory;
+        restoredOpponentInventory = fixture.opponentInventory;
+        restoredHeroStats = fixture.heroStats;
+        restoredOpponentStats = fixture.opponentStats;
+        restoredSeed = selectedFixtureScenario.seed;
+      } catch (error) {
+        setWorkspaceMessage(`Fixture reset blocked by current content: ${error instanceof Error ? error.message : 'invalid R2B fixture'}`);
+        return;
+      }
+    } else {
+      const fixtureBuilds = content.ruleset.version === R2A_RULESET_VERSION
+        ? createR2aStudioInventories()
+        : createFixtureInventories();
+      restoredHeroInventory = fixtureBuilds.heroInventory;
+      restoredOpponentInventory = fixtureBuilds.enemyInventory;
+      restoredHeroStats = createDefaultBaseCombatantStats(content.ruleset);
+      restoredOpponentStats = {
+        ...createDefaultBaseCombatantStats(content.ruleset),
+        maxHpMilli: 82_000,
+        startingHpMilli: 82_000,
+        maxStaminaMilli: 55_000,
+        startingStaminaMilli: 55_000,
+      };
+    }
+    const heroCheck = validateInventoryState(restoredHeroInventory, content.inventoryRegistry, content.inventoryRules);
+    const opponentCheck = validateInventoryState(restoredOpponentInventory, content.inventoryRegistry, content.inventoryRules);
     if (!heroCheck.ok || !opponentCheck.ok) {
       setWorkspaceMessage(`Fixture reset blocked by current content: ${!heroCheck.ok ? heroCheck.diagnostic : !opponentCheck.ok ? opponentCheck.diagnostic : 'invalid inventory'}`);
       return;
     }
-    const restoredHeroStats = createDefaultBaseCombatantStats(content.ruleset);
-    const restoredOpponentStats = {
-      ...createDefaultBaseCombatantStats(content.ruleset),
-      maxHpMilli: 82_000,
-      startingHpMilli: 82_000,
-      maxStaminaMilli: 55_000,
-      startingStaminaMilli: 55_000,
-    };
     const heroSnapshot = resolveCombatantSnapshot({ combatantId: hero.combatantId, baseStats: restoredHeroStats, inventory: heroCheck.value }, content);
     const opponentSnapshot = resolveCombatantSnapshot({ combatantId: opponent.combatantId, baseStats: restoredOpponentStats, inventory: opponentCheck.value }, content);
     if (!heroSnapshot.ok || !opponentSnapshot.ok) {
       setWorkspaceMessage(`Fixture reset blocked by current rules: ${!heroSnapshot.ok ? heroSnapshot.diagnostic : !opponentSnapshot.ok ? opponentSnapshot.diagnostic : 'invalid combatant stats'}`);
       return;
     }
-    setHeroInventory(heroCheck.value);
-    setOpponentInventory(opponentCheck.value);
+    setHeroInventory(heroSnapshot.value.inventory);
+    setOpponentInventory(opponentSnapshot.value.inventory);
     setHeroStats(restoredHeroStats);
     setOpponentStats(restoredOpponentStats);
-    setSeed(FIXTURE_SEED);
+    setSeed(restoredSeed);
     setBoardResetTokens(tokens => ({ hero: tokens.hero + 1, opponent: tokens.opponent + 1 }));
     markSetupChanged();
-    setWorkspaceMessage('R2A test builds restored. Thunderforged Xiphos is placed beside two Storm relays.');
+    setWorkspaceMessage(isR2BPackage
+      ? `R2B test build restored: ${selectedFixtureScenario.name}.`
+      : `Validated ${content.ruleset.version} fixture builds restored.`);
   };
 
   const applyContentDraft = () => {
@@ -286,6 +418,9 @@ export function ABStudio() {
           opponent={opponent}
           seed={seed}
           setupRevision={setupRevision}
+          fixtureScenarios={isR2BPackage ? R2B_STUDIO_SCENARIOS : undefined}
+          selectedFixtureScenario={isR2BPackage ? selectedFixtureScenario : undefined}
+          onFixtureScenarioChange={applyFixtureScenario}
           onSeedChange={next => { setSeed(next); markSetupChanged(); }}
           onStatsChange={updateStats}
           onReplayLockChange={setReplayLocked}
@@ -317,7 +452,7 @@ export function ABStudio() {
         <CombatantCard side="opponent" portrait={getEnemyVisualPath('bronze_gateward') ?? '/assets/maze/enemies/bronze_gateward.png'} name="Bronze Gateward" subtitle="Labyrinth Guardian · Test Build" stats={opponentStats} locked={replayLocked} />
         <InventoryEditor side="opponent" label="Opponent" content={content} state={opponentInventory} synergyResolution={opponentSynergy} resolvedSnapshot={opponentSnapshot.ok ? opponentSnapshot.value : undefined} readOnly={replayLocked} resetToken={boardResetTokens.opponent}
           onStateChange={(state, label) => updateInventory('opponent', state, label)} onResetBoard={() => resetBoard('opponent')} />
-        <div className="ab-studio-geometry-note"><strong>AB-R2A · Static synergies</strong><span>Rule previews use the shared resolver. Staged items are inactive; no dynamic R2B chains are enabled.</span></div>
+        <div className="ab-studio-geometry-note"><strong>{isR2BPackage ? 'AB-R2B · Dynamic reactions' : content.ruleset.version === R2A_RULESET_VERSION ? 'AB-R2A · Static synergies' : 'AB-R1B · Deterministic combat'}</strong><span>{isR2BPackage ? 'Spatial selectors use the shared R1A/R2A resolver; staging never triggers effects or grants bonuses.' : content.ruleset.version === R2A_RULESET_VERSION ? 'Rule previews use the shared resolver. Staged items are inactive.' : 'Item placement and combat use the active validated package.'}</span></div>
       </section>
     </div>
 
