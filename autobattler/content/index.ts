@@ -6,6 +6,7 @@ export {
   isNonnegativeInteger, isPositiveInteger, isRecord, isSafeInteger, validationFailure, validationSuccess,
   type ActionTarget, type BaseCombatantStats, type BattleCondition, type BattleEffect,
   type BattleItemDefinition, type BattleItemTier, type BattleRuleset, type BattleSpec,
+  type MinotaurInterventionRules,
   type BattleStatusDefinition, type BattleStatusId, type BattleConversionSource, type BattleConversionOutput,
   type BattleSynergyGeometry, type BattleSynergyStat, type BattleSynergyRecipient,
   type BattleSynergySelector, type BattleSynergyRule, type BattleSynergyContribution, type BattleSynergyBonusTotals,

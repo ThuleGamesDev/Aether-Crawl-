@@ -526,7 +526,16 @@ async function fightAndLoot(page,itemName,screenshotName) {
   assert.ok(liveWorldCue.loaded&&liveWorldCue.scene,'The themed PNG is decoded and rendered over the world canvas.');
   assert.ok(new URL(liveWorldCue.src).pathname.includes('/assets/maze/vfx/'),'VFX asset URL respects the hosted asset path.');
   assert.ok(liveWorldCue.opacity>0&&liveWorldCue.bounds.width>0&&liveWorldCue.bounds.height>0,'The decoded cue is visibly painted inside the rendered scene.');
-  assert.deepEqual(await page.locator('.play-world-vfx-cue').last().evaluate(node=>({animation:getComputedStyle(node).animationName,opacity:getComputedStyle(node).opacity})),{animation:'none',opacity:'1'},'Reduced motion keeps a static, non-flashing effect cue.');
+  const staticReducedCue=await page.waitForFunction(()=>{
+    for(const node of document.querySelectorAll('.play-world-vfx-cue')){
+      const style=getComputedStyle(node),rect=node.getBoundingClientRect(),image=node.querySelector('img');
+      if(node.dataset.eventId&&image?.complete&&image.naturalWidth>0&&rect.width>0&&rect.height>0&&style.animationName==='none'&&style.opacity==='1')
+        return {eventId:node.dataset.eventId,animation:style.animationName,opacity:style.opacity};
+    }
+    return false;
+  },null,{timeout:2_000}).then(handle=>handle.jsonValue());
+  assert.deepEqual({animation:staticReducedCue.animation,opacity:staticReducedCue.opacity},{animation:'none',opacity:'1'},'Reduced motion keeps a real combat event cue static and non-flashing.');
+  assert.ok(staticReducedCue.eventId,'The static reduced-motion cue is a real, loaded combat event.');
   await page.emulateMedia({reducedMotion:'no-preference'});
   if(!vfxEvidenceCaptured){await capture(page,'combat-vfx-live.png','allow');vfxEvidenceCaptured=true;}
   if(screenshotName)await capture(page,screenshotName);
@@ -573,7 +582,27 @@ async function southFirstRun(page) {
   await capture(page,'18-fresh-run-south-victory-and-loot.png');
 }
 
-async function inconclusiveRetryRun(page) {
+async function observeMinotaurCue(page) {
+  await page.evaluate(()=>{
+    window.__abPlay05B3MinotaurTrace=[];
+    window.__abPlay05B3MinotaurSeen=false;
+    const sample=()=>{
+      const cue=document.querySelector('.play-minotaur-cue');
+      const trace=window.__abPlay05B3MinotaurTrace;
+      if(cue){
+        window.__abPlay05B3MinotaurSeen=true;
+        const entry={phase:cue.getAttribute('data-minotaur-phase'),pulse:Number(cue.getAttribute('data-pulse')||0),eventId:cue.getAttribute('data-event-id'),eventTimeMs:Number(cue.getAttribute('data-event-time-ms')),text:cue.textContent.trim()};
+        const last=trace[trace.length-1];
+        if(!last||last.phase!==entry.phase||last.pulse!==entry.pulse||last.eventId!==entry.eventId)trace.push(entry);
+      }else if(window.__abPlay05B3MinotaurSeen && trace[trace.length-1]?.phase!=='absent')trace.push({phase:'absent'});
+    };
+    window.__abPlay05B3MinotaurObserver=new MutationObserver(sample);
+    window.__abPlay05B3MinotaurObserver.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-minotaur-phase','data-pulse','data-event-id','data-event-time-ms']});
+    sample();
+  });
+}
+
+async function minotaurStalemateRun(page) {
   await enterDemo(page,'kopis');
   await move(page,'forward','→ East · 2,5');
   await move(page,'forward','→ East · 3,5');
@@ -609,44 +638,49 @@ async function inconclusiveRetryRun(page) {
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'24');
   await move(page,'forward','→ East · 10,5');
   await move(page,'forward','→ East · 11,5');
-  const fightsBefore=await page.locator('.play-pack .play-board button[data-item-id]').count();
+  await page.setViewportSize({width:390,height:844});
+  await observeMinotaurCue(page);
+  await page.emulateMedia({reducedMotion:'reduce'});
   await page.getByRole('button',{name:'Fight',exact:true}).click();
-  await page.locator('.play04[data-floor-phase="battle-problem"]').waitFor({state:'visible',timeout:20_000});
-  assert.equal(await page.locator('.play-world-vfx-cue').count(),0,'A long simulator draw cannot revive an earlier hit as a terminal cue.');
-  assert.equal(await page.locator('.play-world-vfx-cue[data-final="true"]').count(),0,'Draw, timeout, and simulator-error outcomes never hold a final-hit cue.');
-  assert.equal(await page.locator('.play-pack .ab-item-cooldown').count(),0,'Inconclusive result clears all live item timing cues.');
-  assert.equal(await page.locator('.play-pack .ab-item-board-art.activation-pulse').count(),0,'Inconclusive result leaves no activation pulse on the board.');
-  assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),'floor-guardian','A retryable simulator draw keeps its actual Gatekeeper target.');
+  await page.locator('.play-minotaur-cue[data-minotaur-phase="warning"]').waitFor({state:'visible',timeout:10_000});
+  assert.equal(await page.locator('.play-minotaur-cue').evaluate(cue=>getComputedStyle(cue).animationName),'none','The Minotaur warning uses a static, non-flashing cue.');
+  const mobileCue=await page.evaluate(()=>{const cue=document.querySelector('.play-minotaur-cue'),scene=document.querySelector('.play-scene');if(!cue||!scene)return undefined;const c=cue.getBoundingClientRect(),s=scene.getBoundingClientRect();return {width:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,cue:{left:c.left,right:c.right,top:c.top,bottom:c.bottom,width:c.width},scene:{left:s.left,right:s.right,top:s.top,bottom:s.bottom,width:s.width},inViewport:c.right>0&&c.left<innerWidth&&c.bottom>0&&c.top<innerHeight};});
+  assert.ok(mobileCue,'The warning cue and scene render at the mobile breakpoint.');
+  assert.equal(mobileCue.width,mobileCue.client,'The Minotaur warning does not create mobile horizontal overflow.');
+  assert.ok(mobileCue.inViewport&&mobileCue.cue.left>=mobileCue.scene.left-1&&mobileCue.cue.right<=mobileCue.scene.right+1,'The warning marker remains visible within the world scene at 390px.');
+  const minotaurArt=await page.locator('.play-minotaur-mark').evaluate(image=>({src:image.currentSrc,complete:image.complete,width:image.naturalWidth,height:image.naturalHeight}));
+  assert.ok(minotaurArt.complete&&minotaurArt.width>0&&minotaurArt.height>0&&new URL(minotaurArt.src).pathname.startsWith(base),'The existing Bull Relief PNG decodes through the root or subpath asset URL.');
+  await capture(page,'19-minotaur-warning-mobile.png');
+  await page.waitForFunction(()=>window.__abPlay05B3MinotaurTrace?.some(event=>event.phase==='active'&&event.pulse===1),null,{timeout:10_000});
+  await page.waitForFunction(()=>window.__abPlay05B3MinotaurTrace?.some(event=>event.phase==='absent'),null,{timeout:10_000});
+  const minotaurTrace=await page.evaluate(()=>{window.__abPlay05B3MinotaurObserver?.disconnect();return window.__abPlay05B3MinotaurTrace;});
+  fs.mkdirSync(artifactRoot,{recursive:true});
+  fs.writeFileSync(path.join(artifactRoot,'minotaur-cue-trace.json'),`${JSON.stringify(minotaurTrace,null,2)}\n`);
+  assert.deepEqual(minotaurTrace.map(event=>event.phase),['warning','active','absent'],'Normal gameplay observes warning, first pressure pulse, and immediate disappearance at resolution.');
+  assert.equal(minotaurTrace[1].pulse,1,'The visible pressure cue follows the real first pulse event.');
+  assert.ok(minotaurTrace[0].eventId&&minotaurTrace[1].eventId,'Visible warning and pressure carry actual simulator event identities.');
+  assert.equal(minotaurTrace[0].eventTimeMs,4_000,'The warning cue is stamped at its recorded simulation event time.');
+  assert.equal(minotaurTrace[1].eventTimeMs,8_000,'The pressure cue is stamped at the recorded intervention event time.');
+  assert.notEqual(minotaurTrace[0].eventId,minotaurTrace[1].eventId,'The warning and pulse are distinct recorded events.');
   const stopped=page.locator('.play04');
-  assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP','A draw restores the valid pre-fight HP rather than storing zero.');
-  assert.equal(await stopped.getAttribute('data-threads'),'5','An inconclusive result spends no Thread.');
-  assert.deepEqual((await stopped.getAttribute('data-cleared')).split(',').sort(),['north-raider','vault-plunderer']);
-  assert.deepEqual((await stopped.getAttribute('data-claimed')).split(',').sort(),['north-raider','vault-plunderer']);
-  assert.equal(await stopped.getAttribute('data-drachmas'),'24','An inconclusive result grants no reward.');
-  assert.equal(await page.locator('.play-pack .play-board button[data-item-id]').count(),fightsBefore,'An inconclusive result does not change the inventory.');
-  await capture(page,'19-gatekeeper-draw-safe-retry.png');
-  for(const [attempt,expected] of [[1,'draw'],[2,'victory']]){
-    await page.getByRole('button',{name:'Retry battle'}).click();
-    if(expected==='draw'){
-      await page.locator('.play04[data-floor-phase="battle-problem"]').waitFor({state:'visible',timeout:20_000});
-      assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP');
-      assert.equal(await stopped.getAttribute('data-threads'),'5');
-      assert.equal(await stopped.getAttribute('data-drachmas'),'24');
-      assert.ok(!(await stopped.getAttribute('data-cleared')).includes('floor-guardian'));
-    }else{
-      await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
-      assert.ok((await stopped.getAttribute('data-cleared')).includes('floor-guardian'),'Only the actual winning retry records the Gatekeeper.');
-      assert.ok(!(await stopped.getAttribute('data-claimed')).includes('floor-guardian'),'Guardian loot remains pending until a valid selection or Skip.');
-      assert.equal(await page.locator('.play-loot-tray [data-loot-option="floor-guardian-2"]').count(),1,'The winning retry exposes a real Guardian item.');
-      await page.getByRole('button',{name:'Skip item'}).click();
-      await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
-      assert.equal((await stopped.getAttribute('data-claimed')).split(',').filter(id=>id==='floor-guardian').length,1);
-      assert.equal(await stopped.getAttribute('data-threads'),'5');
-      assert.equal(await stopped.getAttribute('data-drachmas'),'24');
-      assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP');
-      await capture(page,'20-gatekeeper-retry-victory.png');
-    }
-  }
+  const resultPhase=await page.waitForFunction(()=>['loot','explore','defeat','gameover','battle-problem'].includes(document.querySelector('.play04')?.getAttribute('data-floor-phase')||''),null,{timeout:10_000}).then(handle=>handle.jsonValue());
+  assert.notEqual(resultPhase,'battle-problem','The configured Expedition encounter must not end as a draw or technical error.');
+  assert.equal(await page.locator('.play-minotaur-cue').count(),0,'The environmental presence is gone once the encounter resolves.');
+  assert.equal(await page.locator('.play-enemy [data-opponent-id*="minotaur"]').count(),0,'The Minotaur is never a targetable enemy or inventory board.');
+  assert.equal(await stopped.getAttribute('data-threads'),'5','A Minotaur decision does not spend an Ariadne Thread.');
+  assert.equal(await stopped.getAttribute('data-drachmas'),'24','The environmental intervention grants no currency.');
+  assert.ok((await stopped.getAttribute('data-cleared')).includes('floor-guardian'),'The decided battle records the real Gatekeeper exactly once.');
+  assert.equal((await stopped.getAttribute('data-cleared')).split(',').filter(id=>id==='floor-guardian').length,1);
+  assert.ok((await page.locator('.play-status').innerText()).includes('both fighters reached 0 HP'),'The result explains the mutual knockout instead of claiming a surviving HP state.');
+  assert.equal(await page.locator('.play-loot-tray [data-loot-option="floor-guardian-2"]').count(),1,'Only the real Gatekeeper contributes the post-win item choice.');
+  await capture(page,'20-minotaur-resolved-enemy-loot-mobile.png');
+  await page.getByRole('button',{name:'Skip item'}).click();
+  await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
+  assert.equal((await stopped.getAttribute('data-claimed')).split(',').filter(id=>id==='floor-guardian').length,1,'The real encounter reward is resolved once.');
+  assert.equal(await stopped.getAttribute('data-threads'),'5');
+  assert.equal(await stopped.getAttribute('data-drachmas'),'24');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.setViewportSize({width:1560,height:980});
 }
 async function makeSafeRoute(page,photos=true) {
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'A fresh floor does not show a fallback opponent.');
@@ -965,7 +999,7 @@ async function run() {
   await checkpointPersistenceRun(page);
   await page.getByRole('button',{name:'Main menu'}).click();
   await page.getByRole('button',{name:'Play Autobattler Demo'}).waitFor({state:'visible'});
-  await inconclusiveRetryRun(page);
+  await minotaurStalemateRun(page);
   await page.getByRole('button',{name:'Main menu'}).click();
   await page.getByRole('button',{name:'Play Autobattler Demo'}).waitFor({state:'visible'});
   await riskThreadRun(page);
@@ -1047,7 +1081,7 @@ async function run() {
   assert.deepEqual(badResponses,[],'Root and subpath production assets should load without HTTP errors.');
   console.log(JSON.stringify({base,freshSouth:'Aspis II → South Gateward → Venom Fang (North not fought)',rootRoute:'safe passage → Charon → Tomb Plunderer → Bronze Gatekeeper → floor exit',
     subpathRoute:'safe passage → Charon → Tomb Plunderer → Bronze Gatekeeper → floor exit',riskRoute:'five true defeats → zero Threads → fresh restart',mobile:mobileLayout,
-    inconclusive:'Vault victory → declined Flask → Gatekeeper draw → HP restored → two seeded retries → victory',textureEvidence,subpathTextures,reducedMotion,
+    minotaurRoute:'normal menu → warning → true-damage pulse → mutual-KO adjudication → real Gatekeeper loot, no Thread loss',textureEvidence,subpathTextures,reducedMotion,
     input:'R focus/hover, right-click, form and outside-game defaults',combatVfx:rootVfx,checkpoint:'snap-to-safe-point with no requestAnimationFrame interpolation',fpsSaveKeys:Object.keys(saveBefore),errors,badResponses,artifacts:artifactRoot},null,2));
   await browser.close(); server.kill('SIGTERM');
 }

@@ -31,6 +31,7 @@ export function deriveCombatVfx(events: readonly BattleEvent[]): CombatVfxCue[] 
   const renderedEventIds = new Set<string>();
   for (const event of events) {
     if (event.type !== 'damage' || !event.targetCombatantId || renderedEventIds.has(event.eventId)) continue;
+    if (event.source && 'systemId' in event.source && event.source.systemId === 'minotaur-intervention') continue;
     renderedEventIds.add(event.eventId);
     const effective = Number(event.data.effectiveHpDamageMilli ?? 0);
     const absorbed = Number(event.data.armorAbsorbedMilli ?? 0);

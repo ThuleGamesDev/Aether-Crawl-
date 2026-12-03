@@ -1,0 +1,19 @@
+[
+  {
+    "phase": "warning",
+    "pulse": 0,
+    "eventId": "event-00000153",
+    "eventTimeMs": 4000,
+    "text": "MINOTAUR · WARNINGIntervention in 4s"
+  },
+  {
+    "phase": "active",
+    "pulse": 1,
+    "eventId": "event-00000290",
+    "eventTimeMs": 8000,
+    "text": "MINOTAUR · PRESSUREPulse 1 · 1 true damage each"
+  },
+  {
+    "phase": "absent"
+  }
+]

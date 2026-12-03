@@ -216,6 +216,7 @@ type MutableItemStatKey =
   | 'conversionOutputMilli';
 
 const SYSTEM_WRATH: EventSource = Object.freeze({ systemId: 'wrath-of-the-maze' });
+const SYSTEM_MINOTAUR: EventSource = Object.freeze({ systemId: 'minotaur-intervention' });
 const EVENT_WIDTH = 8;
 
 function safeNumber(value: bigint): number | undefined {
@@ -282,6 +283,12 @@ class BattleEngine {
   private nextEventSequence = 1;
   private wrathTickNumber = 0;
   private nextWrathMs: number | undefined;
+  private nextMinotaurWarningMs: number | undefined;
+  private nextMinotaurAppearsMs: number | undefined;
+  private nextMinotaurPulseMs: number | undefined;
+  private minotaurPulseNumber = 0;
+  private minotaurWarningEventId: string | undefined;
+  private readonly preBatchHpMilli = new Map<string, number>();
   private schedulerWork = 0;
   private failure: InternalFailure | undefined;
   private outcome: BattleOutcome | undefined;
@@ -293,7 +300,12 @@ class BattleEngine {
     this.isR2B = spec.rulesetVersion === R2B_RULESET_VERSION;
     this.actors = spec.combatants.map(snapshot => this.createActor(snapshot)).sort((left, right) => compareStableIds(left.snapshot.combatantId, right.snapshot.combatantId));
     for (const actor of this.actors) this.actorById.set(actor.snapshot.combatantId, actor);
-    if (this.rules.wrathStartMs <= this.rules.maxBattleDurationMs) this.nextWrathMs = this.rules.wrathStartMs;
+    const minotaur = this.rules.minotaurIntervention;
+    if (minotaur) {
+      this.nextMinotaurWarningMs = minotaur.interventionStartMs - minotaur.warningLeadMs;
+      this.nextMinotaurAppearsMs = minotaur.interventionStartMs;
+      this.nextMinotaurPulseMs = minotaur.interventionStartMs;
+    } else if (this.rules.wrathStartMs <= this.rules.maxBattleDurationMs) this.nextWrathMs = this.rules.wrathStartMs;
   }
 
   run(): BattleResult {
@@ -487,6 +499,9 @@ class BattleEngine {
       }
     }
     if (this.nextWrathMs !== undefined) consider(this.nextWrathMs);
+    if (this.nextMinotaurWarningMs !== undefined) consider(this.nextMinotaurWarningMs);
+    if (this.nextMinotaurAppearsMs !== undefined) consider(this.nextMinotaurAppearsMs);
+    if (this.nextMinotaurPulseMs !== undefined) consider(this.nextMinotaurPulseMs);
     return next;
   }
 
@@ -542,6 +557,8 @@ class BattleEngine {
   }
 
   private processR2BBatch(): void {
+    this.preBatchHpMilli.clear();
+    for (const actor of this.actors) this.preBatchHpMilli.set(actor.snapshot.combatantId, actor.hpMilli);
     this.expireModifiers();
     if (this.failure) return;
     this.expireR2BStatusesBeforeTime();
@@ -556,13 +573,18 @@ class BattleEngine {
     this.resolveR2BActivationIntentions(accepted, pendingScheduleLogs);
     if (this.failure) return;
     this.collectR2BStatusTicks(actions);
-    this.collectWrath(actions);
+    if (!this.rules.minotaurIntervention) this.collectWrath(actions);
     if (this.failure) return;
 
     this.applyActions(actions.sort(comparePending), 'primary');
     if (this.failure) return;
     this.processR2BReactionWaves(this.triggerFactsFromEvents(eventStart));
     if (this.failure || this.outcome) return;
+    this.checkTerminal();
+    if (this.failure || this.outcome || this.timeMs >= this.rules.maxBattleDurationMs) return;
+
+    this.resolveMinotaurAtCurrentTime();
+    if (this.failure) return;
     this.checkTerminal();
     if (this.failure || this.outcome || this.timeMs >= this.rules.maxBattleDurationMs) return;
 
@@ -1589,6 +1611,86 @@ class BattleEngine {
     this.nextWrathMs = next <= this.rules.maxBattleDurationMs ? next : undefined;
   }
 
+  private resolveMinotaurAtCurrentTime(): void {
+    const rules = this.rules.minotaurIntervention;
+    if (!rules) return;
+    if (this.nextMinotaurWarningMs === this.timeMs) {
+      if (!this.consumeWork(SYSTEM_MINOTAUR)) return;
+      const warning = this.emit({
+        phase: 'primary', type: 'minotaurWarning', source: SYSTEM_MINOTAUR, tags: ['system', 'environmental'],
+        data: { appearsAtMs: rules.interventionStartMs, warningLeadMs: rules.warningLeadMs },
+      });
+      if (!warning) return;
+      this.minotaurWarningEventId = warning.eventId;
+      this.nextMinotaurWarningMs = undefined;
+    }
+    if (this.nextMinotaurAppearsMs === this.timeMs) {
+      if (!this.consumeWork(SYSTEM_MINOTAUR)) return;
+      const appears = this.emit({
+        phase: 'primary', type: 'minotaurAppears', source: SYSTEM_MINOTAUR,
+        ...(this.minotaurWarningEventId && { rootEventId: this.minotaurWarningEventId, parentEventId: this.minotaurWarningEventId }),
+        tags: ['system', 'environmental'],
+        data: { firstPulseMs: rules.interventionStartMs },
+      });
+      if (!appears) return;
+      this.nextMinotaurAppearsMs = undefined;
+    }
+    if (this.nextMinotaurPulseMs !== this.timeMs) return;
+
+    const pulseNumber = this.minotaurPulseNumber + 1;
+    const hardStop = this.timeMs === rules.hardStopMs;
+    let damageMilli: number;
+    if (hardStop) {
+      damageMilli = Math.max(this.rules.maxHpMilli, ...this.actors.map(actor => actor.snapshot.resolvedStats.maxHpMilli));
+    } else {
+      const increase = this.safeMultiply(pulseNumber - 1, rules.pulseDamageIncreaseMilli, SYSTEM_MINOTAUR);
+      if (increase === undefined) return;
+      const damage = this.safeAdd(rules.basePulseDamageMilli, increase, SYSTEM_MINOTAUR);
+      if (damage === undefined) return;
+      damageMilli = damage;
+    }
+    if (!this.consumeWorkUnits(this.actors.length + 1, SYSTEM_MINOTAUR)) return;
+    const pulse = this.emit({
+      phase: 'primary', type: 'minotaurPulse', source: SYSTEM_MINOTAUR,
+      ...(this.minotaurWarningEventId && { rootEventId: this.minotaurWarningEventId, parentEventId: this.minotaurWarningEventId }),
+      tags: ['system', 'environmental', 'no-reactions', 'true-damage'],
+      data: { pulse: pulseNumber, damageMilli, hardStop },
+    });
+    if (!pulse) return;
+
+    this.minotaurPulseNumber = pulseNumber;
+    const equalRuleDamage = this.actors.map(actor => {
+      const beforeHpMilli = actor.hpMilli;
+      const effectiveHpDamageMilli = Math.min(beforeHpMilli, damageMilli);
+      return {
+        actor,
+        effectiveHpDamageMilli,
+        nextHpMilli: Math.max(0, beforeHpMilli - damageMilli),
+        overkillMilli: damageMilli - effectiveHpDamageMilli,
+      };
+    });
+    for (const change of equalRuleDamage) change.actor.hpMilli = change.nextHpMilli;
+    for (const { actor, effectiveHpDamageMilli, nextHpMilli, overkillMilli } of equalRuleDamage) {
+      const hit = this.emit({
+        phase: 'primary', type: 'damage', source: SYSTEM_MINOTAUR, targetCombatantId: actor.snapshot.combatantId,
+        rootEventId: pulse.eventId, parentEventId: pulse.eventId,
+        tags: ['true', 'environmental', 'no-reactions'],
+        data: {
+          damageType: 'true', rawAmountMilli: damageMilli, armorAbsorbedMilli: 0,
+          hpPressureMilli: damageMilli, effectiveHpDamageMilli, overkillMilli,
+          hpAfterBatchMilli: nextHpMilli, allowReactions: false, minotaurPulse: pulseNumber, hardStop,
+        },
+      });
+      if (!hit) return;
+    }
+    if (hardStop) this.nextMinotaurPulseMs = undefined;
+    else {
+      const next = this.safeTimeAdd(this.timeMs, rules.pulseIntervalMs, SYSTEM_MINOTAUR);
+      if (next === undefined) return;
+      this.nextMinotaurPulseMs = next <= rules.hardStopMs ? next : undefined;
+    }
+  }
+
   private applyActions(actions: readonly PendingAction[], phase: 'primary' | 'reaction'): DamageEventRef[] {
     const ordered = [...actions].sort(comparePending);
     const damageIntents: DamageIntent[] = [];
@@ -2124,8 +2226,29 @@ class BattleEngine {
   private checkTerminal(): void {
     if (this.failure || this.outcome) return;
     const dead = this.actors.filter(actor => actor.hpMilli <= 0);
-    if (dead.length === 2) this.finish({ type: 'draw' });
+    if (dead.length === 2) {
+      if (!this.rules.minotaurIntervention) this.finish({ type: 'draw' });
+      else this.finish(this.resolveMinotaurTiebreak());
+    }
     else if (dead.length === 1) this.finish({ type: 'victory', winnerId: this.actors.find(actor => actor.hpMilli > 0)!.snapshot.combatantId });
+  }
+
+  private resolveMinotaurTiebreak(): Extract<BattleOutcome, { type: 'victory' }> {
+    const [first, second] = this.actors;
+    const firstHp = this.preBatchHpMilli.get(first.snapshot.combatantId) ?? first.hpMilli;
+    const secondHp = this.preBatchHpMilli.get(second.snapshot.combatantId) ?? second.hpMilli;
+    const relativeHealthComparison = BigInt(firstHp) * BigInt(second.snapshot.resolvedStats.maxHpMilli) -
+      BigInt(secondHp) * BigInt(first.snapshot.resolvedStats.maxHpMilli);
+    if (relativeHealthComparison !== 0n) {
+      return {
+        type: 'victory',
+        winnerId: relativeHealthComparison > 0n ? first.snapshot.combatantId : second.snapshot.combatantId,
+        reason: 'minotaur-relative-hp',
+      };
+    }
+    const stableIds = [first.snapshot.combatantId, second.snapshot.combatantId].sort(compareStableIds) as [string, string];
+    const selected = keyedRandomInclusive(this.spec.seed, JSON.stringify(['minotaur-simultaneous-ko', stableIds[0], stableIds[1]]), 0, 1);
+    return { type: 'victory', winnerId: stableIds[selected], reason: 'minotaur-seed-tiebreak' };
   }
 
   private finish(outcome: BattleOutcome): void {
@@ -2140,6 +2263,7 @@ class BattleEngine {
     this.emit({ phase: 'terminal', type: 'battleEnd', data: {
       outcome: outcome.type,
       ...(outcome.type === 'victory' && { winnerId: outcome.winnerId }),
+      ...(outcome.type === 'victory' && outcome.reason && { reason: outcome.reason }),
       durationMs: this.timeMs,
     } });
   }
