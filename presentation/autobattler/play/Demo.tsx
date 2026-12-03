@@ -10,6 +10,7 @@ import { formatMilli } from '../fixtureReplay';
 import { Board, boardItemTooltip, inventoryItemTooltip } from './Board';
 import { makeInventoryBoardView } from '../inventoryPresentation';
 import { itemBoardArtworkPath } from '../itemArtwork';
+import { setTransparentDragImage } from './dragImage';
 import { World, asset } from './World';
 import './play.css';
 
@@ -85,11 +86,19 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const placingLoot = phase === 'loot' && Boolean(lootSelection) && !rearrangingLootPack;
   const [lootRotation,setLootRotation] = useState<Rotation>(0);
   const [lootHoverCell,setLootHoverCell] = useState<Cell>();
+  const [draggingLootId,setDraggingLootId] = useState<string>();
+  const [dragLootHoverCell,setDragLootHoverCell] = useState<Cell>();
+  const [draggingPackId,setDraggingPackId] = useState<string>();
+  const [packHoverCell,setPackHoverCell] = useState<Cell>();
   const lootHeading = useRef<HTMLHeadingElement>(null);
   const [activeCacheId,setActiveCacheId] = useState<string>();
   const [heroDetails,setHeroDetails] = useState(false);
   const [hoveredItem,setHoveredItem] = useState<string>();
   const hold = useRef<Hold>();
+  const suppressLootDragClick = useRef(false);
+  const cancelledLootDrag = useRef(false);
+  const activeLootDragId = useRef<string>();
+  const activePackDragId = useRef<string>();
   const battleSettled = useRef(false);
   const defeatTimer = useRef<number>();
   const stagedPlacements = useRef(new Map<string,{anchor:Cell;rotation:Rotation}>());
@@ -220,6 +229,51 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     if (!option) return;
     setLootSelection(sourceInstanceId); setRearrangingLootPack(false); setLootRotation(0); setLootHoverCell(undefined); select('');
     announce(`${option.definition.name} selected. Choose a pack tile to place it.`);
+  }
+  function dropLootItem(sourceInstanceId: string,cell: Cell) {
+    if (!activeLootDragId.current || activeLootDragId.current !== sourceInstanceId) return;
+    activeLootDragId.current = undefined;
+    suppressLootDragClick.current = false;
+    setDraggingLootId(undefined); setDragLootHoverCell(undefined);
+    if (cancelledLootDrag.current || phaseRef.current !== 'loot' || !pendingLootId) return;
+    const encounter = floorEncounters.find(candidate => candidate.id === pendingLootId);
+    const option = encounter && enemyLootOptions(encounter).find(candidate => candidate.sourceInstanceId === sourceInstanceId);
+    if (!option) return;
+    // Tray drags preview the option's canonical orientation (0), so commit
+    // the same rotation even if a separate click-placement was rotated.
+    const placement = placeEnemyLoot(progressRef.current,boardRef.current,pendingLootId,sourceInstanceId,cell,0);
+    if (!placement.ok) { chooseLootItem(sourceInstanceId); announce(`${placement.diagnostic} The loot remains available.`); return; }
+    boardRef.current = placement.board; setBoard(placement.board);
+    finishLootChoice(placement.progress,`${option.definition.name} placed. Guaranteed currency was collected separately.`);
+  }
+  function beginPackDrag(instanceId: string) {
+    activePackDragId.current = instanceId;
+    setDraggingPackId(instanceId); setPackHoverCell(undefined); select(instanceId);
+    if (phaseRef.current === 'loot') setRearrangingLootPack(true);
+  }
+  function endPackDrag(instanceId: string) {
+    if (activePackDragId.current !== instanceId) return;
+    activePackDragId.current = undefined;
+    setDraggingPackId(undefined); setPackHoverCell(undefined);
+    if (selected === instanceId) select('');
+  }
+  function dropPackItem(sourceInstanceId: string,cell: Cell) {
+    if (!activePackDragId.current || activePackDragId.current !== sourceInstanceId) return;
+    activePackDragId.current = undefined;
+    setDraggingPackId(undefined); setPackHoverCell(undefined); select('');
+    if (!editable) return;
+    const result = applyCommand(boardRef.current,{type:'Move',instanceId:sourceInstanceId,anchor:cell},floorContent.inventoryRegistry,floorContent.inventoryRules);
+    if (!result.ok) { announce(result.diagnostic); return; }
+    boardRef.current = result.state; setBoard(result.state);
+    announce('Pack rearranged.');
+  }
+  function hoverLootDrop(cell: Cell | undefined) { setDragLootHoverCell(cell); }
+  function endLootDrag(instanceId: string) {
+    if (activeLootDragId.current !== instanceId) return;
+    activeLootDragId.current = undefined;
+    setDraggingLootId(current => current === instanceId ? undefined : current);
+    setDragLootHoverCell(undefined);
+    cancelledLootDrag.current = false;
   }
   function returnToLootChoices() {
     if (phaseRef.current !== 'loot') return;
@@ -380,7 +434,17 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     const listener = (event: KeyboardEvent) => {
       const game = root.current;
       const withinGame = Boolean(game && (game.contains(document.activeElement) || game.matches(':hover')));
-      if (!withinGame || isFormTarget(event.target) || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      const internalDragActive = Boolean(activePackDragId.current || activeLootDragId.current);
+      if ((!withinGame && !internalDragActive) || isFormTarget(event.target) || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      if (event.key === 'Escape' && (selected || lootSelection || internalDragActive)) {
+        event.preventDefault(); select('');
+        if (activeLootDragId.current || draggingLootId) cancelledLootDrag.current = true;
+        activePackDragId.current = undefined; activeLootDragId.current = undefined;
+        setDraggingPackId(undefined); setPackHoverCell(undefined); setDraggingLootId(undefined); setDragLootHoverCell(undefined);
+        if (phaseRef.current === 'loot' && (lootSelection || draggingLootId)) { setLootSelection(undefined); setRearrangingLootPack(false); setLootHoverCell(undefined); announce('Drag cancelled. Enemy loot remains available.'); }
+        else announce('Drag cancelled. Your pack is unchanged.');
+        return;
+      }
       const motion = keys[event.key];
       if (motion && phaseRef.current === 'explore') {
         event.preventDefault();
@@ -528,8 +592,23 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     ? applyCommand(board,{type:'Place',instance:chosenLoot.instance,anchor:lootHoverCell,rotation:lootRotation},floorContent.inventoryRegistry,floorContent.inventoryRules)
     : undefined;
   const lootPreview = placingLoot && chosenLoot && lootHoverCell ? {
-    instance:chosenLoot.instance,definition:chosenLoot.definition,anchor:lootHoverCell,rotation:lootRotation,valid:Boolean(lootPreviewResult?.ok),
+    instance:chosenLoot.instance,definition:chosenLoot.definition,anchor:lootHoverCell,rotation:lootRotation,valid:Boolean(lootPreviewResult?.ok),kind:'loot' as const,
   } : undefined;
+  const draggedLootOption = lootOptions.find(option => option.sourceInstanceId === draggingLootId);
+  const draggedLootResult = draggedLootOption && dragLootHoverCell
+    ? applyCommand(board,{type:'Place',instance:draggedLootOption.instance,anchor:dragLootHoverCell,rotation:0},floorContent.inventoryRegistry,floorContent.inventoryRules)
+    : undefined;
+  const draggedLootPreview = draggedLootOption && dragLootHoverCell ? {
+    instance:draggedLootOption.instance,definition:draggedLootOption.definition,anchor:dragLootHoverCell,rotation:0 as Rotation,valid:Boolean(draggedLootResult?.ok),kind:'drag' as const,
+  } : undefined;
+  const draggedPackView = draggingPackId ? makeInventoryBoardView(board,floorContent.inventoryRegistry).items.find(item => item.instance.instanceId === draggingPackId) : undefined;
+  const draggedPackResult = draggedPackView && packHoverCell
+    ? applyCommand(board,{type:'Move',instanceId:draggingPackId!,anchor:packHoverCell},floorContent.inventoryRegistry,floorContent.inventoryRules)
+    : undefined;
+  const draggedPackPreview = draggedPackView && packHoverCell ? {
+    instance:draggedPackView.instance,definition:draggedPackView.definition,anchor:packHoverCell,rotation:draggedPackView.placement.rotation,valid:Boolean(draggedPackResult?.ok),kind:'drag' as const,
+  } : undefined;
+  const activePreview = lootPreview ?? draggedLootPreview ?? draggedPackPreview;
   const stagedItems = board.stagingIds.flatMap(instanceId => {
     const instance = board.instances.find(item => item.instanceId === instanceId);
     const definition = instance ? floorContent.inventoryRegistry.get(instance.definitionId) : undefined;
@@ -578,7 +657,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           <span aria-hidden="true">♥</span> {heroHp} / 64 HP
         </button>
         <hr/><h3>Your pack</h3>
-        <Board state={board} selected={selected} preview={lootPreview} onCell={editable ? useFightCell : undefined} onRotate={editable && !placingLoot ? rotateItem : undefined} onRotatePreview={placingLoot ? rotateLootItem : undefined} onItemHover={setHoveredItem} onCellHover={placingLoot ? setLootHoverCell : undefined}/>
+        <Board state={board} selected={selected} preview={activePreview} onCell={editable ? useFightCell : undefined} onDragItem={editable ? beginPackDrag : undefined} onDragItemEnd={editable ? endPackDrag : undefined} onLootDragHover={hoverLootDrop} onDropPackItem={editable ? dropPackItem : undefined} onDropLoot={editable ? dropLootItem : undefined} onRotate={editable && !placingLoot ? rotateItem : undefined} onRotatePreview={placingLoot ? rotateLootItem : undefined} onItemHover={setHoveredItem} onCellHover={placingLoot ? setLootHoverCell : draggingPackId ? setPackHoverCell : undefined}/>
         {stagedItems.length > 0 && <section className="play-staging" aria-label="Staged items, inactive in combat">
           <div className="play-staging-heading"><strong>STAGING</strong><span>Inactive · tap an item, then a pack tile</span></div>
           <div className="play-staging-items">{stagedItems.map(({instance,definition}) => {
@@ -663,10 +742,12 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
               {lootOptions.map(option => {
                 const art = itemBoardArtworkPath(option.definition.iconAssetId ?? option.definition.id);
                 const tooltip = inventoryItemTooltip(option.definition,option.instance);
-                return <button key={option.sourceInstanceId} type="button" data-loot-option={option.sourceInstanceId}
+                return <button key={option.sourceInstanceId} type="button" draggable data-loot-option={option.sourceInstanceId}
                   aria-label={`Choose ${tooltip}. Carried in enemy ${option.sourceLocation}.`} title={tooltip} data-tooltip={tooltip} data-tooltip-align="left"
-                  onClick={() => chooseLootItem(option.sourceInstanceId)}>
-                  {art ? <img src={asset(art)} alt="" draggable={false}/> : <span className="play-loot-sigil" aria-hidden="true">◇</span>}
+                  onClick={() => {if(suppressLootDragClick.current){suppressLootDragClick.current=false;return;}chooseLootItem(option.sourceInstanceId);}}
+                  onDragStart={event=>{suppressLootDragClick.current=true;cancelledLootDrag.current=false;activeLootDragId.current=option.sourceInstanceId;event.dataTransfer.effectAllowed='copy';event.dataTransfer.setData('application/x-motm-loot-item',option.sourceInstanceId);setTransparentDragImage(event.dataTransfer);setDraggingLootId(option.sourceInstanceId);setDragLootHoverCell(undefined);}}
+                  onDragEnd={()=>{endLootDrag(option.sourceInstanceId);window.setTimeout(()=>{suppressLootDragClick.current=false;},0);}}>
+                  {art ? <img src={asset(art)} alt="" draggable/> : <span className="play-loot-sigil" aria-hidden="true">◇</span>}
                   <span className="play-loot-item-copy"><strong>{option.definition.name}</strong><small>{tierLabel(option.instance.tier)} · {lootShapeLabel(option.definition.footprint)}</small></span>
                   <span className="play-loot-select" aria-hidden="true">Choose</span>
                 </button>;
