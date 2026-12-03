@@ -160,6 +160,23 @@ async function rotateAndCheckInputScope(page) {
   await page.waitForFunction(()=>!document.querySelector('.play-pack .play-board [data-drag-preview]'),null,{timeout:3_000});
   await page.locator('.play-pack .play-board button[data-cell="1,1"]').evaluate(cell=>cell.dispatchEvent(new DragEvent('dragend',{bubbles:true,cancelable:true,dataTransfer:window.__isolatedPackTransfer})));
   assert.deepEqual(await page.locator('.play-pack .play-board button[data-item-id]').evaluateAll(nodes=>nodes.map(node=>[node.dataset.cell,node.dataset.itemId])),beforeUnclaimedDrop,'A dragleave clears its preview and a cancelled internal drag keeps the original board.');
+  await page.evaluate(()=>{
+    window.__outsideEscapeTransfer=new DataTransfer();window.__outsideEscapeTransfer.setData('application/x-motm-pack-item','bronze_kopis');
+    document.querySelector('.play-pack .play-board button[data-cell="1,1"]').dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:window.__outsideEscapeTransfer}));
+  });
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await page.mouse.move(-10,-10);
+  const escapedOutsideGame=await page.evaluate(()=>{
+    document.body.tabIndex=-1;document.body.focus();
+    const game=document.querySelector('.play04');
+    const outsideBefore=!game.contains(document.activeElement)&&!game.matches(':hover');
+    const event=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});window.dispatchEvent(event);
+    return {outsideBefore,prevented:event.defaultPrevented,focusStayedOutside:document.activeElement===document.body};
+  });
+  assert.equal(escapedOutsideGame.outsideBefore,true,'Escape test starts with focus and pointer outside the game root.');
+  assert.equal(escapedOutsideGame.prevented,true,'Escape cancels an active internal drag without requiring game focus.');
+  assert.equal(escapedOutsideGame.focusStayedOutside,true,'Escape cancellation does not steal focus.');
+  await page.locator('.play-pack .play-board button[data-cell="1,1"]').evaluate(cell=>cell.dispatchEvent(new DragEvent('dragend',{bubbles:true,cancelable:true,dataTransfer:window.__outsideEscapeTransfer})));
   const kopis=page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first();
   await page.evaluate(()=>{
     window.__packDragPreviewSeen=false;window.__mismatchedPackDropRejected=false;
