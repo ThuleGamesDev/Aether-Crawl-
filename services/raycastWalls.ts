@@ -13,10 +13,12 @@ export function drawRaycastWalls(args: {
   planeX: number;
   planeY: number;
   wallImage: HTMLImageElement;
+  wallImages?: readonly HTMLImageElement[];
   doorImage: HTMLImageElement;
   exitImage: HTMLImageElement;
 }): Float32Array {
   const { context, width, height, map, positionX, positionY, directionX, directionY, planeX, planeY, wallImage, doorImage, exitImage } = args;
+  const wallImages = args.wallImages?.length ? args.wallImages : [wallImage];
   const zBuffer = new Float32Array(width).fill(Infinity);
 
   for (let screenX = 0; screenX < width; screenX += 2) {
@@ -76,7 +78,9 @@ export function drawRaycastWalls(args: {
 
     const lineHeight = Math.floor(height / Math.max(0.05, wallDistance));
     const drawStart = -lineHeight / 2 + height / 2;
-    const texture = (tileType === TileType.DOOR || tileType === TileType.LOCKED) ? doorImage : tileType === TileType.EXIT ? exitImage : wallImage;
+    const texture = (tileType === TileType.DOOR || tileType === TileType.LOCKED) ? doorImage
+      : tileType === TileType.EXIT ? exitImage
+        : wallImages[wallVariantIndex(mapX, mapY, side, wallImages.length)];
     const wallCoordinate = side === 0
       ? positionY + wallDistance * rayDirectionY
       : positionX + wallDistance * rayDirectionX;
@@ -91,4 +95,10 @@ export function drawRaycastWalls(args: {
   }
 
   return zBuffer;
+}
+
+/** Select a wall material from the hit cell and face so a given surface is stable as the camera moves. */
+export function wallVariantIndex(mapX: number, mapY: number, side: number, variantCount: number): number {
+  if (variantCount <= 1) return 0;
+  return ((mapX * 31 + mapY * 17 + side * 13) >>> 0) % variantCount;
 }
