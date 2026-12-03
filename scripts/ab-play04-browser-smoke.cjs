@@ -14,6 +14,8 @@ const executablePath = process.env.CHROMIUM_PATH || chromium.executablePath();
 const viteCli = path.resolve('node_modules/vite/bin/vite.js');
 let server;
 let browser;
+let vfxEvidenceCaptured=false;
+let vfxFinalEvidenceCaptured=false;
 
 const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
 async function waitForServer(url) {
@@ -32,10 +34,10 @@ async function startServer() {
   }
   throw new Error('Could not start the production preview on a free port.');
 }
-async function capture(page,name) {
+async function capture(page,name,animations='disabled') {
   fs.mkdirSync(artifactRoot,{recursive:true});
   const filename=path.join(artifactRoot,name);
-  await page.screenshot({path:filename,fullPage:true,animations:'disabled'});
+  await page.screenshot({path:filename,fullPage:true,animations});
   return filename;
 }
 async function canvasHash(page) {
@@ -456,6 +458,27 @@ async function fightAndLoot(page,itemName,screenshotName) {
     window.__abPlay05B1PulseEvidence={evidence,observer};
     sample();
   });
+  await page.evaluate(()=>{
+    const root=document.querySelector('.play04');
+    if(!root)return;
+    const evidence=window.__abPlay05B2VfxEvidence??new Map();
+    window.__abPlay05B2VfxObserver?.disconnect();
+    const save=node=>{
+      if(!(node instanceof Element))return;
+      const cues=[...(node.matches('.play-world-vfx-cue')?[node]:[]),...node.querySelectorAll('.play-world-vfx-cue')];
+      for(const cue of cues){
+        const img=cue.querySelector('img');
+        const record={eventId:cue.dataset.eventId,kind:cue.dataset.vfxKind,sourceId:cue.dataset.sourceId,targetId:cue.dataset.targetId,timeMs:Number(cue.dataset.timeMs),src:img?.currentSrc??'',assetLoaded:Boolean(img?.complete&&img.naturalWidth>0)};
+        evidence.set(record.eventId,record);
+        img?.addEventListener('load',()=>{const current=evidence.get(record.eventId);if(current)current.assetLoaded=true;},{once:true});
+      }
+    };
+    const observer=new MutationObserver(mutations=>mutations.forEach(mutation=>mutation.addedNodes.forEach(save)));
+    observer.observe(root,{subtree:true,childList:true});
+    window.__abPlay05B2VfxEvidence=evidence;
+    window.__abPlay05B2VfxObserver=observer;
+  });
+  await page.emulateMedia({reducedMotion:'reduce'});
   await page.getByRole('button',{name:'Fight',exact:true}).click();
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),expectedEnemy,'Battle keeps its actual target in the opponent panel.');
   assert.ok(await page.locator('.play-pack .play-board button[aria-disabled="true"][data-item-id]').count()>0,'The build must lock during R2B combat.');
@@ -493,8 +516,30 @@ async function fightAndLoot(page,itemName,screenshotName) {
   await page.setViewportSize({width:1560,height:980});
   await page.locator('.battle-overlay').getByText(/Hoplite ·/).first().waitFor({state:'visible',timeout:7_000});
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),expectedEnemy,'Battle resolution does not switch to another encounter.');
-  await page.locator('.play-cues').getByText(/SLASH|POISON|SPELL|HIT/).first().waitFor({state:'visible',timeout:7_000});
+  await page.locator('.play-world-vfx-cue').first().waitFor({state:'visible',timeout:7_000});
+  await page.waitForFunction(()=>[...document.querySelectorAll('.play-world-vfx-cue')].some(node=>{
+    const img=node.querySelector('img'),style=getComputedStyle(node),rect=node.getBoundingClientRect();
+    return node.dataset.eventId&&node.dataset.vfxKind&&node.dataset.sourceId&&node.dataset.targetId&&Number.isFinite(Number(node.dataset.timeMs))&&img?.complete&&img.naturalWidth>0&&Number(style.opacity)>0&&rect.width>0&&rect.height>0;
+  }),null,{timeout:7_000});
+  const liveWorldCue=await page.locator('.play-world-vfx-cue').last().evaluate(node=>({eventId:node.dataset.eventId,kind:node.dataset.vfxKind,sourceId:node.dataset.sourceId,targetId:node.dataset.targetId,timeMs:Number(node.dataset.timeMs),src:node.querySelector('img')?.currentSrc,loaded:(node.querySelector('img'))?.naturalWidth>0,scene:node.closest('.play-scene')!==null,opacity:Number(getComputedStyle(node).opacity),bounds:node.getBoundingClientRect().toJSON()}));
+  assert.ok(liveWorldCue.eventId&&liveWorldCue.sourceId&&liveWorldCue.targetId&&liveWorldCue.timeMs>=0,'A world effect preserves the actual combat event, source, target and simulation time.');
+  assert.ok(liveWorldCue.loaded&&liveWorldCue.scene,'The themed PNG is decoded and rendered over the world canvas.');
+  assert.ok(new URL(liveWorldCue.src).pathname.includes('/assets/maze/vfx/'),'VFX asset URL respects the hosted asset path.');
+  assert.ok(liveWorldCue.opacity>0&&liveWorldCue.bounds.width>0&&liveWorldCue.bounds.height>0,'The decoded cue is visibly painted inside the rendered scene.');
+  assert.deepEqual(await page.locator('.play-world-vfx-cue').last().evaluate(node=>({animation:getComputedStyle(node).animationName,opacity:getComputedStyle(node).opacity})),{animation:'none',opacity:'1'},'Reduced motion keeps a static, non-flashing effect cue.');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  if(!vfxEvidenceCaptured){await capture(page,'combat-vfx-live.png','allow');vfxEvidenceCaptured=true;}
   if(screenshotName)await capture(page,screenshotName);
+  await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
+  assert.ok(await page.locator('.play-world-vfx-cue').count()>0,'The final recorded hit remains visible as loot opens without delaying the reward.');
+  const finalCue=page.locator('.play-world-vfx-cue[data-final="true"]');
+  await finalCue.waitFor({state:'visible',timeout:2_000});
+  const finalEventId=await finalCue.getAttribute('data-event-id');
+  assert.ok(finalEventId&&await finalCue.count()===1,'The settlement retains exactly one final event effect.');
+  assert.equal(await finalCue.getAttribute('data-target-id'),expectedEnemy,'The final cue targets the actual defeated encounter.');
+  assert.ok((await page.evaluate(id=>window.__abPlay05B2VfxEvidence?.has(id),finalEventId)),'The terminal cue is present in the observed timeline of real simulator events.');
+  assert.equal(await finalCue.evaluate(node=>getComputedStyle(node).animationName),'none','The terminal hit is held visibly without replaying or delaying battle resolution.');
+  if(!vfxFinalEvidenceCaptured){await capture(page,'combat-vfx-final-hit.png','allow');vfxFinalEvidenceCaptured=true;}
   await collectLoot(page,itemName);
   assert.equal(await page.locator('.play-pack .ab-item-cooldown').count(),0,'Combat cooldown and pulse cues clear when the simulation resolves into loot or exploration.');
   assert.equal(await page.locator('.play-pack .ab-item-board-art.activation-pulse').count(),0,'A settled battle cannot leave a stale activation pulse.');
@@ -567,6 +612,8 @@ async function inconclusiveRetryRun(page) {
   const fightsBefore=await page.locator('.play-pack .play-board button[data-item-id]').count();
   await page.getByRole('button',{name:'Fight',exact:true}).click();
   await page.locator('.play04[data-floor-phase="battle-problem"]').waitFor({state:'visible',timeout:20_000});
+  assert.equal(await page.locator('.play-world-vfx-cue').count(),0,'A long simulator draw cannot revive an earlier hit as a terminal cue.');
+  assert.equal(await page.locator('.play-world-vfx-cue[data-final="true"]').count(),0,'Draw, timeout, and simulator-error outcomes never hold a final-hit cue.');
   assert.equal(await page.locator('.play-pack .ab-item-cooldown').count(),0,'Inconclusive result clears all live item timing cues.');
   assert.equal(await page.locator('.play-pack .ab-item-board-art.activation-pulse').count(),0,'Inconclusive result leaves no activation pulse on the board.');
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),'floor-guardian','A retryable simulator draw keeps its actual Gatekeeper target.');
@@ -901,6 +948,15 @@ async function run() {
   assert.ok(await page.locator('.thread-track .thread-node.available').count()===5,'Five Ariadne Thread nodes are shown at run start.');
   assert.equal(await page.locator('.play-map [data-map-cell="14,5"].floor-exit').count(),1,'The map marks the floor exit.');
   await makeSafeRoute(page,true);
+  const rootVfx=await page.evaluate(()=>{
+    window.__abPlay05B2VfxObserver?.disconnect();
+    const cues=[...(window.__abPlay05B2VfxEvidence?.values()??[])];
+    return {kinds:[...new Set(cues.map(cue=>cue.kind))].sort(),uniqueEventIds:cues.length,allHaveRecordedOrigins:cues.every(cue=>cue.eventId&&cue.sourceId&&cue.targetId&&Number.isFinite(cue.timeMs)),loaded:cues.filter(cue=>cue.assetLoaded).length};
+  });
+  assert.ok(rootVfx.kinds.includes('slash')&&rootVfx.kinds.includes('poison'),'Real fights show distinct melee and causally linked poison PNG effects.');
+  assert.ok(rootVfx.kinds.length>=3,`Real fights show at least three distinct world effects (saw ${rootVfx.kinds.join(', ')}).`);
+  assert.equal(rootVfx.allHaveRecordedOrigins,true,'Recorded VFX retain source, target and simulation timing.');
+  assert.ok(rootVfx.loaded>0,'At least one themed combat PNG was decoded and rendered.');
   const textureEvidence=await verifyWorldTexturesAndItem(page);
   await page.getByRole('button',{name:'Main menu'}).click();
   await page.getByRole('button',{name:'Play Autobattler Demo'}).waitFor({state:'visible'});
@@ -992,7 +1048,7 @@ async function run() {
   console.log(JSON.stringify({base,freshSouth:'Aspis II → South Gateward → Venom Fang (North not fought)',rootRoute:'safe passage → Charon → Tomb Plunderer → Bronze Gatekeeper → floor exit',
     subpathRoute:'safe passage → Charon → Tomb Plunderer → Bronze Gatekeeper → floor exit',riskRoute:'five true defeats → zero Threads → fresh restart',mobile:mobileLayout,
     inconclusive:'Vault victory → declined Flask → Gatekeeper draw → HP restored → two seeded retries → victory',textureEvidence,subpathTextures,reducedMotion,
-    input:'R focus/hover, right-click, form and outside-game defaults',checkpoint:'snap-to-safe-point with no requestAnimationFrame interpolation',fpsSaveKeys:Object.keys(saveBefore),errors,badResponses,artifacts:artifactRoot},null,2));
+    input:'R focus/hover, right-click, form and outside-game defaults',combatVfx:rootVfx,checkpoint:'snap-to-safe-point with no requestAnimationFrame interpolation',fpsSaveKeys:Object.keys(saveBefore),errors,badResponses,artifacts:artifactRoot},null,2));
   await browser.close(); server.kill('SIGTERM');
 }
 

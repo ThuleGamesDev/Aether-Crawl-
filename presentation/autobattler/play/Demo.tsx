@@ -12,6 +12,7 @@ import { makeInventoryBoardView } from '../inventoryPresentation';
 import { itemBoardArtworkPath } from '../itemArtwork';
 import { setTransparentDragImage } from './dragImage';
 import { deriveItemCombatCues } from './itemCombatCues';
+import { deriveCombatVfx, deriveTerminalCombatVfx, latestCombatVfxPerTarget, type CombatVfxCue } from './combatVfx';
 import { World, asset } from './World';
 import './play.css';
 
@@ -31,18 +32,8 @@ function isFormTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || Boolean(target.closest('input,textarea,select,[contenteditable="true"]')));
 }
 
-function cueText(event: BattleEvent, events: readonly BattleEvent[]): string | undefined {
-  if (event.type === 'damage') {
-    const damage = Number(event.data.effectiveHpDamageMilli ?? 0);
-    const absorbed = Number(event.data.armorAbsorbedMilli ?? 0);
-    if (damage <= 0 && absorbed > 0) return `BLOCK · ${formatMilli(absorbed)} absorbed`;
-    if (damage <= 0) return undefined;
-    const poisonTick = events.some(candidate => candidate.type === 'statusTick' && candidate.targetCombatantId === event.targetCombatantId &&
-      candidate.data.status === 'poison' && candidate.timeMs === event.timeMs);
-    const kind = poisonTick ? 'POISON' : event.data.damageType === 'physical' ? 'SLASH'
-      : event.data.damageType === 'magic' ? 'SPELL' : 'HIT';
-    return `${kind} · −${formatMilli(damage)} HP${absorbed > 0 ? ` · ${formatMilli(absorbed)} blocked` : ''}`;
-  }
+function cueText(event: BattleEvent): string | undefined {
+  if (event.type === 'damage') return undefined;
   if (event.type === 'statusApplied') {
     const status = String(event.data.status ?? 'status').toUpperCase();
     const stacks = Number(event.data.stacksAdded ?? 0);
@@ -79,6 +70,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const [selected,select] = useState('');
   const [message,tell] = useState('');
   const [battle,setBattle] = useState<BattleResult>();
+  const [settledCombatCue,setSettledCombatCue] = useState<{encounterId:string; cue:CombatVfxCue}>();
   const [elapsed,setElapsed] = useState(0);
   const [currentEnemyId,setCurrentEnemyId] = useState<string>();
   const [pendingLootId,setPendingLootId] = useState<string>();
@@ -102,6 +94,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const activePackDragId = useRef<string>();
   const battleSettled = useRef(false);
   const defeatTimer = useRef<number>();
+  const settledCueTimer = useRef<number>();
   const stagedPlacements = useRef(new Map<string,{anchor:Cell;rotation:Rotation}>());
   const preBattleHp = useRef(64_000);
   const retryCounts = useRef(new Map<string,number>());
@@ -145,6 +138,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   function move(motion: Motion): boolean {
     if (phaseRef.current !== 'explore') return false;
     if (motion === 'Turn left' || motion === 'Turn right') {
+      clearSettledCombatCue();
       facingRef.current = (facingRef.current + (motion === 'Turn left' ? 3 : 1)) % 4;
       setFacing(facingRef.current);
       tell('');
@@ -161,6 +155,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     if (blockingEnemy) { announce(`${blockingEnemy.name} blocks the passage. Face it and choose Fight.`); return false; }
     const blockingCharon = tile.x === 9 && tile.y === 4;
     if (blockingCharon) { announce('Charon waits beside the crossing. Face him and choose Talk.'); return false; }
+    clearSettledCombatCue();
     positionRef.current = tile;
     setPosition(tile);
     updateProgress(markCheckpoint(progressRef.current,tile));
@@ -207,6 +202,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   }
   function finishLootChoice(nextProgress: FloorProgress, announcement: string): boolean {
     if (phaseRef.current !== 'loot' || !pendingLootId || nextProgress === progressRef.current) return false;
+    clearSettledCombatCue();
     updateProgress(nextProgress);
     setPendingLootId(undefined); setLootSelection(undefined); setRearrangingLootPack(false); setLootRotation(0); setLootHoverCell(undefined);
     setCurrentEnemyId(undefined); setBattle(undefined); select(''); changePhase('explore');
@@ -361,8 +357,14 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       if (id) tell('');
     } else if (command({type:'Move',instanceId:selected,anchor:cell})) { select(''); tell(''); }
   }
+  function clearSettledCombatCue() {
+    if (settledCueTimer.current !== undefined) window.clearTimeout(settledCueTimer.current);
+    settledCueTimer.current = undefined;
+    setSettledCombatCue(undefined);
+  }
   function startBattle(enemyId: string, attempt: number) {
     stopHold();
+    clearSettledCombatCue();
     battleSettled.current = false;
     preBattleHp.current = Math.max(1,Math.min(64_000,hp));
     setCurrentEnemyId(enemyId);
@@ -386,7 +388,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   }
   function openCharon() {
     if (phaseRef.current !== 'explore' || !nearCharon) return;
-    stopHold(); select(''); changePhase('shop'); tell('Charon keeps one fixed offer for this run.');
+    clearSettledCombatCue(); stopHold(); select(''); changePhase('shop'); tell('Charon keeps one fixed offer for this run.');
   }
   function buyCharon() {
     if (phaseRef.current !== 'shop') return;
@@ -488,7 +490,11 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     });
     return () => window.cancelAnimationFrame(frame);
   },[phase]);
-  useEffect(() => () => { stopHold(); if (defeatTimer.current !== undefined) window.clearTimeout(defeatTimer.current); },[]);
+  useEffect(() => () => {
+    stopHold();
+    if (defeatTimer.current !== undefined) window.clearTimeout(defeatTimer.current);
+    if (settledCueTimer.current !== undefined) window.clearTimeout(settledCueTimer.current);
+  },[]);
   useEffect(() => {
     if (!message) return;
     const timer = window.setTimeout(() => tell(''),2800);
@@ -506,6 +512,18 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       battleSettled.current = true;
       const winner = battle.outcome.type === 'victory' ? battle.outcome.winnerId : undefined;
       const enemyId = currentEnemyId;
+      const loserId = winner === 'hoplite' ? enemyId : winner ? 'hoplite' : undefined;
+      const loserHp = loserId ? battle.finalStates.find(actor => actor.combatantId === loserId)?.hpMilli : undefined;
+      const finalCue = deriveTerminalCombatVfx(battle.events,winner,loserId,loserHp);
+      if (winner && enemyId && finalCue) {
+        if (settledCueTimer.current !== undefined) window.clearTimeout(settledCueTimer.current);
+        setSettledCombatCue({encounterId:enemyId,cue:finalCue});
+        const eventId = finalCue.event.eventId;
+        settledCueTimer.current = window.setTimeout(() => {
+          setSettledCombatCue(current => current?.cue.event.eventId === eventId ? undefined : current);
+          settledCueTimer.current = undefined;
+        },900);
+      }
       const combatHp = battle.finalStates.find(actor => actor.combatantId === 'hoplite')?.hpMilli ?? 0;
       const enemyHp = enemyId ? battle.finalStates.find(actor => actor.combatantId === enemyId)?.hpMilli ?? 0 : 0;
       if (battle.outcome.type === 'simulationError' || battle.outcome.type === 'draw' || battle.outcome.type === 'timeout') {
@@ -575,8 +593,13 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const acts = events.filter(event => event.type === 'activation').slice(-3);
   const heroCombatCues = phase === 'battle' && battle ? deriveItemCombatCues(events,'hoplite',elapsed) : new Map();
   const enemyCombatCues = phase === 'battle' && battle && currentEnemyId ? deriveItemCombatCues(events,currentEnemyId,elapsed) : new Map();
+  const liveVfx = phase === 'battle'
+    ? latestCombatVfxPerTarget(deriveCombatVfx(events).filter(cue => elapsed - cue.event.timeMs <= 2_250))
+    : [];
+  const worldVfx = latestCombatVfxPerTarget([...liveVfx,...(settledCombatCue ? [settledCombatCue.cue] : [])]);
+  const damageCues = new Map(deriveCombatVfx(events).map(cue => [cue.event.eventId,cue]));
   const cues = events.flatMap(event => {
-    const text = cueText(event,events);
+    const text = event.type === 'damage' ? damageCues.get(event.eventId)?.label : cueText(event);
     return text ? [{event,text}] : [];
   }).slice(-3);
   const selectedView = makeInventoryBoardView(board,floorContent.inventoryRegistry).items.find(item => item.instance.instanceId === selected);
@@ -686,11 +709,19 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       <section className="play-center">
         <div className="play-scene">
           <World position={position} facing={facing} cleared={progress.cleared} collected={progress.collected} teleportToken={teleportToken}/>
+          {worldVfx.length > 0 && <div className="play-world-vfx" aria-hidden="true" data-vfx-count={worldVfx.length}>
+            {worldVfx.map(({event,kind,asset:assetName,label}) => <div key={event.eventId}
+              className={`play-world-vfx-cue ${kind}${event.targetCombatantId === 'hoplite' ? ' to-hero' : ' to-enemy'}${settledCombatCue?.cue.event.eventId === event.eventId ? ' is-final' : ''}`}
+              data-event-id={event.eventId} data-vfx-kind={kind} data-source-id={event.source && 'definitionId' in event.source ? event.source.definitionId : event.source && 'systemId' in event.source ? event.source.systemId : ''}
+              data-target-id={event.targetCombatantId} data-time-ms={event.timeMs} data-final={settledCombatCue?.cue.event.eventId === event.eventId || undefined} title={label}>
+              <img src={asset(`/assets/maze/vfx/${assetName}`)} alt="" draggable={false}/><span>{label}</span>
+            </div>)}
+          </div>}
           <span className="play-compass" aria-label={`Facing ${facingName[facing]}; tile ${position.x}, ${position.y}`}>
             <span aria-hidden="true">{facingGlyph[facing]}</span> {facingName[facing]} · {position.x},{position.y}
           </span>
-          {phase === 'battle' && cues.length > 0 && <div className="play-cues" aria-label="Combat effects" aria-live="off">
-            {cues.map(({event,text}) => <div key={event.eventId} className={event.targetCombatantId === 'hoplite' ? 'to-hero' : 'to-enemy'} data-event-id={event.eventId}>
+          {phase === 'battle' && cues.length > 0 && <div className="play-cues" aria-label="Battle events" aria-live="off">
+            {cues.map(({event,text}) => <div key={event.eventId} className={`${event.targetCombatantId === 'hoplite' ? 'to-hero' : 'to-enemy'}${event.type === 'damage' ? ' text-damage-cue' : ''}`} data-event-id={event.eventId}>
               <span>{event.targetCombatantId === 'hoplite' ? '←' : '→'}</span> {text}
             </div>)}
           </div>}
