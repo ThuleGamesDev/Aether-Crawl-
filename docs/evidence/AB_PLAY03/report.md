@@ -11,7 +11,7 @@ Both runs used the production Vite bundle and started at the normal menu, then c
 | Browser errors / failed requests | 0 / 0 in both runs |
 | FPS save isolation | Current and legacy FPS fixture keys were unchanged |
 | Mobile touch viewport | 390×844; no horizontal overflow; inventory cell 56.7 px; movement button 48 px |
-| Automated unit suite | 60 files, 508 tests passed |
+| Automated unit suite | 60 files, 510 tests passed |
 
 The default Playwright browser cache did not contain Chromium; the smoke used the installed `/usr/bin/chromium`. Vite reported its existing large-chunk advisory; both builds completed successfully.
 
