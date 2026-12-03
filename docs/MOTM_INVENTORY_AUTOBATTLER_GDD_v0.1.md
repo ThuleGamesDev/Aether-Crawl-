@@ -9,6 +9,28 @@
 
 ---
 
+## Verbindlicher Nachtrag: Spielmodus, Ressourcen und Heldenentwicklung
+
+### Modus und Auswahl
+
+- Gespielt wird der Inventory-Autobattler: Tile-Bewegung aus der Egoansicht im Labyrinth, danach automatischer Kampf mit dem gepackten Inventar. Der alte Echtzeit-FPS verschwindet aus dem regulären Spielmenü und der Sites-Version. Alte Saves nicht löschen; gemeinsame Inhalte erhalten, den übrigen FPS-Code erst nach Abhängigkeitsprüfung archivieren oder entfernen.
+- Heldenauswahl, Porträts und Heldenwerte bleiben. Die gewählte Klasse bestimmt den Startwertsatz und kann das Wachstum unterschiedlich gewichten. Der Run, das Heldenpanel und der Kampf-Snapshot nutzen dieselbe Auswahl.
+
+### Ressourcen im Kampf
+
+- Waffenangriffe und aktive Schildblocks bezahlen Ausdauer (Stamina), aktive Zauber Mana. Passive Rüstung kostet keine Ressource. Beide Leisten regenerieren auf derselben Simulationszeit als getrennte Pools. Für Held und Gegner gelten dieselben Kosten- und Retry-Regeln. Bei zu wenig Ressource wartet ein fälliges Item bis zu seinem Retry; kein Treffer, Block oder Trigger ohne bezahlten Start.
+- Mehrere schnell auslösende Waffen können einen zu großen Teil der Regeneration verbrauchen und nach dem anfänglichen Burst nur noch sporadisch angreifen. Die Stamina-Kapazität steigt durch VIT, nicht automatisch auch die Regen-Rate. Kosten/Regeneration/Tie-Breaks liegen im Ruleset. Das Inventar unterscheidet grafisch bereit, Cooldown und Ressourcenmangel. Volle HP nach Sieg; bei Niederlage greift Ariadnes Faden.
+
+### Erfahrung und Attribute
+
+- Ein erledigter Kampf vergibt XP genau einmal je Kampf-ID. Siege und tatsächliche Niederlagen zählen; Niederlagen können niedriger belohnt werden. Abbruch, Fehler und Replay zählen nicht. XP/Level/Attribute bleiben bei Checkpoint-Rückkehr im selben Run und werden erst bei einem neuen Run zurückgesetzt.
+- Jedes Level erhöht automatisch STR, INT, DEX und VIT. Erstes Tuning-Beispiel: je 5 STR +1 Nahkampfschaden und mehr kritischer Schaden. INT: Zauberschaden und Max-Mana. DEX: Fernkampfschaden und Krit-Chance. VIT: Max-HP und Max-Stamina. Startwert, Wachstum, Schwellen und Krit-Multiplikator zentral einstellen. Das Heldenpanel zeigt XP, Level und Werte; Tests prüfen Mehrfachlevel, keine Doppelbuchung und korrekte Kampfwerte.
+
+### Raritäten und Affixe
+
+- Waffen, Rüstungen, Schilde und andere Items haben weiterhin Basisdefinition, Polyomino-Form und Tier; dazu kommen getrennt Seltenheit und Verzauberungen. Wenige nachvollziehbare Präfixe/Suffixe zuerst; kompatible Pools nach Typ/Stufe und von Diablo-/Path-of-Exile-artiger Itemvielfalt inspiriert, ohne deren Systeme zu kopieren.
+- Affix-Würfe deterministisch aus dem Run-/Reward-Seed; eine erzeugte Instanz behält sie nach Platzieren, Kauf, Rückkehr und Replay. Keine Neuwürfe durch Schließen, Retry oder Wiedereintritt. Rarität ersetzt nicht den Platzaufwand. Lesbare Effekte im Tooltip, klare Symbole bei kleinem Raster.
+
 ## 1. Product Vision
 
 Maze of the Minotaur ist ein düsteres, griechisch-mythologisches First-Person Dungeon-Crawling Roguelite mit räumlichem Inventarmanagement, zeitbasierten automatischen Kämpfen und später asynchronem PvP. Der Spieler erkundet das Labyrinth unter Knossos eigenständig, stellt seinen Build aus geformten Gegenständen zusammen und begegnet Monstern, Geistern anderer Abenteurer sowie göttlichen und weltlichen Dienstleistern. Das Ziel einer Expedition ist, den Minotaur zu erreichen und zu besiegen.
