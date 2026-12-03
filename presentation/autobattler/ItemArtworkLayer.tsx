@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { normalizeFootprint, type Cell, type Rotation } from '../../autobattler/inventory';
 import { resolveAssetUrl } from '../../services/assetUrl';
+import type { ItemCombatCue } from './play/itemCombatCues';
 
 export interface BoardArtworkItem {
   readonly instanceId: string;
@@ -9,6 +10,7 @@ export interface BoardArtworkItem {
   readonly occupiedCells: readonly Cell[];
   readonly rotation: Rotation;
   readonly className?: string;
+  readonly combatCue?: ItemCombatCue;
 }
 
 export interface ArtworkBounds {
@@ -70,12 +72,16 @@ function ArtworkImage({ item, path, mask, position }: {
     WebkitMaskImage: mask,
   };
   return <div
-    className={item.className ? `ab-item-board-art ${item.className}` : 'ab-item-board-art'}
+    className={`${item.className ? `ab-item-board-art ${item.className}` : 'ab-item-board-art'}${item.combatCue?.pulse ? ' activation-pulse' : ''}`}
     aria-hidden="true"
     data-item-id={item.instanceId}
     data-rotation={item.rotation}
     data-occupied-cells={JSON.stringify(item.occupiedCells)}
     data-mask-cells={JSON.stringify(normalized.ok ? normalized.value : [])}
+    data-cooldown-state={item.combatCue?.state === 'activation' ? undefined : item.combatCue?.state}
+    data-cooldown-progress={item.combatCue?.progress}
+    data-cooldown-remaining-ms={item.combatCue?.remainingMs}
+    data-activation-count={item.combatCue?.activationCount}
     style={position}
   >
     <img
@@ -85,6 +91,10 @@ function ArtworkImage({ item, path, mask, position }: {
       onError={() => setFailed(true)}
       style={imageStyle}
     />
+    {item.combatCue && <div className={`ab-item-cooldown ${item.combatCue.state}`}>
+      <span className="ab-item-cooldown-label">{item.combatCue.state === 'resource-wait' ? 'WAIT · STAMINA' : item.combatCue.state === 'activation' ? 'ACTIVATED' : `${(item.combatCue.remainingMs / 1000).toFixed(1)}s`}</span>
+      {item.combatCue.state !== 'activation' && <span className="ab-item-cooldown-track" aria-hidden="true"><span style={{ width: `${item.combatCue.progress * 100}%` }}/></span>}
+    </div>}
   </div>;
 }
 

@@ -11,6 +11,7 @@ import { Board, boardItemTooltip, inventoryItemTooltip } from './Board';
 import { makeInventoryBoardView } from '../inventoryPresentation';
 import { itemBoardArtworkPath } from '../itemArtwork';
 import { setTransparentDragImage } from './dragImage';
+import { deriveItemCombatCues } from './itemCombatCues';
 import { World, asset } from './World';
 import './play.css';
 
@@ -572,6 +573,8 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     return phase === 'battle' && hits.length ? Number(hits[hits.length - 1].data.hpAfterBatchMilli) : start;
   }
   const acts = events.filter(event => event.type === 'activation').slice(-3);
+  const heroCombatCues = phase === 'battle' && battle ? deriveItemCombatCues(events,'hoplite',elapsed) : new Map();
+  const enemyCombatCues = phase === 'battle' && battle && currentEnemyId ? deriveItemCombatCues(events,currentEnemyId,elapsed) : new Map();
   const cues = events.flatMap(event => {
     const text = cueText(event,events);
     return text ? [{event,text}] : [];
@@ -633,7 +636,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const southLootLabel = southLoot.map(option => option.definition.name).join(' or ') || 'enemy gear';
 
   return <main className="play01 play04" ref={root} tabIndex={-1} data-floor-phase={phase} data-start-gear={startKitId}
-    data-teleport-token={teleportToken}
+    data-teleport-token={teleportToken} data-combat-time={phase === 'battle' ? elapsed : undefined}
     data-checkpoint={`${progress.checkpoint.x},${progress.checkpoint.y}`} data-drachmas={progress.drachmas} data-threads={progress.threads}
     data-cleared={progress.cleared.join(',')} data-claimed={progress.claimedLoot.join(',')} data-collected={progress.collected.join(',')} data-purchases={progress.purchases.join(',')}>
     <header className="play04-header">
@@ -656,7 +659,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           <span aria-hidden="true">♥</span> {heroHp} / 64 HP
         </button>
         <hr/><h3>Your pack</h3>
-        <Board state={board} selected={selected} preview={activePreview} onCell={editable ? useFightCell : undefined} onDragItem={editable ? beginPackDrag : undefined} onDragItemEnd={editable ? endPackDrag : undefined} onLootDragHover={hoverLootDrop} onDropPackItem={editable ? dropPackItem : undefined} onDropLoot={editable ? dropLootItem : undefined} onRotate={editable && !placingLoot ? rotateItem : undefined} onRotatePreview={placingLoot ? rotateLootItem : undefined} onItemHover={setHoveredItem} onCellHover={placingLoot ? setLootHoverCell : draggingPackId ? setPackHoverCell : undefined}/>
+        <Board state={board} selected={selected} combatCues={heroCombatCues} preview={activePreview} onCell={editable ? useFightCell : undefined} onDragItem={editable ? beginPackDrag : undefined} onDragItemEnd={editable ? endPackDrag : undefined} onLootDragHover={hoverLootDrop} onDropPackItem={editable ? dropPackItem : undefined} onDropLoot={editable ? dropLootItem : undefined} onRotate={editable && !placingLoot ? rotateItem : undefined} onRotatePreview={placingLoot ? rotateLootItem : undefined} onItemHover={setHoveredItem} onCellHover={placingLoot ? setLootHoverCell : draggingPackId ? setPackHoverCell : undefined}/>
         {stagedItems.length > 0 && <section className="play-staging" aria-label="Staged items, inactive in combat">
           <div className="play-staging-heading"><strong>STAGING</strong><span>Inactive · tap an item, then a pack tile</span></div>
           <div className="play-staging-items">{stagedItems.map(({instance,definition}) => {
@@ -785,7 +788,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         {panelEnemy ? <section className="play-opponent" data-opponent-id={panelEnemy.id} aria-label={`Opponent: ${panelEnemy.name}`}>
           <small>{progress.cleared.includes(panelEnemy.id) ? 'CLEARED' : `AHEAD · ${floorEncounters.indexOf(panelEnemy) + 1} / ${floorEncounters.length}`}</small>
           <h2>{panelEnemy.name}</h2><strong>{targetHp === undefined ? '' : formatMilli(targetHp)}{targetHp === undefined ? '' : ' HP'}</strong><h3>Enemy pack</h3>
-          <Board state={panelEnemy.inventory} lootableInstanceIds={panelEnemy.lootableInstanceIds}/>
+          <Board state={panelEnemy.inventory} lootableInstanceIds={panelEnemy.lootableInstanceIds} combatCues={enemyCombatCues}/>
         {enemyReserveItems.length > 0 && <section className="play-enemy-reserve" aria-label={`${panelEnemy.name} reserve gear`}>
           <small>RESERVE · CARRIED GEAR</small>
           <div>{enemyReserveItems.map(({instance,definition,lootable}) => {

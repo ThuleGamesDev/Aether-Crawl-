@@ -5,6 +5,7 @@ import { ItemArtworkLayer, type BoardArtworkItem } from '../ItemArtworkLayer';
 import { makeInventoryBoardView, type BoardItemView } from '../inventoryPresentation';
 import { itemBoardArtworkPath } from '../itemArtwork';
 import { setTransparentDragImage } from './dragImage';
+import type { ItemCombatCue } from './itemCombatCues';
 
 const rarityTone: Record<string, string> = {
   common: '#b28a5d', uncommon: '#69aaa8', rare: '#aa83df', epic: '#df9550', mythic: '#e5c46e',
@@ -44,10 +45,11 @@ export function boardItemTooltip(item: BoardItemView): string {
   return inventoryItemTooltip(item.definition,item.instance,item.occupiedCells);
 }
 
-export function Board({state, selected, lootableInstanceIds, preview, onCell, onDragItem, onDragItemEnd, onLootDragHover, onDropPackItem, onDropLoot, onRotate, onRotatePreview, onItemHover, onCellHover}: {
+export function Board({state, selected, lootableInstanceIds, combatCues, preview, onCell, onDragItem, onDragItemEnd, onLootDragHover, onDropPackItem, onDropLoot, onRotate, onRotatePreview, onItemHover, onCellHover}: {
   state: InventoryState;
   selected?: string;
   lootableInstanceIds?: readonly string[];
+  combatCues?: ReadonlyMap<string, ItemCombatCue>;
   preview?: {instance: ItemInstance; definition: InventoryItemDefinition; anchor: Cell; rotation: Rotation; valid: boolean; kind?: 'loot' | 'drag'};
   onCell?: (cell: Cell, id?: string) => void;
   onDragItem?: (instanceId: string) => void;
@@ -67,6 +69,7 @@ export function Board({state, selected, lootableInstanceIds, preview, onCell, on
     footprint: item.definition.footprint,
     occupiedCells: item.occupiedCells,
     rotation: item.placement.rotation,
+    combatCue: combatCues?.get(item.instance.instanceId),
   }));
   const previewOccupied = preview ? occupiedCells(preview.definition.footprint,preview.anchor,preview.rotation) : undefined;
   const previewCells = new Set(previewOccupied?.ok ? previewOccupied.value.map(cell => `${cell.x},${cell.y}`) : []);
@@ -101,6 +104,14 @@ export function Board({state, selected, lootableInstanceIds, preview, onCell, on
         const id = view.itemCells.get(key);
         const item = id ? itemById.get(id) : undefined;
         const tooltip = item ? boardItemTooltip(item) : undefined;
+        const combatCue = id ? combatCues?.get(id) : undefined;
+        const combatLabel = combatCue
+          ? combatCue.state === 'activation'
+            ? ' Activated just now.'
+            : combatCue.state === 'resource-wait'
+            ? ` Waiting for stamina. Retry in ${(combatCue.remainingMs/1000).toFixed(1)} seconds.`
+            : ` Cooldown ${(combatCue.remainingMs/1000).toFixed(1)} seconds; ${Math.round(combatCue.progress*100)}% elapsed.`
+          : '';
         const lootable = Boolean(id && lootableInstanceIds?.includes(id));
         const art = item && itemBoardArtworkPath(item.definition.iconAssetId ?? item.definition.id);
         const hasMarker = view.markerOwners.has(key);
@@ -114,7 +125,7 @@ export function Board({state, selected, lootableInstanceIds, preview, onCell, on
           tabIndex={item ? 0 : undefined}
           className={`${item ? (selected===id?'selected':'filled') : ''}${item && art?' has-item-art':''}${lootable?' lootable-source':''}${previewed?` ${preview?.kind === 'drag' ? 'play-drag-preview-cell' : 'play-loot-preview-cell'} ${preview?.valid?'valid':'invalid'}`:''}`}
           style={tone ? {'--item-rarity':tone} as React.CSSProperties : undefined}
-          aria-label={item ? `${item.definition.name}. ${tooltip}${lootable ? ' Lootable from this enemy.' : ''}` : `Cell ${x+1},${y+1} empty`}
+          aria-label={item ? `${item.definition.name}. ${tooltip}${combatLabel}${lootable ? ' Lootable from this enemy.' : ''}` : `Cell ${x+1},${y+1} empty`}
           title={tooltip}
           data-tooltip={tooltip}
           data-tooltip-align={x >= Math.ceil(view.width/2) ? 'right' : 'left'}
