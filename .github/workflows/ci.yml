@@ -58,6 +58,9 @@ jobs:
       - name: Run browser smoke tests
         run: npm run test:run
 
+      - name: Check phone and tablet game layouts
+        run: node scripts/ab-mobile-landscape-browser-smoke.cjs
+
       - name: Upload AB-R1C0 browser screenshots
         if: always()
         uses: actions/upload-artifact@v4
