@@ -25,7 +25,10 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
     data.cooldown && ['Cooldown',data.cooldown],
     data.staminaCost && ['Energy',data.staminaCost],
   ].filter((row): row is [string,string] => row !== undefined && !/^0(?:\.0+)?$/.test(row[1]));
-  const effectLines = [...new Set(data.effects)].slice(0,2);
+  const effectLines = [...new Set([
+    ...data.effects,
+    ...definition.affinities.map(affinity => `Affinity · ${affinity}`),
+  ])].slice(0,2);
   return <aside className={`play-item-info${className ? ` ${className}` : ''}`} role="region" aria-label={`${definition.name} item details`}>
     {art ? <img src={asset(art)} alt="" draggable={false}/> : <span className="play-item-info-sigil" aria-hidden="true">◇</span>}
     <div className="play-item-info-body">
@@ -33,7 +36,6 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
       <div className="play-item-info-meta"><span className={`rarity-${definition.rarity}`}>{rarityNames[definition.rarity] ?? definition.rarity}</span><span>Tier {data.tier}</span><span>{data.shape}</span></div>
       {stats.length > 0 && <dl>{stats.map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
       {effectLines.length > 0 && <ul>{effectLines.map((line,index) => <li key={`${index}-${line}`}>{line}</li>)}</ul>}
-      {definition.affinities.length > 0 && <small>{definition.affinities.join(' · ')}</small>}
     </div>
   </aside>;
 }
