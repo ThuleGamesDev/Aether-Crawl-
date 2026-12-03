@@ -88,6 +88,20 @@ async function run() {
   await context.addInitScript(() => {
     localStorage.setItem('maze_of_the_minotaur_fps_r2a_save_v2', '{\"isolationFixture\":\"current-save\"}');
     localStorage.setItem('aether_crawl_fps_r1_save_v1', '{\"isolationFixture\":\"legacy-save\"}');
+    window.__abPlay01DrawSources = {};
+    const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function(image, ...args) {
+      const source = image instanceof HTMLImageElement ? image.currentSrc || image.src : '';
+      const worldCanvas = this.canvas.getAttribute('aria-label') === 'First-person labyrinth';
+      const registeredSurface = source.includes('/assets/maze/static_art/surfaces/');
+      if (source && (worldCanvas || registeredSurface)) {
+        const evidence = window.__abPlay01DrawSources[source] ??= { calls: 0, targets: [] };
+        evidence.calls += 1;
+        const target = worldCanvas ? 'world' : 'offscreen';
+        if (!evidence.targets.includes(target)) evidence.targets.push(target);
+      }
+      return drawImage.call(this, image, ...args);
+    };
   });
   const page = await context.newPage();
   page.on('pageerror', error => errors.push(`pageerror: ${error.message}`));
@@ -106,8 +120,81 @@ async function run() {
   await page.locator('.play-pack .play-board button').nth(0).click();
   assert.match(await page.locator('.play-pack').innerText(), /Bronze Kopis/);
   await page.locator('.play-scene canvas').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => {
+    const sources = Object.keys(window.__abPlay01DrawSources ?? {});
+    return ['minoan_wall_a.png', 'minoan_wall_b.png', 'minoan_floor.png', 'minoan_ceiling.png']
+      .every(filename => sources.some(source => source.endsWith(filename)));
+  }, null, { timeout: 10_000 });
   await wait(300);
   const firstScene = await capture(page, '01-first-person-raider.png');
+  const firstSceneCanvas = path.join(artifacts, '01-first-person-canvas.png');
+  const canvasDataUrl = await page.locator('.play-scene canvas').evaluate(canvas => canvas.toDataURL('image/png'));
+  fs.writeFileSync(firstSceneCanvas, Buffer.from(canvasDataUrl.split(',')[1], 'base64'));
+  const renderEvidence = await page.evaluate(() => {
+    const canvas = document.querySelector('.play-scene canvas');
+    const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    const colors = new Set();
+    let nonBlackSamples = 0;
+    let hash = 2166136261;
+    for (let i = 0; i < pixels.length; i += 4) {
+      hash = Math.imul(hash ^ pixels[i], 16777619);
+      hash = Math.imul(hash ^ pixels[i + 1], 16777619);
+      hash = Math.imul(hash ^ pixels[i + 2], 16777619);
+      if (i % 28 === 0) {
+        colors.add([pixels[i], pixels[i + 1], pixels[i + 2]].join(':'));
+        if (pixels[i] + pixels[i + 1] + pixels[i + 2] > 12) nonBlackSamples += 1;
+      }
+    }
+    return { width: canvas.width, height: canvas.height, hash: hash >>> 0, colors: colors.size,
+      nonBlackSamples, drawSources: window.__abPlay01DrawSources };
+  });
+  assert.equal(renderEvidence.width, 560, 'The first-person canvas must render at its configured width.');
+  assert.equal(renderEvidence.height, 360, 'The first-person canvas must render at its configured height.');
+  assert.ok(renderEvidence.colors > 100, 'The scene canvas must contain rendered texture color variation: ' +
+    JSON.stringify({ renderEvidence, errors, badResponses }));
+  assert.ok(renderEvidence.nonBlackSamples > 1000, 'The scene canvas must contain visible rendered pixels.');
+  for (const [filename, target] of [
+    ['minoan_wall_a.png', 'world'],
+    ['minoan_wall_b.png', 'world'],
+    ['minoan_floor.png', 'offscreen'],
+    ['minoan_ceiling.png', 'offscreen'],
+  ]) {
+    const entry = Object.entries(renderEvidence.drawSources).find(([source]) => new URL(source).pathname.endsWith(filename));
+    assert.ok(entry, filename + ' must be drawn into the scene render.');
+    assert.ok(entry[1].targets.includes(target), filename + ' must reach the ' + target + ' canvas path.');
+    assert.ok(new URL(entry[0]).pathname.startsWith(base), filename + ' must respect the ' + base + ' hosting prefix.');
+  }
+  const baseline = fs.readFileSync(path.resolve('docs/evidence/AB_PLAY01_PALACE/before.png')).toString('base64');
+  const comparisonEvidence = await page.evaluate(async baselineBase64 => {
+    const reference = new Image();
+    reference.src = 'data:image/png;base64,' + baselineBase64;
+    await reference.decode();
+    const referenceCanvas = document.createElement('canvas');
+    referenceCanvas.width = reference.naturalWidth;
+    referenceCanvas.height = reference.naturalHeight;
+    const referenceContext = referenceCanvas.getContext('2d', { willReadFrequently: true });
+    referenceContext.drawImage(reference, 0, 0);
+    const before = referenceContext.getImageData(0, 0, referenceCanvas.width, referenceCanvas.height).data;
+    const canvas = document.querySelector('.play-scene canvas');
+    const after = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height).data;
+    let changedPixels = 0;
+    let absoluteDifference = 0;
+    for (let i = 0; i < before.length; i += 4) {
+      const difference = Math.max(Math.abs(before[i] - after[i]), Math.abs(before[i + 1] - after[i + 1]), Math.abs(before[i + 2] - after[i + 2]));
+      absoluteDifference += difference;
+      if (difference > 8) changedPixels += 1;
+    }
+    return {
+      width: canvas.width,
+      height: canvas.height,
+      changedPixels,
+      changedRatio: changedPixels / (canvas.width * canvas.height),
+      meanAbsoluteChannelDifference: absoluteDifference / (canvas.width * canvas.height * 3),
+    };
+  }, baseline);
+  assert.equal(comparisonEvidence.width, 560, 'The before/after canvas comparison must use the same width.');
+  assert.equal(comparisonEvidence.height, 360, 'The before/after canvas comparison must use the same height.');
+  assert.ok(comparisonEvidence.changedRatio > 0.05, 'The registered Palace surfaces must change visible canvas pixels.');
 
   await startFirstFight(page);
   await page.getByText('Pack locked during battle').waitFor({ state: 'visible' });
@@ -153,7 +240,7 @@ async function run() {
 
   assert.deepEqual(errors, [], 'Production bundle should not emit browser runtime errors.');
   assert.deepEqual(badResponses, [], 'Production assets should load without HTTP errors.');
-  console.log(JSON.stringify({ base, firstScene, victory, defeat, mobile, fpsSaveKeys: Object.keys(saveBefore), errors, badResponses }, null, 2));
+  console.log(JSON.stringify({ base, firstScene, firstSceneCanvas, renderEvidence, comparisonEvidence, victory, defeat, mobile, fpsSaveKeys: Object.keys(saveBefore), errors, badResponses }, null, 2));
   await browser.close();
   server.kill('SIGTERM');
 }
