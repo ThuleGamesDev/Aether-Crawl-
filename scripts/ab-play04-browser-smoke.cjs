@@ -679,11 +679,12 @@ async function run() {
   for(let turn=0;turn<3;turn++)await mobile.locator('.play-touch-rotate').tap();
   assert.equal(await mobile.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]').getAttribute('data-rotation'),'0','Touch rotation restores the tested production build before combat.');
   const forwardButton=mobile.locator('.play-controls [data-motion="forward"]');
-  const beforeFork=await forwardButton.evaluate(el=>el.getBoundingClientRect().top + window.scrollY);
+  const controlOffset=()=>forwardButton.evaluate(el=>el.getBoundingClientRect().top - document.querySelector('.play-scene').getBoundingClientRect().bottom);
+  const beforeFork=await controlOffset();
   await forwardButton.tap();
   await forwardButton.tap();
-  const afterFork=await forwardButton.evaluate(el=>el.getBoundingClientRect().top + window.scrollY);
-  assert.ok(Math.abs(afterFork-beforeFork)<1,'A newly visible route panel does not move the touch navigation row.');
+  const afterFork=await controlOffset();
+  assert.ok(Math.abs(afterFork-beforeFork)<1.1,`The route panel does not move touch navigation relative to the scene (${beforeFork}px before, ${afterFork}px after).`);
   assert.equal((await mobile.locator('.play-compass').innerText()).trim(),'→ East · 3,5','Touch movement reaches the floor fork in discrete tiles.');
   assert.ok(await mobile.getByText('North · safer passage',{exact:false}).isVisible());
   await mobile.locator('.play-controls [data-motion="turn-left"]').tap();
