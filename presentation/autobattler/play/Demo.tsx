@@ -7,13 +7,14 @@ import {
 import { applyCommand, type Cell, type InventoryCommand, type Rotation } from '../../../autobattler/inventory';
 import type { BattleEvent, BattleResult } from '../../../autobattler/combat';
 import { formatMilli } from '../fixtureReplay';
-import { Board, boardItemTooltip, inventoryItemTooltip } from './Board';
+import { Board, inventoryItemTooltip } from './Board';
 import { makeInventoryBoardView } from '../inventoryPresentation';
 import { itemBoardArtworkPath } from '../itemArtwork';
 import { setTransparentDragImage } from './dragImage';
 import { deriveItemCombatCues } from './itemCombatCues';
 import { deriveCombatVfx, deriveTerminalCombatVfx, latestCombatVfxPerTarget, type CombatVfxCue } from './combatVfx';
 import { deriveMinotaurHudCue } from './minotaurCue';
+import { ItemInfoPeek } from './ItemInfo';
 import { World, asset } from './World';
 import './play.css';
 
@@ -475,9 +476,15 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     return () => { window.removeEventListener('keydown',listener); window.removeEventListener('keyup',release); window.removeEventListener('blur',releaseAll); };
   });
   useEffect(() => { if (phase !== 'explore') stopHold(); },[phase]);
+  useEffect(() => { window.dispatchEvent(new Event('motm:item-info-close-all')); },[phase]);
   useEffect(() => {
     if (phase !== 'loot') return;
-    const frame = window.requestAnimationFrame(() => lootHeading.current?.focus({preventScroll:true}));
+    const focusAtSchedule = document.activeElement;
+    const frame = window.requestAnimationFrame(() => {
+      const focusedNow = document.activeElement;
+      if (focusedNow !== focusAtSchedule && focusedNow !== document.body) return;
+      lootHeading.current?.focus({preventScroll:true});
+    });
     return () => window.cancelAnimationFrame(frame);
   },[phase,lootSelection]);
   useEffect(() => {
@@ -611,17 +618,13 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     const text = event.type === 'damage' ? damageCues.get(event.eventId)?.label : cueText(event);
     return text ? [{event,text}] : [];
   }).slice(-3);
-  const selectedView = makeInventoryBoardView(board,floorContent.inventoryRegistry).items.find(item => item.instance.instanceId === selected);
-  const selectedStagedInstance = board.stagingIds.includes(selected) ? board.instances.find(instance => instance.instanceId === selected) : undefined;
-  const selectedStagedDefinition = selectedStagedInstance ? floorContent.inventoryRegistry.get(selectedStagedInstance.definitionId) : undefined;
   const selectedPlacement = board.placements.find(placement => placement.instanceId === selected);
-  const selectedSummary = selectedView ? boardItemTooltip(selectedView) : selectedStagedInstance && selectedStagedDefinition
-    ? `${selectedStagedDefinition.name} · Tier ${selectedStagedInstance.tier} · staged and inactive in combat` : undefined;
   const heroHp = formatMilli(phase === 'battle' ? Math.max(0,liveHp('hoplite',hp)) : hp);
   const hpTooltip = `Hoplite · ${heroHp} / 64 HP · items activate automatically in combat.`;
   const dropEncounter = pendingLootId ? floorEncounters.find(candidate => candidate.id === pendingLootId) : undefined;
   const lootOptions = dropEncounter ? enemyLootOptions(dropEncounter) : [];
   const chosenLoot = lootOptions.find(option => option.sourceInstanceId === lootSelection);
+  const charonOfferDefinition = floorContent.inventoryRegistry.get(charonOffer.item.definitionId);
   const lootPreviewResult = placingLoot && chosenLoot && lootHoverCell
     ? applyCommand(board,{type:'Place',instance:chosenLoot.instance,anchor:lootHoverCell,rotation:lootRotation},floorContent.inventoryRegistry,floorContent.inventoryRules)
     : undefined;
@@ -696,16 +699,15 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           <div className="play-staging-heading"><strong>STAGING</strong><span>Inactive · tap an item, then a pack tile</span></div>
           <div className="play-staging-items">{stagedItems.map(({instance,definition}) => {
             const art = itemBoardArtworkPath(definition.iconAssetId ?? definition.id);
-            return <button key={instance.instanceId} type="button" data-staged-item-id={instance.instanceId}
+            return <ItemInfoPeek key={instance.instanceId} definition={definition} instance={instance} className="play-staging-peek"><button type="button" data-staged-item-id={instance.instanceId}
               disabled={!editable || placingLoot} aria-pressed={selected === instance.instanceId} aria-label={`Return ${definition.name}, Tier ${instance.tier}, from staging to the pack`}
               onClick={() => { select(instance.instanceId); announce(`${definition.name} selected. Choose a pack tile to return it.`); }}>
               {art ? <img src={asset(art)} alt="" draggable={false}/> : <span aria-hidden="true">◇</span>}
               <span>{definition.name} · T{instance.tier}</span>
-            </button>;
+            </button></ItemInfoPeek>;
           })}</div>
         </section>}
-        {editable && selectedSummary && <>
-          <p className="play-selected-detail">{selectedSummary}</p>
+        {editable && selected && <>
           <div className="play-selected-actions">
             <button className="play-touch-rotate" type="button" aria-label="Rotate selected item" onClick={() => rotateItem(selected)}>Rotate ↻</button>
             {phase === 'loot' && selectedPlacement && <button type="button" className="play-stage-selected" onClick={parkSelectedItem}>Park inactive</button>}
@@ -779,7 +781,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           })}</>}
           {phase === 'shop' && <><small>CHARON’S MARKET</small><h2>One fixed offer</h2><p>{charonOffer.name} · {charonOffer.cost} Drachmas</p><p className="shop-balance">Your purse · {progress.drachmas} Drachmas</p>
             {progress.purchases.includes(charonOffer.id) ? <p className="shop-closed">Offer sold · Charon does not restock.</p> :
-              <button disabled={progress.drachmas < charonOffer.cost} onClick={buyCharon}>Buy Bronze Aspis · {charonOffer.cost}</button>}
+              charonOfferDefinition && <ItemInfoPeek definition={charonOfferDefinition} instance={charonOffer.item} className="play-charon-peek"><button disabled={progress.drachmas < charonOffer.cost} onClick={buyCharon}>Buy Bronze Aspis · {charonOffer.cost}</button></ItemInfoPeek>}
             <button className="play-overlay-secondary" onClick={() => { changePhase('explore'); tell(''); }}>Leave Charon</button></>}
           {phase === 'defeat' && <><small>THREAD FRAYED · {progress.threads} NODES REMAIN</small><h2>Defeat</h2><p>Returning to safe point {progress.checkpoint.x},{progress.checkpoint.y} with full HP. Cleared encounters, claimed loot and paid Drachmas remain.</p></>}
           {phase === 'gameover' && <><small>NO THREAD NODES REMAIN</small><h2>Run ended</h2><p>Nothing from this run changes FPS saves. Start a fresh floor to try again.</p><button onClick={restart}>Restart Floor 1</button></>}
@@ -795,26 +797,25 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
               {lootOptions.map(option => {
                 const art = itemBoardArtworkPath(option.definition.iconAssetId ?? option.definition.id);
                 const tooltip = inventoryItemTooltip(option.definition,option.instance);
-                return <button key={option.sourceInstanceId} type="button" draggable data-loot-option={option.sourceInstanceId}
-                  aria-label={`Choose ${tooltip}. Carried in enemy ${option.sourceLocation}.`} title={tooltip} data-tooltip={tooltip} data-tooltip-align="left"
+                return <ItemInfoPeek key={option.sourceInstanceId} definition={option.definition} instance={option.instance} className="play-loot-peek"><button type="button" draggable data-loot-option={option.sourceInstanceId}
+                  aria-label={`Choose ${tooltip}. Carried in enemy ${option.sourceLocation}.`}
                   onClick={() => {if(suppressLootDragClick.current){suppressLootDragClick.current=false;return;}chooseLootItem(option.sourceInstanceId);}}
                   onDragStart={event=>{suppressLootDragClick.current=true;cancelledLootDrag.current=false;activeLootDragId.current=option.sourceInstanceId;event.dataTransfer.effectAllowed='copy';event.dataTransfer.setData('application/x-motm-loot-item',option.sourceInstanceId);setTransparentDragImage(event.dataTransfer);setDraggingLootId(option.sourceInstanceId);setDragLootHoverCell(undefined);}}
                   onDragEnd={()=>{endLootDrag(option.sourceInstanceId);window.setTimeout(()=>{suppressLootDragClick.current=false;},0);}}>
                   {art ? <img src={asset(art)} alt="" draggable/> : <span className="play-loot-sigil" aria-hidden="true">◇</span>}
                   <span className="play-loot-item-copy"><strong>{option.definition.name}</strong><small>{tierLabel(option.instance.tier)} · {lootShapeLabel(option.definition.footprint)}</small></span>
                   <span className="play-loot-select" aria-hidden="true">Choose</span>
-                </button>;
+                </button></ItemInfoPeek>;
               })}
             </div>
             <div className="play-loot-tray-footer"><span>Currency is already credited · caches and the Bronze Seal are separate</span><button type="button" className="play-overlay-secondary" onClick={skipLoot}>Skip item</button></div>
           </> : <>
             <div className="play-loot-place-row">
-              <div className="play-loot-selected">
+              <ItemInfoPeek definition={chosenLoot.definition} instance={chosenLoot.instance} className="play-loot-selected-peek"><div className="play-loot-selected">
                 {itemBoardArtworkPath(chosenLoot.definition.iconAssetId ?? chosenLoot.definition.id) &&
                   <img src={asset(itemBoardArtworkPath(chosenLoot.definition.iconAssetId ?? chosenLoot.definition.id)!)} alt="" draggable={false}/>}
-                <div><small>FROM {dropEncounter.name.toUpperCase()}</small><strong>{chosenLoot.definition.name}</strong><span>{tierLabel(chosenLoot.instance.tier)} · {lootShapeLabel(chosenLoot.definition.footprint)} · {chosenLoot.sourceLocation}</span>
-                  <small className="play-loot-touch-details">{inventoryItemTooltip(chosenLoot.definition,chosenLoot.instance)}</small></div>
-              </div>
+                <div><small>FROM {dropEncounter.name.toUpperCase()}</small><strong>{chosenLoot.definition.name}</strong><span>{tierLabel(chosenLoot.instance.tier)} · {lootShapeLabel(chosenLoot.definition.footprint)} · {chosenLoot.sourceLocation}</span></div>
+              </div></ItemInfoPeek>
               <div className="play-loot-actions">
                 {placingLoot && <button type="button" className="play-loot-touch-rotate" aria-label={`Rotate ${chosenLoot.definition.name}`} onClick={rotateLootItem}>Rotate ↻</button>}
                 <button type="button" aria-pressed={rearrangingLootPack} onClick={() => {
@@ -844,11 +845,11 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           <small>RESERVE · CARRIED GEAR</small>
           <div>{enemyReserveItems.map(({instance,definition,lootable}) => {
             const art = itemBoardArtworkPath(definition.iconAssetId ?? definition.id);
-            return <div key={instance.instanceId} data-enemy-reserve-item-id={instance.instanceId} data-lootable={lootable ? 'true' : undefined}
+            return <ItemInfoPeek key={instance.instanceId} definition={definition} instance={instance} className="play-enemy-reserve-peek"><div data-enemy-reserve-item-id={instance.instanceId} data-lootable={lootable ? 'true' : undefined}
               aria-label={`${definition.name}, Tier ${instance.tier}${lootable ? ', lootable after victory' : ', not lootable'}`}>
               {art ? <img src={asset(art)} alt="" draggable={false}/> : <span aria-hidden="true">◇</span>}
               <span><strong>{definition.name}</strong><small>Tier {instance.tier}{lootable ? ' · LOOTABLE' : ' · BOUND'}</small></span>
-            </div>;
+            </div></ItemInfoPeek>;
           })}</div>
         </section>}
         </section> : <p className="play-opponent-hint">No encounter in reach.</p>}

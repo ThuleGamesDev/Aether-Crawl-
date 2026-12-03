@@ -40,6 +40,16 @@ async function capture(page,name,animations='disabled') {
   await page.screenshot({path:filename,fullPage:true,animations});
   return filename;
 }
+async function assertTooltipHitTargets(page,card,label,width,height) {
+  const box=await card.boundingBox();
+  assert.ok(box&&box.x>=0&&box.y>=0&&box.x+box.width<=width&&box.y+box.height<=height,`${label} tooltip remains within ${width}×${height}.`);
+  const hits=await card.evaluate((node,rect)=>{
+    const points=[[rect.x+6,rect.y+6],[rect.x+rect.width/2,rect.y+rect.height/2],[rect.x+rect.width-6,rect.y+rect.height-6]];
+    return points.map(([x,y])=>document.elementsFromPoint(x,y).some(element=>element.closest('.play-item-info-portal')===node));
+  },box);
+  assert.ok(hits.every(Boolean),`${label} tooltip receives pointer hit tests at its visible corners and center: ${JSON.stringify(hits)}.`);
+  return box;
+}
 async function canvasHash(page) {
   return page.locator('.play-scene canvas').evaluate(canvas=>{
     let hash=2166136261; const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
@@ -123,7 +133,11 @@ async function rotateAndCheckInputScope(page) {
     if(await page.evaluate(()=>document.activeElement?.getAttribute('data-item-id')==='bronze_kopis'&&Boolean(document.activeElement.closest('.play-pack')))){reached=true;break;}
   }
   assert.ok(reached,'Keyboard focus must reach the hero inventory item.');
-  assert.match(await item.evaluate(element=>getComputedStyle(element,'::after').content),/Bronze Kopis/,'Focused items expose their detail tooltip.');
+  await page.locator('body > .play-item-info-portal').filter({hasText:'Bronze Kopis'}).waitFor({state:'visible'});
+  assert.ok(await page.locator('body > .play-item-info-portal').getByText('Damage',{exact:true}).count(),'Focused gear exposes graphical item stats.');
+  await capture(page,'01-item-tooltip-hero.png');
+  await page.keyboard.press('Escape');
+  await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});
   await page.keyboard.press('r');
   assert.equal(await page.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]').getAttribute('data-rotation'),'1','R rotates the focused item.');
   assert.equal(await page.locator('.play-touch-rotate').isVisible(),false,'Desktop has no persistent touch rotation button.');
@@ -236,6 +250,18 @@ async function collectLoot(page,itemName,rotation=0) {
   assert.ok(spec,`Unexpected loot item: ${itemName}`);
   const option=tray.locator(`[data-loot-option="${spec.source}"]`);
   await option.waitFor({state:'visible'});
+  if(itemName==='Bronze Xiphos'){
+    await page.setViewportSize({width:1366,height:768});
+    await option.hover();
+    const lootCard=page.locator('body > .play-item-info-portal');
+    await lootCard.waitFor({state:'visible',timeout:3_000});
+    assert.equal(await page.locator('body > .play-item-info-portal').count(),1,'Only one item detail card can be active during loot selection.');
+    await assertTooltipHitTargets(page,lootCard,'North Raider reserve loot',1366,768);
+    await capture(page,'1366-north-loot-tooltip-hit-test.png');
+    await page.mouse.move(4,4);
+    await lootCard.waitFor({state:'hidden'});
+    await page.setViewportSize({width:1560,height:980});
+  }
   const art=await option.locator('img').evaluate(img=>({src:img.currentSrc,width:img.naturalWidth,height:img.naturalHeight,complete:img.complete}));
   assert.ok(art.complete && art.width>0 && art.height>0,`${itemName} artwork is visible before selecting the item.`);
   if(itemName==='Bronze Xiphos'){
@@ -320,7 +346,21 @@ async function collectLoot(page,itemName,rotation=0) {
     assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${spec.id}"]`).count(),0,'Escape inserts no loot instance.');
     await option.click();
     await tray.getByRole('heading',{name:'Place item'}).waitFor({state:'visible'});
-    assert.ok((await tray.locator('.play-loot-touch-details').innerText()).includes('Tier 3'),'Item stats are visible after selection for touch users.');
+    const lootInfoTrigger=tray.getByRole('button',{name:'Item details: Bronze Xiphos'});
+    await lootInfoTrigger.focus();
+    assert.deepEqual(await lootInfoTrigger.evaluate(trigger=>({focused:document.activeElement===trigger,expanded:trigger.getAttribute('aria-expanded')})),{focused:true,expanded:'true'},'Keyboard focus on the selected loot info control opens its card without selecting or committing loot.');
+    const lootInfoCard=page.locator('body > .play-item-info-portal').filter({hasText:'Bronze Xiphos'});
+    await lootInfoCard.waitFor({state:'visible',timeout:3_000});
+    assert.ok(await lootInfoCard.getByText('Damage',{exact:true}).count(),'Keyboard focus opens loot item stats without committing the loot choice.');
+    const focusedLootBounds=await lootInfoCard.boundingBox();
+    assert.ok(focusedLootBounds&&focusedLootBounds.x>=0&&focusedLootBounds.y>=0&&focusedLootBounds.x+focusedLootBounds.width<=1560&&focusedLootBounds.y+focusedLootBounds.height<=980,'Keyboard-opened loot details are positioned inside the desktop viewport.');
+    await capture(page,'23b-loot-item-tooltip.png');
+    await lootInfoCard.getByRole('button',{name:/Close Bronze Xiphos details/}).focus();
+    await page.keyboard.press('Enter');
+    await lootInfoCard.waitFor({state:'hidden'});
+    const returnedFocus=await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Item details: Bronze Xiphos',null,{timeout:3_000}).then(()=>true).catch(()=>false);
+    assert.ok(returnedFocus,`Closing the keyboard-opened card returns focus to its opener, got ${JSON.stringify(await page.evaluate(()=>({tag:document.activeElement?.tagName,label:document.activeElement?.getAttribute('aria-label'),text:document.activeElement?.textContent?.trim(),portal:document.querySelector('body > .play-item-info-portal')?.getAttribute('aria-label')})))}.`);
+    assert.equal(await page.locator('body > .play-item-info-portal').count(),0,'Closing a keyboard-opened card returns focus without reopening or leaving a stale card.');
     await page.locator('.play-pack .play-board button[data-cell="5,4"]').click();
     await tray.locator('.play-loot-preview-status').getByText('Does not fit here',{exact:true}).waitFor({state:'visible'});
     await capture(page,'24-invalid-placement-retains-loot.png');
@@ -430,6 +470,16 @@ async function fightAndLoot(page,itemName,screenshotName) {
   await page.getByRole('button',{name:'Fight',exact:true}).waitFor({state:'visible',timeout:5_000});
   const expectedEnemy={'Bronze Xiphos':'north-raider','Venom Fang':'south-gateward','Ambrosia Flask':'vault-plunderer'}[itemName];
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),expectedEnemy,`${itemName} must show the encounter Fight will start.`);
+  await page.setViewportSize({width:1366,height:768});
+  const edgeGear=page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first();
+  await edgeGear.hover();
+  const edgeGearCard=page.locator('body > .play-item-info-portal');
+  await edgeGearCard.waitFor({state:'visible',timeout:3_000});
+  await assertTooltipHitTargets(page,edgeGearCard,'Pack item',1366,768);
+  await capture(page,'1366-pack-item-tooltip-hit-test.png');
+  await page.locator('.play-pack .play-board button[data-cell="5,4"]').hover();
+  await edgeGearCard.waitFor({state:'hidden'});
+  await page.mouse.move(4,4);
   await page.setViewportSize({width:1920,height:1080});
   const desktopPanel=await page.evaluate(()=>{const c=document.querySelector('.play-scene canvas').getBoundingClientRect(),p=document.querySelector('.play-overlay').getBoundingClientRect(),s=document.querySelector('.play-scene').getBoundingClientRect(),l=document.querySelector('.play-layout').getBoundingClientRect();return {panelTop:p.top,canvasBottom:c.bottom,sceneWidth:s.width,layoutWidth:l.width,scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth};});
   assert.equal(desktopPanel.scrollWidth,desktopPanel.clientWidth,'Encounter layout fits 1920px without horizontal overflow.');
@@ -482,6 +532,13 @@ async function fightAndLoot(page,itemName,screenshotName) {
   await page.getByRole('button',{name:'Fight',exact:true}).click();
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),expectedEnemy,'Battle keeps its actual target in the opponent panel.');
   assert.ok(await page.locator('.play-pack .play-board button[aria-disabled="true"][data-item-id]').count()>0,'The build must lock during R2B combat.');
+  const enemyGear=page.locator('.play-enemy .play-board button[data-item-id]').first();
+  await enemyGear.hover();
+  const enemyItemInfo=page.locator('body > .play-item-info-portal');
+  await enemyItemInfo.waitFor({state:'visible',timeout:3_000});
+  assert.ok((await enemyItemInfo.getAttribute('aria-label')).endsWith('item details'),'The opponent board exposes the same item detail card for its real equipped gear.');
+  await page.keyboard.press('Escape');
+  await enemyItemInfo.waitFor({state:'hidden'});
   const heroTimer = page.locator('.play-pack .ab-item-board-art[data-cooldown-state]').first();
   const enemyTimer = page.locator('.play-enemy .ab-item-board-art[data-cooldown-state]').first();
   await heroTimer.waitFor({state:'visible',timeout:5_000});
@@ -523,7 +580,7 @@ async function fightAndLoot(page,itemName,screenshotName) {
   }),null,{timeout:7_000});
   const liveWorldCue=await page.locator('.play-world-vfx-cue').last().evaluate(node=>({eventId:node.dataset.eventId,kind:node.dataset.vfxKind,sourceId:node.dataset.sourceId,targetId:node.dataset.targetId,timeMs:Number(node.dataset.timeMs),src:node.querySelector('img')?.currentSrc,loaded:(node.querySelector('img'))?.naturalWidth>0,scene:node.closest('.play-scene')!==null,opacity:Number(getComputedStyle(node).opacity),bounds:node.getBoundingClientRect().toJSON()}));
   assert.ok(liveWorldCue.eventId&&liveWorldCue.sourceId&&liveWorldCue.targetId&&liveWorldCue.timeMs>=0,'A world effect preserves the actual combat event, source, target and simulation time.');
-  assert.ok(liveWorldCue.loaded&&liveWorldCue.scene,'The themed PNG is decoded and rendered over the world canvas.');
+  assert.ok(liveWorldCue.loaded&&liveWorldCue.scene,`The themed PNG is decoded and rendered over the world canvas: ${JSON.stringify(liveWorldCue)}.`);
   assert.ok(new URL(liveWorldCue.src).pathname.includes('/assets/maze/vfx/'),'VFX asset URL respects the hosted asset path.');
   assert.ok(liveWorldCue.opacity>0&&liveWorldCue.bounds.width>0&&liveWorldCue.bounds.height>0,'The decoded cue is visibly painted inside the rendered scene.');
   const staticReducedCue=await page.waitForFunction(()=>{
@@ -767,6 +824,21 @@ async function makeSafeRoute(page,photos=true) {
   await page.locator('.play04[data-floor-phase="shop"]').waitFor({state:'visible'});
   await page.getByRole('heading',{name:'One fixed offer'}).waitFor({state:'visible'});
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'62');
+  await page.getByRole('button',{name:'Item details: Bronze Aspis'}).click();
+  await page.locator('body > .play-item-info-portal').filter({hasText:'Bronze Aspis'}).waitFor({state:'visible'});
+  assert.ok(await page.locator('body > .play-item-info-portal').getByText('Cooldown',{exact:true}).count(),'Charon offer details show the registered cooldown.');
+  assert.match(await page.locator('body > .play-item-info-portal').innerText(),/Grant 10(?:\.0)? armor/,'Aspis effects show the actual Tier II guard value.');
+  const charonCardBounds=await page.locator('body > .play-item-info-portal').boundingBox();
+  assert.ok(charonCardBounds&&charonCardBounds.y>=0&&charonCardBounds.y+charonCardBounds.height<=980,'Charon item details fit within the desktop viewport.');
+  assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'62','Opening offer details does not purchase or debit currency.');
+  await capture(page,'07-charon-aspis-tooltip.png');
+  await page.keyboard.press('Escape');
+  await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});
+  await page.mouse.move(4,4);
+  await page.locator('.play-charon-peek').hover();
+  await page.locator('body > .play-item-info-portal').waitFor({state:'visible'});
+  await page.locator('.shop-balance').hover();
+  await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});
   await capture(page,'03-charon-fixed-offer.png');
   await page.getByRole('button',{name:/Buy Bronze Aspis/}).click();
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'38','The fixed offer must debit its cost exactly once.');
@@ -1014,11 +1086,37 @@ async function run() {
   await enterDemo(mobile);
   const mobileKopis=mobile.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first();
   await mobileKopis.tap();
+  assert.equal(await mobile.locator('body > .play-item-info-portal').count(),0,'A normal touch tap selects hero gear but does not open item details.');
+  assert.ok(await mobile.locator('.play-pack .play-board button[data-item-id="bronze_kopis"].selected').count(),'Normal touch selection still selects the tapped gear.');
+  const mobileInfoTrigger=mobile.locator('.play-pack .play-board-info-trigger');
+  await mobileInfoTrigger.waitFor({state:'visible'});
+  await mobileInfoTrigger.scrollIntoViewIfNeeded();
+  await mobileInfoTrigger.tap();
+  const mobileInfo=mobile.locator('body > .play-item-info-portal').filter({hasText:'Bronze Kopis'});
+  await mobileInfo.waitFor({state:'visible'});
+  const mobileInfoBounds=await mobileInfo.boundingBox();
+  assert.ok(mobileInfoBounds&&mobileInfoBounds.x>=0&&mobileInfoBounds.y>=0&&mobileInfoBounds.x+mobileInfoBounds.width<=390&&mobileInfoBounds.y+mobileInfoBounds.height<=844,'390px touch item card fits in the viewport.');
+  await capture(mobile,'26b-mobile-item-tooltip.png');
+  assert.equal(await mobile.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]').getAttribute('data-rotation'),'0','Touch item details do not rotate gear.');
+  await mobile.locator('.play-hero-stats').tap();
+  await mobileInfo.waitFor({state:'hidden'});
   assert.ok(await mobile.locator('.play-touch-rotate').isVisible(),'Mobile exposes a visible rotation control after selecting an item.');
   await mobile.locator('.play-touch-rotate').tap();
   assert.equal(await mobile.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]').getAttribute('data-rotation'),'1','Touch rotation changes the item orientation.');
   for(let turn=0;turn<3;turn++)await mobile.locator('.play-touch-rotate').tap();
   assert.equal(await mobile.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]').getAttribute('data-rotation'),'0','Touch rotation restores the tested production build before combat.');
+  await mobile.setViewportSize({width:740,height:360});
+  await mobile.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first().scrollIntoViewIfNeeded();
+  await mobile.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first().tap();
+  const landscapeTrigger=mobile.locator('.play-pack .play-board-info-trigger');
+  await landscapeTrigger.scrollIntoViewIfNeeded();
+  await landscapeTrigger.tap();
+  const landscapeInfo=mobile.locator('body > .play-item-info-portal').filter({hasText:'Bronze Kopis'});
+  await landscapeInfo.waitFor({state:'visible'});
+  const landscapeInfoBounds=await landscapeInfo.boundingBox();
+  assert.ok(landscapeInfoBounds&&landscapeInfoBounds.x>=0&&landscapeInfoBounds.y>=0&&landscapeInfoBounds.x+landscapeInfoBounds.width<=740&&landscapeInfoBounds.y+landscapeInfoBounds.height<=360,'740×360 touch item card fits within the viewport.');
+  await landscapeInfo.getByRole('button',{name:/Close Bronze Kopis details/}).tap();
+  await mobile.setViewportSize({width:390,height:844});
   const forwardButton=mobile.locator('.play-controls [data-motion="forward"]');
   const controlOffset=()=>forwardButton.evaluate(el=>el.getBoundingClientRect().top - document.querySelector('.play-scene').getBoundingClientRect().bottom);
   const beforeFork=await controlOffset();
@@ -1036,6 +1134,29 @@ async function run() {
   await mobile.locator('.play-controls [data-motion="forward"]').tap();
   assert.equal((await mobile.locator('.play-compass').innerText()).trim(),'→ East · 4,3');
   await mobile.getByRole('button',{name:'Fight',exact:true}).tap();
+  await mobile.locator('.play04[data-floor-phase="battle"]').waitFor({state:'visible',timeout:5_000});
+  const enemyInfoButtons=mobile.locator('.play-enemy .play-board-touch-info-list button');
+  const enemyReserveInfoButtons=mobile.locator('.play-enemy-reserve-peek .play-item-info-trigger');
+  await mobile.waitForFunction(()=>document.querySelectorAll('.play-enemy .play-board-touch-info-list button').length>=1&&document.querySelectorAll('.play-enemy-reserve-peek .play-item-info-trigger').length>=1,null,{timeout:3_000});
+  const enemyInfoNames=[...await enemyInfoButtons.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label'))),...await enemyReserveInfoButtons.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')))];
+  const equippedEnemyItemCount=await mobile.locator('.play-enemy .play-board .ab-item-board-art[data-item-id]').evaluateAll(nodes=>new Set(nodes.map(node=>node.getAttribute('data-item-id'))).size);
+  assert.equal(await enemyInfoButtons.count(),equippedEnemyItemCount,'Touch details provide one inspection control for every equipped item in the read-only enemy pack.');
+  assert.ok(new Set(enemyInfoNames).size>=2,'Touch inspection controls expose two distinct items on the same enemy side.');
+  const beforeEnemyInspect=await mobile.locator('.play04').evaluate(node=>({claimed:node.getAttribute('data-claimed'),purchases:node.getAttribute('data-purchases'),drachmas:node.getAttribute('data-drachmas'),selected:document.querySelector('.play-pack .play-board button.selected')?.getAttribute('data-item-id')}));
+  for(const [index,button] of [enemyInfoButtons.first(),enemyReserveInfoButtons.first()].entries()){
+    await button.scrollIntoViewIfNeeded();
+    await button.tap();
+    const card=mobile.locator('body > .play-item-info-portal');
+    await card.waitFor({state:'visible'});
+    const expectedName=(await button.getAttribute('aria-label')).replace(/^Item details: /,'');
+    assert.equal(await card.getAttribute('aria-label'),`${expectedName} item details`,'The touch info control opens details for that exact enemy gear item.');
+    assert.equal(await mobile.locator('body > .play-item-info-portal').count(),1,'Only one card remains active while inspecting enemy items.');
+    await capture(mobile,`touch-enemy-item-details-${index+1}.png`);
+    const afterEnemyInspect=await mobile.locator('.play04').evaluate(node=>({claimed:node.getAttribute('data-claimed'),purchases:node.getAttribute('data-purchases'),drachmas:node.getAttribute('data-drachmas'),selected:document.querySelector('.play-pack .play-board button.selected')?.getAttribute('data-item-id')}));
+    assert.deepEqual(afterEnemyInspect,beforeEnemyInspect,'Enemy info inspection does not select hero gear, claim loot, buy, or spend currency.');
+  }
+  await mobile.locator('.play-map').tap();
+  await mobile.waitForFunction(()=>document.querySelector('body > .play-item-info-portal')===null,null,{timeout:3_000});
   await mobile.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
   const mobileTray=mobile.locator('.play-loot-tray');
   assert.equal(await mobile.locator('.play-scene .play-overlay').count(),0,'The mobile loot tray leaves the rendered corridor unobstructed.');
@@ -1045,6 +1166,15 @@ async function run() {
     return r && r.top>=0 && r.bottom<=window.innerHeight;
   },null,{timeout:5_000});
   assert.ok(await mobileOption.boundingBox().then(box=>box.height>=44),'Loot choices meet the 44px touch target size.');
+  await mobileTray.getByRole('button',{name:'Item details: Bronze Xiphos'}).tap();
+  const touchLootInfo=mobile.locator('body > .play-item-info-portal').filter({hasText:'Bronze Xiphos'});
+  await touchLootInfo.waitFor({state:'visible'});
+  assert.ok(await touchLootInfo.getByText('Damage',{exact:true}).count(),'Touch can inspect the real enemy item before selecting it.');
+  const touchLootInfoBounds=await touchLootInfo.boundingBox();
+  assert.ok(touchLootInfoBounds&&touchLootInfoBounds.x>=0&&touchLootInfoBounds.x+touchLootInfoBounds.width<=390&&touchLootInfoBounds.y>=0&&touchLootInfoBounds.y+touchLootInfoBounds.height<=844,'Touch loot details fit in the mobile viewport.');
+  await mobileTray.getByRole('heading',{name:'Loot'}).tap();
+  await touchLootInfo.waitFor({state:'hidden'});
+  assert.equal(await mobileTray.locator('[data-loot-option="north-raider-reserve-1"]').count(),1,'Touching outside details closes the card without consuming loot.');
   await capture(mobile,'26-mobile-loot-tray.png');
   await mobileOption.tap();
   await mobile.locator('.play-pack .play-board button[data-cell="2,0"]').tap();
