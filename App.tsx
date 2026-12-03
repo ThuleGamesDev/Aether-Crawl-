@@ -26,7 +26,7 @@ import { resolveAssetUrl } from './services/assetUrl';
 import { isAutobattlerPreviewSearch, isAutobattlerStudioSearch } from './presentation/autobattler/previewRoute';
 
 const CLASS_IDS = Object.keys(CLASSES) as ClassType[];
-const FPSGameApp: React.FC = () => {
+const FPSGameApp: React.FC<{ onDemo: () => void }> = ({ onDemo }) => {
   const runtimeRef = useRef<FPSGameRuntime | null>(null);
   const inputRef = useRef<InputSystem | null>(null);
   const [mode, setMode] = useState<'MENU' | 'CLASS_SELECT' | 'CONTROLS' | 'PLAY'>('MENU');
@@ -223,6 +223,7 @@ const FPSGameApp: React.FC = () => {
         <div className="fps-menu-actions">
           {hasSave && <button className="fps-button fps-button-primary" onClick={continueRun}>Continue Run</button>}
           <button className="fps-button fps-button-primary" onClick={() => setMode('CLASS_SELECT')}>New Run</button>
+          <button className="fps-button" onClick={onDemo}>Play Autobattler Demo</button>
           <button className="fps-button" onClick={() => setMode('CONTROLS')}>Controls & Options</button>
         </div>
         {saveWarning && <p className="fps-menu-warning" role="status">{saveWarning}</p>}
@@ -662,7 +663,9 @@ function biomeName(biome: string): string {
 const AutobattlerPreviewRoute = React.lazy(() => import('./presentation/autobattler/AutobattlerPreview'));
 const AutobattlerStudioRoute = React.lazy(() => import('./presentation/autobattler/studio/ABStudio'));
 
+const Demo = React.lazy(() => import('./presentation/autobattler/play/Demo'));
 const App: React.FC = () => {
+  const [demo, setDemo] = useState(false);
   const isAutobattlerPreview = typeof window !== 'undefined' && isAutobattlerPreviewSearch(window.location.search);
   const isAutobattlerStudio = typeof window !== 'undefined' && isAutobattlerStudioSearch(window.location.search);
   if (isAutobattlerPreview) {
@@ -671,7 +674,8 @@ const App: React.FC = () => {
   if (isAutobattlerStudio) {
     return <Suspense fallback={<main className="ab-shell" aria-live="polite">Preparing Development Studio…</main>}><AutobattlerStudioRoute /></Suspense>;
   }
-  return <FPSGameApp />;
+  if (demo) return <Suspense fallback={<main>Entering the labyrinth…</main>}><Demo onExit={() => setDemo(false)} /></Suspense>;
+  return <FPSGameApp onDemo={() => setDemo(true)} />;
 };
 
 export default App;
