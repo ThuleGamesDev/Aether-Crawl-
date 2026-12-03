@@ -115,10 +115,30 @@ async function run() {
   const saveBefore = await page.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter(key => /maze_of_the_minotaur|aether_save|aether_fps|aether_crawl_fps/i.test(key)).sort().map(key => [key, localStorage.getItem(key)])));
   assert.equal(await page.getByRole('button', { name: 'Play Autobattler Demo' }).count(), 1, 'The demo must have a normal, visible main-menu entry.');
   await beginDemo(page);
-  await page.locator('.play-pack .play-board button').nth(7).click();
-  await page.getByRole('button', { name: 'Rotate piece' }).click();
-  await page.locator('.play-pack .play-board button').nth(0).click();
+  const kopisArt = page.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]');
+  assert.equal(await page.locator('.play-pack .ab-item-board-art').count(), 1, 'The hero item must render one full-footprint illustration.');
+  await capture(page, '01a-kopis-before-rotation.png');
+  await page.locator('.play-pack .play-board button[data-cell="1,1"]').focus();
+  await page.keyboard.press('Enter');
+  const rotateButton = page.getByRole('button', { name: 'Rotate piece' });
+  await rotateButton.waitFor({ state: 'visible' });
+  await rotateButton.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]')?.getAttribute('data-rotation') === '1');
+  await capture(page, '01b-kopis-after-rotation.png');
+  const rotatedBounds = await kopisArt.evaluate(element => {
+    const box = element.getBoundingClientRect();
+    return { width: box.width, height: box.height, rotation: element.getAttribute('data-rotation') };
+  });
+  assert.equal(rotatedBounds.rotation, '1');
+  assert.ok(rotatedBounds.width > rotatedBounds.height, 'A 1×2 Kopis must span two horizontal cells after rotation.');
+  await page.locator('.play-pack .play-board button[data-cell="0,0"]').click();
   assert.match(await page.locator('.play-pack').innerText(), /Bronze Kopis/);
+  const itemSprite = await page.locator('.play-pack .ab-item-board-art img').evaluate(img => ({
+    src: img.currentSrc, width: img.naturalWidth, height: img.naturalHeight,
+  }));
+  assert.deepEqual([itemSprite.width, itemSprite.height], [128, 256], 'The item sprite must decode from its normalized 1×2 PNG.');
+  assert.ok(new URL(itemSprite.src).pathname.startsWith(base), 'The item sprite path must respect the Vite base.');
   await page.locator('.play-scene canvas').waitFor({ state: 'visible' });
   await page.waitForFunction(() => {
     const sources = Object.keys(window.__abPlay01DrawSources ?? {});
