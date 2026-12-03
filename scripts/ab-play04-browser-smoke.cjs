@@ -268,19 +268,37 @@ async function collectLoot(page,itemName,rotation=0) {
     }
     await page.locator('.play-pack .play-board [data-drag-preview="valid"]').first().waitFor({state:'visible',timeout:5_000});
     await page.evaluate(()=>{window.__escapeDuringDrag=true;});
+    const escapeTraceStart=await page.evaluate(()=>window.__dndTrace.length);
+    const validGhost=page.locator('.play-pack .ab-item-board-art.drag-preview-art.valid');
+    await validGhost.waitFor({state:'visible',timeout:5_000});
+    const ghostImage=await validGhost.locator('img').evaluate(img=>({complete:img.complete,width:img.naturalWidth,height:img.naturalHeight}));
+    assert.ok(ghostImage.complete&&ghostImage.width>0&&ghostImage.height>0,'The valid masked ghost artwork is decoded before native Escape.');
     await page.keyboard.press('Escape');
     await page.waitForFunction(()=>document.querySelector('.play-pack .play-board [data-drag-preview]')===null,null,{timeout:5_000}).catch(async error=>{console.error('Escape trace:',JSON.stringify(await page.evaluate(()=>({events:window.__dndTrace,prevented:window.__escapeDefaultPrevented}))));throw error;});
     await page.mouse.up();
     assert.equal(await page.evaluate(()=>window.__escapeDuringDrag),true,'A real pointer drag reached the pack before cancellation.');
-    assert.ok((await page.evaluate(()=>window.__dndTrace)).some(event=>event.type==='dragend'),'Native Escape ends the drag.');
+    assert.ok((await page.evaluate(start=>window.__dndTrace.slice(start),escapeTraceStart)).some(event=>event.type==='dragend'),'Native Escape ends this drag.');
     assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','Escape cancels the live pointer drag without ending the encounter.');
     assert.ok(!(await page.locator('.play04').getAttribute('data-claimed')).includes(spec.encounter),'Escape during drag keeps loot unclaimed.');
     assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${spec.id}"]`).count(),0,'Escape during drag inserts no loot instance.');
-    assert.ok((await page.evaluate(()=>window.__dndTrace)).some(event=>event.type==='preview'&&event.status==='valid'),`The active drag renders a valid masked polyomino ghost before release: ${JSON.stringify(await page.evaluate(()=>window.__dndTrace.filter(event=>event.type==='preview')))}`);
+    assert.ok(await page.locator('.play-pack .ab-item-board-art.drag-preview-art.valid').count()===0,'Native cancellation clears the valid ghost before releasing the pointer.');
     if(!(await option.isVisible()))await tray.getByRole('button',{name:'Back',exact:true}).click();
     await option.waitFor({state:'visible'});
-    const invalidLootDrag=option.dragTo(page.locator('.play-pack .play-board button[data-cell="5,4"]'),{sourcePosition:{x:100,y:48},steps:16});
-    await invalidLootDrag;
+    const invalidCell=page.locator('.play-pack .play-board button[data-cell="5,4"]');
+    const invalidSourceBox=await option.boundingBox();
+    const invalidTargetBox=await invalidCell.boundingBox();
+    assert.ok(invalidSourceBox&&invalidTargetBox,'Loot source and occupied invalid target have pointer bounds.');
+    await page.mouse.move(invalidSourceBox.x+invalidSourceBox.width/2,invalidSourceBox.y+invalidSourceBox.height/2);
+    await page.mouse.down();
+    await page.mouse.move(invalidSourceBox.x+invalidSourceBox.width/2+12,invalidSourceBox.y+invalidSourceBox.height/2+8,{steps:4});
+    const invalidGhostCell=page.locator('.play-pack .play-board button[data-drag-preview="invalid"]');
+    for(let step=0;step<8;step++){
+      await page.mouse.move(invalidTargetBox.x+invalidTargetBox.width/2+(step%2?2:-2),invalidTargetBox.y+invalidTargetBox.height/2,{steps:4});
+      if(await invalidGhostCell.count())break;
+    }
+    await invalidGhostCell.first().waitFor({state:'visible',timeout:5_000});
+    assert.ok(await invalidGhostCell.first().getAttribute('data-drag-preview')==='invalid','The out-of-bounds placement shows a red invalid cell before release.');
+    await page.mouse.up();
     const dragTrace=await page.evaluate(()=>({events:window.__dndTrace,phase:document.querySelector('.play04')?.getAttribute('data-floor-phase'),lootButtons:[...document.querySelectorAll('.play-loot-tray button')].map(button=>button.textContent.trim()),cells:[...document.querySelectorAll('.play-pack .play-board button.drag-over')].map(button=>button.dataset.cell)}));
     assert.ok(dragTrace.events.some(event=>event.type==='dragstart'&&event.types.includes('application/x-motm-loot-item')),'The loot choice starts a native pointer drag with its stable item ID.');
     assert.ok(dragTrace.events.some(event=>event.type==='dragover'&&event.phase===3&&event.defaultPrevented),'The inventory explicitly accepts the item drop.');
