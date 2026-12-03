@@ -252,22 +252,27 @@ async function collectLoot(page,itemName,rotation=0) {
     assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${spec.id}"]`).count(),0,'An outside drag inserts no loot instance.');
     await option.waitFor({state:'visible'});
     const validCell=page.locator('.play-pack .play-board button[data-cell="0,0"]');
+    const sourceBox=await option.boundingBox();
+    const targetBox=await validCell.boundingBox();
+    assert.ok(sourceBox&&targetBox,'Loot card and destination cell have pointer bounds.');
     await page.evaluate(()=>{
       window.__escapeDuringDrag=false;window.__escapeDefaultPrevented=false;
-      document.addEventListener('dragover',event=>{
-        if(window.__escapeDuringDrag||!event.target?.closest?.('.play-pack .play-board [data-cell]'))return;
-        requestAnimationFrame(()=>{
-          if(window.__escapeDuringDrag||!document.querySelector('.play-pack .play-board [data-drag-preview="valid"]'))return;
-          window.__escapeDuringDrag=true;
-          const keyEvent=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
-          window.dispatchEvent(keyEvent);window.__escapeDefaultPrevented=keyEvent.defaultPrevented;
-        });
-      },false);
+      window.addEventListener('keydown',event=>{if(event.key==='Escape')window.__escapeDefaultPrevented=event.defaultPrevented;});
     });
-    const cancelledDrag=option.dragTo(validCell,{sourcePosition:{x:100,y:48},steps:40});
-    await cancelledDrag;
+    await page.mouse.move(sourceBox.x+sourceBox.width/2,sourceBox.y+sourceBox.height/2);
+    await page.mouse.down();
+    await page.mouse.move(sourceBox.x+sourceBox.width/2+12,sourceBox.y+sourceBox.height/2+8,{steps:4});
+    for(let step=0;step<8;step++){
+      await page.mouse.move(targetBox.x+targetBox.width/2+(step%2?2:-2),targetBox.y+targetBox.height/2,{steps:4});
+      if(await page.locator('.play-pack .play-board [data-drag-preview="valid"]').count())break;
+    }
+    await page.locator('.play-pack .play-board [data-drag-preview="valid"]').first().waitFor({state:'visible',timeout:5_000});
+    await page.evaluate(()=>{window.__escapeDuringDrag=true;});
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>document.querySelector('.play-pack .play-board [data-drag-preview]')===null,null,{timeout:5_000}).catch(async error=>{console.error('Escape trace:',JSON.stringify(await page.evaluate(()=>({events:window.__dndTrace,prevented:window.__escapeDefaultPrevented}))));throw error;});
+    await page.mouse.up();
     assert.equal(await page.evaluate(()=>window.__escapeDuringDrag),true,'A real pointer drag reached the pack before cancellation.');
-    assert.equal(await page.evaluate(()=>window.__escapeDefaultPrevented),true,'Escape is handled while the pointer drag is active.');
+    assert.ok((await page.evaluate(()=>window.__dndTrace)).some(event=>event.type==='dragend'),'Native Escape ends the drag.');
     assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','Escape cancels the live pointer drag without ending the encounter.');
     assert.ok(!(await page.locator('.play04').getAttribute('data-claimed')).includes(spec.encounter),'Escape during drag keeps loot unclaimed.');
     assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${spec.id}"]`).count(),0,'Escape during drag inserts no loot instance.');
