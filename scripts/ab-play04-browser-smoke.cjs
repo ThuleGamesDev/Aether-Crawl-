@@ -426,6 +426,8 @@ async function collectLoot(page,itemName,rotation=0) {
 }
 async function fightAndLoot(page,itemName,screenshotName) {
   await page.getByRole('button',{name:'Fight',exact:true}).waitFor({state:'visible',timeout:5_000});
+  const expectedEnemy={'Bronze Xiphos':'north-raider','Venom Fang':'south-gateward','Ambrosia Flask':'vault-plunderer'}[itemName];
+  assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),expectedEnemy,`${itemName} must show the encounter Fight will start.`);
   await page.setViewportSize({width:1920,height:1080});
   const desktopPanel=await page.evaluate(()=>{const c=document.querySelector('.play-scene canvas').getBoundingClientRect(),p=document.querySelector('.play-overlay').getBoundingClientRect(),s=document.querySelector('.play-scene').getBoundingClientRect(),l=document.querySelector('.play-layout').getBoundingClientRect();return {panelTop:p.top,canvasBottom:c.bottom,sceneWidth:s.width,layoutWidth:l.width,scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth};});
   assert.equal(desktopPanel.scrollWidth,desktopPanel.clientWidth,'Encounter layout fits 1920px without horizontal overflow.');
@@ -437,25 +439,32 @@ async function fightAndLoot(page,itemName,screenshotName) {
   assert.ok(phonePanel.panelTop>=phonePanel.canvasBottom-1,'Fight panel is below the world at 390px.');
   await page.setViewportSize({width:1560,height:980});
   await page.getByRole('button',{name:'Fight',exact:true}).click();
+  assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),expectedEnemy,'Battle keeps its actual target in the opponent panel.');
   assert.ok(await page.locator('.play-pack .play-board button[aria-disabled="true"][data-item-id]').count()>0,'The build must lock during R2B combat.');
   await page.locator('.battle-overlay').getByText(/Hoplite ·/).first().waitFor({state:'visible',timeout:7_000});
+  assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),expectedEnemy,'Battle resolution does not switch to another encounter.');
   await page.locator('.play-cues').getByText(/SLASH|POISON|SPELL|HIT/).first().waitFor({state:'visible',timeout:7_000});
   if(screenshotName)await capture(page,screenshotName);
   await collectLoot(page,itemName);
+  assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'After loot resolves, a cleared encounter is not shown as the next opponent.');
 }
 async function southFirstRun(page) {
   await enterDemo(page,'aspis','00-start-kit-choice.png');
+  assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'The entrance has no opponent in reach.');
   assert.equal(await page.locator('.play04').getAttribute('data-cleared'),'','A fresh South run starts with no cleared North encounter.');
   await move(page,'forward','→ East · 2,5');
   await move(page,'forward','→ East · 3,5');
+  assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'The fork shows route information without an unrelated opponent.');
   await page.getByText(/Tier III Bronze Xiphos/).waitFor({state:'visible'});
   await move(page,'turn-right','↓ South · 3,5');
+  assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'Turning onto the empty South branch clears the opponent panel.');
   await move(page,'forward','↓ South · 3,6');
   await move(page,'forward','↓ South · 3,7');
   await move(page,'turn-left','→ East · 3,7');
   await move(page,'forward','→ East · 4,7');
   assert.equal(await page.locator('.play04').getAttribute('data-start-gear'),'aspis');
   assert.equal(await page.locator('.play04').getAttribute('data-cleared'),'','The first fight is the South Gateward, without a prior North victory.');
+  assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),'south-gateward','The South approach shows the actionable South Gateward.');
   await capture(page,'17-fresh-run-south-visible-gateward.png');
   await fightAndLoot(page,'Venom Fang');
   const run=page.locator('.play04');
@@ -506,6 +515,7 @@ async function inconclusiveRetryRun(page) {
   const fightsBefore=await page.locator('.play-pack .play-board button[data-item-id]').count();
   await page.getByRole('button',{name:'Fight',exact:true}).click();
   await page.locator('.play04[data-floor-phase="battle-problem"]').waitFor({state:'visible',timeout:20_000});
+  assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),'floor-guardian','A retryable simulator draw keeps its actual Gatekeeper target.');
   const stopped=page.locator('.play04');
   assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP','A draw restores the valid pre-fight HP rather than storing zero.');
   assert.equal(await stopped.getAttribute('data-threads'),'5','An inconclusive result spends no Thread.');
@@ -538,6 +548,7 @@ async function inconclusiveRetryRun(page) {
   }
 }
 async function makeSafeRoute(page,photos=true) {
+  assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'A fresh floor does not show a fallback opponent.');
   await capture(page,'00-floor-entry.png');
   assert.equal(await page.locator('.play-map [data-map-cell="5,3"].map-foe').count(),1,'The north route enemy must appear on the minimap tile.');
   assert.equal(await page.locator('.play-map [data-map-cell="5,7"].map-foe').count(),1,'The south route enemy must appear on the minimap tile.');
@@ -545,17 +556,21 @@ async function makeSafeRoute(page,photos=true) {
   await move(page,'forward','→ East · 3,5');
   await blockedMove(page,'forward','Stone blocks the way.','→ East · 3,5');
   await page.getByText('South · riskier treasury',{exact:false}).waitFor({state:'visible'});
+  assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'The fork has no actionable opponent while facing the open passage.');
   await capture(page,'01-route-fork.png');
   await move(page,'turn-left','↑ North · 3,5');
+  assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'Looking North from the fork does not show a distant encounter.');
   await capture(page,'01-route-fork-north-view.png');
   await move(page,'forward','↑ North · 3,4');
   await move(page,'forward','↑ North · 3,3');
   await move(page,'turn-right','→ East · 3,3');
   await move(page,'forward','→ East · 4,3');
+  assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),'north-raider','The North approach shows the same Raider as Fight.');
   await blockedMove(page,'forward','blocks the passage','→ East · 4,3');
   await page.locator('.play-scene canvas').waitFor({state:'visible'});
   await capture(page,'22-wall-and-item-assets-rendered.png');
   await fightAndLoot(page,'Bronze Xiphos',photos?'02-safe-route-raider-and-loot.png':undefined);
+  assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'Walking away after the North encounter clears the opponent panel.');
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'18');
   await move(page,'forward','→ East · 5,3');
   await move(page,'forward','→ East · 6,3');

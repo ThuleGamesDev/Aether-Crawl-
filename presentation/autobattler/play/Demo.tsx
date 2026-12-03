@@ -113,9 +113,9 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const hoveredRef = useRef(hoveredItem); hoveredRef.current = hoveredItem;
   const next = ahead(position,facing);
   const nextEnemy = floorEncounters.find(enemy => enemy.x === next.x && enemy.y === next.y && !progress.cleared.includes(enemy.id));
-  const playerEnemy = floorEncounters.find(enemy => enemy.x === position.x && enemy.y === position.y && !progress.cleared.includes(enemy.id));
-  const enemy = (currentEnemyId && floorEncounters.find(candidate => candidate.id === currentEnemyId)) || nextEnemy || playerEnemy ||
-    floorEncounters.find(candidate => !progress.cleared.includes(candidate.id)) || floorEncounters[floorEncounters.length - 1];
+  const currentEnemy = currentEnemyId ? floorEncounters.find(candidate => candidate.id === currentEnemyId) : undefined;
+  const panelEnemy = phase === 'explore' ? nextEnemy :
+    (phase === 'battle' || phase === 'battle-problem' || phase === 'loot') ? currentEnemy : undefined;
   const activeCache = floorActors.find(actor => actor.id === activeCacheId && actor.kind === 'cache' && 'requiresClear' in actor &&
     progress.cleared.includes(actor.requiresClear) && !progress.collected.includes(actor.id));
   const standingCache = floorActors.find(actor => actor.kind === 'cache' && actor.x === position.x && actor.y === position.y &&
@@ -124,7 +124,6 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const exitInReach = next.x === 14 && next.y === 5;
   const atFork = position.x === 3 && position.y === 5;
   const editable = phase === 'explore' || phase === 'loot' || phase === 'shop';
-  const currentEnemy = currentEnemyId ? floorEncounters.find(candidate => candidate.id === currentEnemyId) : enemy;
 
   function updateProgress(nextProgress: FloorProgress) {
     progressRef.current = nextProgress;
@@ -614,12 +613,12 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     const definition = instance ? floorContent.inventoryRegistry.get(instance.definitionId) : undefined;
     return instance && definition ? [{instance,definition}] : [];
   });
-  const enemyReserveItems = enemy.inventory.stagingIds.flatMap(instanceId => {
-    const instance = enemy.inventory.instances.find(item => item.instanceId === instanceId);
+  const enemyReserveItems = panelEnemy?.inventory.stagingIds.flatMap(instanceId => {
+    const instance = panelEnemy.inventory.instances.find(item => item.instanceId === instanceId);
     const definition = instance ? floorContent.inventoryRegistry.get(instance.definitionId) : undefined;
-    return instance && definition ? [{instance,definition,lootable:enemy.lootableInstanceIds.includes(instanceId)}] : [];
-  });
-  const targetHp = progress.cleared.includes(enemy.id) ? 0 : liveHp(enemy.id,enemy.hp);
+    return instance && definition ? [{instance,definition,lootable:panelEnemy.lootableInstanceIds.includes(instanceId)}] : [];
+  }) ?? [];
+  const targetHp = panelEnemy ? progress.cleared.includes(panelEnemy.id) ? 0 : liveHp(panelEnemy.id,panelEnemy.hp) : undefined;
   const fightVisible = phase === 'explore' && Boolean(nextEnemy);
   const merchantVisible = phase === 'explore' && nearCharon;
   const cacheVisible = phase === 'explore' && Boolean(activeCache || standingCache);
@@ -783,10 +782,11 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       </section>
       <aside className="play-enemy">
         <div className="play-resources"><span aria-label={`${progress.threads} Ariadne's Thread nodes remain`}>◇ {progress.threads}/5</span><span aria-label={`${progress.drachmas} Drachmas`}>◈ {progress.drachmas} Drachmas</span></div>
-        <small>{progress.cleared.includes(enemy.id) ? 'CLEARED' : `AHEAD · ${floorEncounters.indexOf(enemy) + 1} / ${floorEncounters.length}`}</small>
-        <h2>{enemy.name}</h2><strong>{formatMilli(targetHp)} HP</strong><h3>Enemy pack</h3>
-        <Board state={enemy.inventory} lootableInstanceIds={enemy.lootableInstanceIds}/>
-        {enemyReserveItems.length > 0 && <section className="play-enemy-reserve" aria-label={`${enemy.name} reserve gear`}>
+        {panelEnemy ? <section className="play-opponent" data-opponent-id={panelEnemy.id} aria-label={`Opponent: ${panelEnemy.name}`}>
+          <small>{progress.cleared.includes(panelEnemy.id) ? 'CLEARED' : `AHEAD · ${floorEncounters.indexOf(panelEnemy) + 1} / ${floorEncounters.length}`}</small>
+          <h2>{panelEnemy.name}</h2><strong>{targetHp === undefined ? '' : formatMilli(targetHp)}{targetHp === undefined ? '' : ' HP'}</strong><h3>Enemy pack</h3>
+          <Board state={panelEnemy.inventory} lootableInstanceIds={panelEnemy.lootableInstanceIds}/>
+        {enemyReserveItems.length > 0 && <section className="play-enemy-reserve" aria-label={`${panelEnemy.name} reserve gear`}>
           <small>RESERVE · CARRIED GEAR</small>
           <div>{enemyReserveItems.map(({instance,definition,lootable}) => {
             const art = itemBoardArtworkPath(definition.iconAssetId ?? definition.id);
@@ -797,6 +797,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             </div>;
           })}</div>
         </section>}
+        </section> : <p className="play-opponent-hint">No encounter in reach.</p>}
         <hr/><h3>Floor map</h3>
         <div className="play-map" role="grid" aria-label="Floor 1 map: north safe passage, south riskier treasury, Charon, guardian and exit">
           {floorMap.flatMap((row,y) => row.map((tile,x) => {
