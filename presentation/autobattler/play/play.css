@@ -44,6 +44,18 @@
 .play-cues>div{align-self:flex-end;padding:5px 8px;background:#151a16e8;border:1px solid #b58250;color:#f5d291;font:bold 12px/1.2 monospace;text-shadow:0 1px #000;animation:play-cue-arrive 1.8s ease-out both}
 .play-cues .to-hero{border-color:#c16d5b;color:#ffbba7}.play-cues .to-enemy{border-color:#c59e5d;color:#ffe39c}
 .play-cues span{font-size:16px}.play-compass{z-index:2}
+.play-world-vfx{position:absolute;inset:0;z-index:4;overflow:hidden;pointer-events:none}
+.play-world-vfx-cue{position:absolute;left:50%;top:50%;display:grid;justify-items:center;gap:2px;min-width:54px;transform:translate(-50%,-50%);animation:play-vfx-hit 900ms ease-out both;filter:drop-shadow(0 2px 2px #000b)}
+.play-world-vfx-cue.to-hero{top:74%}.play-world-vfx-cue.to-enemy{top:50%}
+.play-world-vfx-cue img{display:block;width:clamp(40px,6.5vw,76px);height:clamp(40px,6.5vw,76px);object-fit:contain;image-rendering:pixelated}
+.play-world-vfx-cue.slash img{transform:rotate(-24deg)}
+.play-world-vfx-cue.block img{padding:3px;border:2px solid #f2d38c;border-radius:50%;background:#151a1699}
+.play-world-vfx-cue span{max-width:min(240px,70vw);padding:3px 6px;background:#111913e8;border:1px solid #c4a266;color:#ffe5ae;font:bold 10px/1.1 ui-monospace,monospace;text-align:center;white-space:nowrap;text-shadow:0 1px 2px #000}
+.play-world-vfx-cue.is-final{animation:none;opacity:1;scale:1}
+.play-world-vfx-cue.to-hero span{border-color:#d27d69;color:#ffd0c1}.play-world-vfx-cue.poison span{border-color:#8ebc70;color:#dff4b9}.play-world-vfx-cue.spell span{border-color:#7ed0dc;color:#d0f5ff}
+@keyframes play-vfx-hit{0%{opacity:0;scale:.48}12%{opacity:1;scale:1.08}35%{opacity:1;scale:1}78%{opacity:1}100%{opacity:0;scale:1.18}}
+@media(max-width:520px){.play-world-vfx-cue{min-width:45px}.play-world-vfx-cue img{width:48px;height:48px}.play-world-vfx-cue span{font-size:9px}}
+@media(prefers-reduced-motion:reduce){.play-world-vfx-cue{animation:none;opacity:1;scale:1}}
 @keyframes play-cue-arrive{0%{opacity:0;transform:translateY(4px)}12%{opacity:1;transform:none}75%{opacity:1}100%{opacity:.35}}
 @media (hover:none),(pointer:coarse){.play-touch-rotate{display:inline-flex;margin-top:8px;min-height:44px;align-items:center;justify-content:center}.play-selected-detail{font-size:13px}}
 @media(max-width:760px){.play-cues{right:5px;top:5px;max-width:58%}.play-cues>div{font-size:10px;padding:4px 6px}.play-controls{gap:6px}.play-controls button{width:50px;height:48px}}
