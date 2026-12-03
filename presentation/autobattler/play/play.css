@@ -382,3 +382,7 @@
  .play04[data-floor-phase="battle"] .play-enemy>hr,.play04[data-floor-phase="battle"] .play-enemy>h3{display:none}
  .play04[data-floor-phase="battle"] .play-enemy .play-board{width:min(100%,calc((100dvh - 245px)*1.2))}
 }
+@media (orientation:landscape) and (max-height:520px) and (max-width:1000px){
+ .play04:is([data-floor-phase="shop"],[data-floor-phase="battle-problem"],[data-floor-phase="gameover"],[data-floor-phase="complete"]) .play-scene canvas{max-height:20dvh}
+ .play04:is([data-floor-phase="shop"],[data-floor-phase="battle-problem"],[data-floor-phase="gameover"],[data-floor-phase="complete"]) .play-overlay button{min-height:44px}
+}
