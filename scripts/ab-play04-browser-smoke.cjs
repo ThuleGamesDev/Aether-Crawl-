@@ -489,6 +489,13 @@ async function fightAndLoot(page,itemName,screenshotName) {
   await page.getByRole('button',{name:'Fight',exact:true}).click();
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),expectedEnemy,'Battle keeps its actual target in the opponent panel.');
   assert.ok(await page.locator('.play-pack .play-board button[aria-disabled="true"][data-item-id]').count()>0,'The build must lock during R2B combat.');
+  const enemyGear=page.locator('.play-enemy .play-board button[data-item-id]').first();
+  await enemyGear.hover();
+  const enemyItemInfo=page.locator('.play-enemy .play-board-wrap .play-item-info');
+  await enemyItemInfo.waitFor({state:'visible',timeout:3_000});
+  assert.ok((await enemyItemInfo.getAttribute('aria-label')).endsWith('item details'),'The opponent board exposes the same item detail card for its real equipped gear.');
+  await page.keyboard.press('Escape');
+  await enemyItemInfo.waitFor({state:'hidden'});
   const heroTimer = page.locator('.play-pack .ab-item-board-art[data-cooldown-state]').first();
   const enemyTimer = page.locator('.play-enemy .ab-item-board-art[data-cooldown-state]').first();
   await heroTimer.waitFor({state:'visible',timeout:5_000});
