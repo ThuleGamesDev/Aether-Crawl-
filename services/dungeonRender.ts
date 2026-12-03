@@ -5,12 +5,36 @@ interface PlaneSurface { canvas: HTMLCanvasElement; context: CanvasRenderingCont
 const textures = new WeakMap<HTMLImageElement, TexturePixels>();
 const surfaces = new WeakMap<CanvasRenderingContext2D, PlaneSurface>();
 
+/** Make the repeating UV edges meet gradually without changing the authored surface image. */
+export function blendPeriodicTextureEdges(source: Uint8ClampedArray, size: number, band = 4): Uint8ClampedArray {
+  if (size < 2 || source.length !== size * size * 4) return new Uint8ClampedArray(source);
+  const pixels = new Uint8ClampedArray(source);
+  const width = Math.max(1, Math.min(Math.floor(band), Math.floor(size / 2)));
+  const blendPair = (first: number, second: number, weight: number) => {
+    for (let channel = 0; channel < 4; channel++) {
+      const left = pixels[first + channel], right = pixels[second + channel];
+      pixels[first + channel] = left * (1 - weight) + right * weight;
+      pixels[second + channel] = right * (1 - weight) + left * weight;
+    }
+  };
+  for (let y = 0; y < size; y++) for (let distance = 0; distance < width; distance++) {
+    const weight = (1 - distance / width) * 0.5;
+    const row = y * size * 4;
+    blendPair(row + distance * 4, row + (size - 1 - distance) * 4, weight);
+  }
+  for (let x = 0; x < size; x++) for (let distance = 0; distance < width; distance++) {
+    const weight = (1 - distance / width) * 0.5;
+    blendPair((distance * size + x) * 4, ((size - 1 - distance) * size + x) * 4, weight);
+  }
+  return pixels;
+}
+
 function texturePixels(image: HTMLImageElement): TexturePixels {
   const cached = textures.get(image); if (cached) return cached;
   const size = 256, canvas = document.createElement('canvas'); canvas.width = canvas.height = size;
   const context = canvas.getContext('2d', { willReadFrequently: true })!;
   context.drawImage(image, 0, 0, size, size);
-  const texture = { pixels: context.getImageData(0, 0, size, size).data, size };
+  const texture = { pixels: blendPeriodicTextureEdges(context.getImageData(0, 0, size, size).data, size), size };
   textures.set(image, texture); return texture;
 }
 

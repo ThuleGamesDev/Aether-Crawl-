@@ -22,7 +22,7 @@ function loadout(id: string): InventoryState {
 export const starter = loadout('bronze_kopis');
 export const encounters = [
   { name: 'Labyrinth Raider', sprite: 'labyrinth_raider', x: 3, y: 1, hp: 26000, inventory: loadout('bronze_xiphos') },
-  { name: 'Bronze Gateward', sprite: 'bronze_gateward', x: 4, y: 3, hp: 58000, inventory: loadout('bronze_kopis') },
+  { name: 'Bronze Gateward', sprite: 'bronze_gateward', x: 4, y: 3, hp: 66000, inventory: loadout('bronze_kopis') },
 ] as const;
 export function simulateEncounter(inventory: InventoryState, hp: number, index: number) {
   const enemy = encounters[index];
