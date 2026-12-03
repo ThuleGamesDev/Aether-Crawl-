@@ -40,6 +40,77 @@
 @media(max-width:760px){.play-cues{right:5px;top:5px;max-width:58%}.play-cues>div{font-size:10px;padding:4px 6px}.play-controls{gap:6px}.play-controls button{width:50px;height:48px}}
 @media(prefers-reduced-motion:reduce){.play-controls button:active:not(:disabled){transform:none}.play-cues>div{animation:none}.play01 *{scroll-behavior:auto}}
 
+/* AB-PLAY05A1 · real equipment loot and compact pack-preserving placement */
+.play-board button.lootable-source{outline:1px solid #edc871;outline-offset:-2px}
+.play-board button.lootable-source::after{content:'◇';position:absolute;z-index:4;top:1px;right:2px;color:#ffe7a1;font:bold 9px/1 monospace;text-shadow:0 1px 3px #000;pointer-events:none}
+.play-selected-actions{display:flex;flex-wrap:wrap;gap:6px}
+.play-selected-actions .play-stage-selected{min-height:40px}
+.play-staging{margin-top:8px;padding:7px;border:1px dashed #927a4e;background:#151c18}
+.play-staging-heading{display:flex;flex-direction:column;gap:2px;margin-bottom:5px;font:10px/1.3 monospace;color:#cdbd93}
+.play-staging-heading strong{letter-spacing:.12em;color:#edcf8b}
+.play-staging-items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.play-staging-items button{display:flex;align-items:center;gap:5px;min-width:0;min-height:42px;padding:4px;text-align:left;font:10px/1.2 Georgia,serif}
+.play-staging-items button[aria-pressed=true]{outline:2px solid #f3d78e}
+.play-staging-items img{width:30px;height:30px;object-fit:contain;image-rendering:pixelated;flex:none}
+.play-staging-items button>span:last-child{overflow:hidden;text-overflow:ellipsis}
+.play-enemy-reserve{margin:8px 0 10px;padding:6px;border:1px dashed #82714d;background:#151c18}
+.play-enemy-reserve>small{display:block;margin-bottom:4px;color:#d9c17f;font:bold 9px/1.2 monospace;letter-spacing:.1em}
+.play-enemy-reserve>div{display:flex;flex-wrap:wrap;gap:5px}
+.play-enemy-reserve>div>div{display:flex;align-items:center;gap:5px;min-width:0;padding:3px 5px;border:1px solid #55503c;background:#20271f}
+.play-enemy-reserve img{width:34px;height:48px;object-fit:contain;image-rendering:pixelated;flex:none}
+.play-enemy-reserve>div>div>span{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:10px}
+.play-enemy-reserve>div>div>span strong{color:#f0d99e}.play-enemy-reserve>div>div>span small{font:9px/1.1 monospace;color:#cdbb8b}
+.play-loot-panel{text-align:left;max-width:760px;margin:0 auto}
+.play-loot-panel>small{display:block;text-align:center}
+.play-loot-panel h2{text-align:center}
+.play-loot-panel h2:focus{outline:2px solid #edcf8b;outline-offset:3px}
+.play-loot-guarantee{display:flex;justify-content:center;align-items:center;gap:7px;margin:5px auto;padding:5px 9px;width:max-content;max-width:100%;border:1px solid #8f713e;background:#302819;color:#f8dc91;font:bold 11px/1.1 monospace}
+.play-loot-guarantee>span:first-child{font-size:16px}.play-loot-guarantee strong{font-size:15px}
+.play-loot-copy{text-align:center;color:#ddd0ac}
+.play-loot-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-height:245px;overflow:auto;margin:7px auto;padding:2px;overscroll-behavior:contain}
+.play-loot-options button{display:grid;grid-template-columns:52px minmax(0,1fr);grid-template-rows:1fr auto;align-items:center;column-gap:7px;min-width:0;min-height:72px;margin:0;padding:5px;text-align:left;border-color:#907d55;background:linear-gradient(145deg,#382f20,#1a211b)}
+.play-loot-options button:hover,.play-loot-options button:focus-visible{border-color:#f0d58d;background:#433721}
+.play-loot-options button>img,.play-loot-selected>img{grid-row:1/3;width:50px;height:60px;object-fit:contain;image-rendering:pixelated;filter:drop-shadow(0 1px 2px #0008)}
+.play-loot-item-copy{display:flex;flex-direction:column;gap:4px;min-width:0}
+.play-loot-item-copy strong{font-size:12px;color:#ffe4a5;white-space:normal}
+.play-loot-item-copy small{font:10px/1.2 monospace;color:#cbbd9e}
+.play-loot-select{grid-column:2;color:#ebcf8a;font:bold 9px/1 monospace;letter-spacing:.1em;text-transform:uppercase}
+.play-loot-sigil{grid-row:1/3;display:grid;place-items:center;width:50px;height:60px;font-size:24px;color:#d6b775}
+.play-loot-separate{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 10px;color:#c8bc9e;font:10px/1.25 monospace;text-align:center}
+.play-loot-separate span+span::before{content:'·';margin-right:8px;color:#dfc27b}
+.play-loot-panel>.play-overlay-secondary{display:block;margin:7px auto 0}
+.play-loot-selected{display:flex;justify-content:center;align-items:center;gap:10px;margin:5px auto;padding:5px 10px;max-width:300px;background:#252c23;border:1px solid #c49d59}
+.play-loot-selected>img{grid-row:auto;width:46px;height:54px}
+.play-loot-selected>div{display:flex;flex-direction:column;gap:3px;text-align:left}
+.play-loot-selected>div small{font:9px/1.2 monospace;letter-spacing:.08em;color:#d5bd80}
+.play-loot-selected>div strong{color:#ffe5a9}
+.play-loot-selected>div span{font:10px/1.2 monospace;color:#cbbd9e}
+.play-loot-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:5px}
+.play-loot-actions button{margin:2px;min-width:100px}
+.play-overlay .play-loot-actions .play-overlay-secondary{background:#252b25;border-color:#756644}
+.play-loot-tray{margin:8px 0 10px;padding:10px 12px;border:1px solid #85734e;background:linear-gradient(110deg,#202820f7,#171d18f5);box-shadow:0 4px 16px #0007}
+.play-loot-tray-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px}
+.play-loot-tray-heading h2{font-size:18px;margin:1px 0 0}.play-loot-tray-heading .play-loot-guarantee{margin:0}
+.play-loot-tray .play-loot-options{max-height:none;grid-template-columns:repeat(2,minmax(0,1fr));max-width:620px;margin:4px 0 0}
+.play-loot-tray .play-loot-options button{grid-template-columns:54px minmax(0,1fr);grid-template-rows:1fr auto;min-height:66px}
+.play-loot-tray-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#c9bd9e;font:10px/1.35 monospace}
+.play-loot-tray-footer button{flex:none;margin:3px 0;min-height:38px}
+.play-loot-place-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.play-loot-place-row .play-loot-selected{margin:0;max-width:none;flex:1;justify-content:flex-start}
+.play-loot-place-row .play-loot-selected>div{min-width:0}
+.play-loot-touch-details{display:block;max-width:420px;color:#d7cba9!important;white-space:normal}
+.play-loot-preview-status{margin-top:5px;text-align:center;color:#cbbd9e;font:10px/1.25 monospace}
+.play-loot-preview-status.valid{color:#b9e28a}.play-loot-preview-status.invalid{color:#f09787}
+.play-board button.play-loot-preview-cell{border:2px solid transparent;box-shadow:inset 0 0 0 1px #fff8}
+.play-board button.play-loot-preview-cell.valid{background-color:#62a34755!important;border-color:#bce891;box-shadow:inset 0 0 0 1px #d9f7b4}
+.play-board button.play-loot-preview-cell.invalid{background-color:#a63a3a4d!important;border-color:#ed8c7f;box-shadow:inset 0 0 0 1px #ffd0bd}
+.ab-item-board-art.loot-preview-art img{opacity:.62;filter:drop-shadow(0 0 2px #f4e3b4)}
+.ab-item-board-art.loot-preview-art.invalid img{opacity:.36;filter:sepia(.7) saturate(1.7) hue-rotate(300deg)}
+@media(max-width:760px){.play-loot-tray{padding:8px}.play-loot-place-row{align-items:stretch;flex-direction:column}.play-loot-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.play-loot-actions button{min-width:0;margin:2px;min-height:44px}}
+@media(max-width:520px){.play-loot-tray-heading{align-items:flex-start}.play-loot-tray-heading h2{font-size:16px}.play-loot-tray .play-loot-options{max-height:32dvh;overflow:auto;gap:4px}.play-loot-tray .play-loot-options button{grid-template-columns:36px minmax(0,1fr);min-height:58px;padding:4px}.play-loot-tray .play-loot-options button>img,.play-loot-tray .play-loot-sigil{width:34px;height:42px}.play-loot-tray-footer{align-items:flex-end}.play-loot-tray-footer span{max-width:66%}.play-loot-tray-footer button{min-height:44px}.play-loot-place-row .play-loot-selected>img{width:38px;height:44px}.play-loot-touch-details{font-size:9px!important}}
+@media(max-width:760px){.play-loot-options{max-height:190px;grid-template-columns:repeat(2,minmax(0,1fr))}.play-loot-options button{grid-template-columns:42px minmax(0,1fr);min-height:64px}.play-loot-options button>img,.play-loot-sigil{width:40px;height:48px}}
+@media(max-width:520px){.play-loot-options{max-height:min(32dvh,190px);gap:4px}.play-loot-options button{grid-template-columns:34px minmax(0,1fr);padding:4px;min-height:58px;column-gap:5px}.play-loot-options button>img,.play-loot-sigil{width:34px;height:42px}.play-loot-item-copy strong{font-size:11px}.play-loot-item-copy small{font-size:9px}.play-loot-select{font-size:8px}.play-loot-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.play-loot-actions button{min-width:0;margin:2px;min-height:44px}.play-loot-actions button:last-child{grid-column:1/-1}}
+
 /* AB-PLAY04 first complete floor */
 .play04 header.play04-header{max-width:1560px;display:flex;gap:18px;align-items:center}
 .play04-header>div:first-child p{margin:3px 0 0;color:#d9cda9;font-size:13px}
@@ -97,3 +168,5 @@
   .play-overlay{bottom:4px;left:3%;right:3%;max-height:80%;font-size:13px}.play-overlay p{font-size:12px}
   .play-start-kits{grid-template-columns:1fr;gap:3px;margin-top:4px}.play-start-kits button{width:100%;margin:2px 0;min-height:44px;padding:5px 8px}.play-start-kits button span{font-size:11px}
 }
+
+@media (hover: hover) and (pointer: fine){.play-loot-actions .play-loot-touch-rotate{display:none}}
