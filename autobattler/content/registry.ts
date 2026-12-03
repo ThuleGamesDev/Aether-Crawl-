@@ -6,6 +6,7 @@ import {
   type ActionTarget, type BattleCondition, type BattleEffect, type BattleItemDefinition, type BattleItemTier, type BattleStatusDefinition,
   type BattleSynergyRule, type BattleSynergySelector, type BattleRuleset, type CombatAction, type ContentErrorCode, type ContentPackageInput,
   type DamageType, type EffectTrigger, type InventoryItemDefinition, type InventoryRules,
+  type MinotaurInterventionRules,
   type ValidationResult,
 } from './model';
 
@@ -312,7 +313,7 @@ function validateRuleset(value: unknown): ValidationResult<BattleRuleset> {
     return validationFailure('INVALID_RULESET', 'Ruleset fields and version are required.');
   }
   const isR2B = value.version === R2B_RULESET_VERSION;
-  const allowedKeys = isR2B ? [...RULESET_KEYS, 'statusDefinitions'] : RULESET_KEYS;
+  const allowedKeys = isR2B ? [...RULESET_KEYS, 'statusDefinitions', 'minotaurIntervention'] : RULESET_KEYS;
   if (!hasOnly(value, allowedKeys)) return validationFailure('INVALID_RULESET', 'Ruleset fields and version are required.');
   const rules = value as unknown as BattleRuleset;
   const positiveKeys: readonly (keyof BattleRuleset)[] = [
@@ -332,6 +333,35 @@ function validateRuleset(value: unknown): ValidationResult<BattleRuleset> {
       rules.maxReactionsPerRoot > DEFAULT_BATTLE_RULESET.maxReactionsPerRoot ||
       rules.maxSchedulerWork > DEFAULT_BATTLE_RULESET.maxSchedulerWork)) {
     return validationFailure('INVALID_RULESET', 'R2B event, reaction and scheduler budgets may not exceed the established simulator limits.');
+  }
+  let minotaurIntervention: MinotaurInterventionRules | undefined;
+  if (value.minotaurIntervention !== undefined) {
+    const raw = value.minotaurIntervention;
+    if (!isR2B || !isRecord(raw) || !hasOnly(raw, [
+      'warningLeadMs', 'interventionStartMs', 'pulseIntervalMs', 'basePulseDamageMilli', 'pulseDamageIncreaseMilli', 'hardStopMs',
+    ]) || !positiveInt(raw.warningLeadMs) || !positiveInt(raw.interventionStartMs) || !positiveInt(raw.pulseIntervalMs) ||
+        !positiveInt(raw.basePulseDamageMilli) || !positiveInt(raw.pulseDamageIncreaseMilli) || !positiveInt(raw.hardStopMs)) {
+      return validationFailure('INVALID_RULESET', 'Minotaur intervention requires positive R2B timing and damage values.');
+    }
+    const pulseSpan = raw.hardStopMs - raw.interventionStartMs;
+    const pulseCount = Math.floor(pulseSpan / raw.pulseIntervalMs) + 1;
+    const lastEscalatingPulse = BigInt(raw.basePulseDamageMilli) +
+      BigInt(Math.max(0, pulseCount - 2)) * BigInt(raw.pulseDamageIncreaseMilli);
+    const boundedWork = pulseCount * 3 + 2;
+    if (raw.warningLeadMs >= raw.interventionStartMs || raw.hardStopMs <= raw.interventionStartMs ||
+        raw.hardStopMs >= rules.maxBattleDurationMs || pulseSpan % raw.pulseIntervalMs !== 0 ||
+        pulseCount < 2 || !isSafeInteger(Number(lastEscalatingPulse)) || Number(lastEscalatingPulse) < 0 ||
+        !isSafeInteger(boundedWork) || boundedWork > rules.maxEventsPerBattle || boundedWork > rules.maxSchedulerWork) {
+      return validationFailure('INVALID_RULESET', 'Minotaur warning, pulse cadence and hard stop must be ordered, aligned, bounded and before timeout.');
+    }
+    minotaurIntervention = {
+      warningLeadMs: raw.warningLeadMs,
+      interventionStartMs: raw.interventionStartMs,
+      pulseIntervalMs: raw.pulseIntervalMs,
+      basePulseDamageMilli: raw.basePulseDamageMilli,
+      pulseDamageIncreaseMilli: raw.pulseDamageIncreaseMilli,
+      hardStopMs: raw.hardStopMs,
+    };
   }
   let statusDefinitions: BattleStatusDefinition[] | undefined;
   if (isR2B) {
@@ -366,6 +396,7 @@ function validateRuleset(value: unknown): ValidationResult<BattleRuleset> {
     maxReactionsPerRoot: rules.maxReactionsPerRoot,
     maxSchedulerWork: rules.maxSchedulerWork,
     ...(statusDefinitions && { statusDefinitions }),
+    ...(minotaurIntervention && { minotaurIntervention }),
   });
 }
 

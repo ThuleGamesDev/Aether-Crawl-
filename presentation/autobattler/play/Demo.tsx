@@ -13,6 +13,7 @@ import { itemBoardArtworkPath } from '../itemArtwork';
 import { setTransparentDragImage } from './dragImage';
 import { deriveItemCombatCues } from './itemCombatCues';
 import { deriveCombatVfx, deriveTerminalCombatVfx, latestCombatVfxPerTarget, type CombatVfxCue } from './combatVfx';
+import { deriveMinotaurHudCue } from './minotaurCue';
 import { World, asset } from './World';
 import './play.css';
 
@@ -526,6 +527,13 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       }
       const combatHp = battle.finalStates.find(actor => actor.combatantId === 'hoplite')?.hpMilli ?? 0;
       const enemyHp = enemyId ? battle.finalStates.find(actor => actor.combatantId === enemyId)?.hpMilli ?? 0 : 0;
+      const adjudication = battle.outcome.type === 'victory'
+        ? battle.outcome.reason === 'minotaur-relative-hp'
+          ? 'Minotaur adjudication after mutual knockout: both fighters reached 0 HP; the side with more relative HP immediately before the batch wins.'
+          : battle.outcome.reason === 'minotaur-seed-tiebreak'
+            ? 'Minotaur adjudication after mutual knockout: both fighters reached 0 HP; the battle seed decides the exact tie.'
+            : ''
+        : '';
       if (battle.outcome.type === 'simulationError' || battle.outcome.type === 'draw' || battle.outcome.type === 'timeout') {
         setHp(Math.max(1,Math.min(64_000,preBattleHp.current))); changePhase('battle-problem');
         tell(battle.outcome.type === 'simulationError' ? `Simulator stopped: ${battle.outcome.diagnostic}` : 'The battle ended without a winner; no Thread node was spent.');
@@ -538,11 +546,11 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         const lootOptions = defeated ? enemyLootOptions(defeated) : [];
         if (defeated && lootOptions.length > 0) {
           setPendingLootId(enemyId); setLootSelection(undefined); setRearrangingLootPack(false); setLootRotation(0); select(''); changePhase('loot');
-          tell(`Victory · +${defeated.rewardDrachmas} guaranteed Drachmas. Choose one item from the enemy pack.`);
+          tell(`Victory · +${defeated.rewardDrachmas} guaranteed Drachmas. Choose one item from the enemy pack.${adjudication ? ` ${adjudication}` : ''}`);
         } else {
           if (defeated) updateProgress(resolveEncounterLoot(progressRef.current,defeated.id));
           setCurrentEnemyId(undefined); setBattle(undefined); changePhase('explore');
-          tell(enemyId === 'floor-guardian' ? 'The Bronze Gatekeeper falls. The floor exit is open.' : `Victory · +${defeated?.rewardDrachmas ?? 0} Drachmas. Full HP restored.`);
+          tell(`${enemyId === 'floor-guardian' ? 'The Bronze Gatekeeper falls. The floor exit is open.' : `Victory · +${defeated?.rewardDrachmas ?? 0} Drachmas. Full HP restored.`}${adjudication ? ` ${adjudication}` : ''}`);
         }
       } else if (winner && enemyId) {
         setHp(Math.max(0,combatHp));
@@ -551,10 +559,10 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         setBattle(undefined); setCurrentEnemyId(undefined);
         if (loss.ended) {
           changePhase('gameover');
-          tell('Ariadne’s Thread is gone. This run has ended.');
+          tell(`Ariadne’s Thread is gone. This run has ended.${adjudication ? ` ${adjudication}` : ''}`);
         } else {
           changePhase('defeat');
-          tell(`Defeat · one Thread node lost. Returning to the last safe point with ${loss.progress.threads} left.`);
+          tell(`Defeat · one Thread node lost. Returning to the last safe point with ${loss.progress.threads} left.${adjudication ? ` ${adjudication}` : ''}`);
           defeatTimer.current = window.setTimeout(() => {
             positionRef.current = progressRef.current.checkpoint;
             setPosition(progressRef.current.checkpoint);
@@ -584,6 +592,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   }
 
   const events = battle?.events.filter(event => event.timeMs <= elapsed) ?? [];
+  const minotaurCue = phase === 'battle' ? deriveMinotaurHudCue(events) : undefined;
   function liveHp(id: string, start: number) {
     if (progress.cleared.includes(id)) return 0;
     if ((phase === 'defeat' || phase === 'gameover' || phase === 'battle-problem') && battle) return battle.finalStates.find(actor => actor.combatantId === id)?.hpMilli ?? start;
@@ -709,6 +718,17 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       <section className="play-center">
         <div className="play-scene">
           <World position={position} facing={facing} cleared={progress.cleared} collected={progress.collected} teleportToken={teleportToken}/>
+          {minotaurCue && <div className={`play-minotaur-cue ${minotaurCue.phase}`} data-minotaur-phase={minotaurCue.phase}
+            data-event-id={minotaurCue.eventId} data-event-time-ms={minotaurCue.eventTimeMs}
+            data-pulse={minotaurCue.pulse} role="status" aria-live="polite" aria-atomic="true">
+            <img className="play-minotaur-mark" src={asset('assets/maze/props/bull_relief.png')} alt="" draggable={false}/>
+            <span className="play-minotaur-copy"><strong>{minotaurCue.phase === 'warning' ? 'MINOTAUR · WARNING' : minotaurCue.phase === 'appears' ? 'MINOTAUR · ARRIVES' : 'MINOTAUR · PRESSURE'}</strong>
+              <small>{minotaurCue.phase === 'warning'
+                ? `Intervention in ${Math.max(0,Math.ceil(((minotaurCue.appearsAtMs ?? elapsed) - elapsed) / 1000))}s`
+                : minotaurCue.phase === 'appears'
+                  ? 'The Labyrinth begins to press'
+                  : `Pulse ${minotaurCue.pulse ?? 0} · ${formatMilli(minotaurCue.damageMilli ?? 0)} true damage each`}</small></span>
+          </div>}
           {worldVfx.length > 0 && <div className="play-world-vfx" aria-hidden="true" data-vfx-count={worldVfx.length}>
             {worldVfx.map(({event,kind,asset:assetName,label}) => <div key={event.eventId}
               className={`play-world-vfx-cue ${kind}${event.targetCombatantId === 'hoplite' ? ' to-hero' : ' to-enemy'}${settledCombatCue?.cue.event.eventId === event.eventId ? ' is-final' : ''}`}

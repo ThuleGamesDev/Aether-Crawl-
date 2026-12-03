@@ -187,6 +187,18 @@ export interface BattleRuleset {
   readonly maxReactionsPerRoot: number;
   readonly maxSchedulerWork: number;
   readonly statusDefinitions?: readonly BattleStatusDefinition[];
+  /** Opt-in environmental intervention. When present it replaces Wrath scheduling for this ruleset. */
+  readonly minotaurIntervention?: MinotaurInterventionRules;
+}
+
+export interface MinotaurInterventionRules {
+  readonly warningLeadMs: number;
+  readonly interventionStartMs: number;
+  readonly pulseIntervalMs: number;
+  readonly basePulseDamageMilli: number;
+  readonly pulseDamageIncreaseMilli: number;
+  /** Final scheduled pulse. It applies at least the highest combatant max HP after regular actions. */
+  readonly hardStopMs: number;
 }
 
 export interface ContentPackageInput {

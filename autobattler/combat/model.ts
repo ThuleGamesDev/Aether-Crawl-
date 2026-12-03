@@ -1,5 +1,5 @@
 export type BattleOutcome =
-  | Readonly<{ type: 'victory'; winnerId: string }>
+  | Readonly<{ type: 'victory'; winnerId: string; reason?: 'minotaur-relative-hp' | 'minotaur-seed-tiebreak' }>
   | Readonly<{ type: 'draw' }>
   | Readonly<{ type: 'timeout' }>
   | Readonly<{ type: 'simulationError'; code: SimulationErrorCode; diagnostic: string; source?: EventSource }>;
@@ -14,6 +14,7 @@ export type EventType =
   | 'activation' | 'activationRejected' | 'modifierApplied' | 'modifierExpired'
   | 'armorGained' | 'damage' | 'healing' | 'statusApplied' | 'statusTick' | 'statusExpired'
   | 'reactionTriggered' | 'reactionSuppressed' | 'extraActivationRequested' | 'conversionResolved' | 'statusRemoved'
+  | 'minotaurWarning' | 'minotaurAppears' | 'minotaurPulse'
   | 'wrathTick' | 'battleEnd' | 'simulationError';
 
 export type EventSource =

@@ -1,6 +1,6 @@
 import { TileType } from '../../types';
 import { applyCommand, createInventoryState, type Cell, type InventoryItemDefinition, type InventoryState, type ItemInstance, type Rotation } from '../inventory';
-import { R2B_FIXTURE_CONTENT } from '../content';
+import { ContentRegistry, R2B_FIXTURE_CONTENT_INPUT } from '../content';
 import { createBattleSpec, createDefaultBaseCombatantStats, resolveCombatantSnapshot } from '../build';
 import { simulateBattle, type BattleResult } from '../combat';
 import { maxHp, starter } from './play01';
@@ -10,7 +10,19 @@ function value<T>(result: { ok: true; value: T } | { ok: false; diagnostic: stri
   return result.value;
 }
 
-export const floorContent = value(R2B_FIXTURE_CONTENT);
+export const MINOTAUR_EXPEDITION_RULES = Object.freeze({
+  warningLeadMs: 4_000,
+  interventionStartMs: 8_000,
+  pulseIntervalMs: 2_000,
+  basePulseDamageMilli: 1_000,
+  pulseDamageIncreaseMilli: 4_000,
+  hardStopMs: 20_000,
+});
+export const floorContent = value(ContentRegistry.create({
+  ...R2B_FIXTURE_CONTENT_INPUT,
+  contentVersion: `${R2B_FIXTURE_CONTENT_INPUT.contentVersion}-play04-minotaur-v1`,
+  ruleset: { ...R2B_FIXTURE_CONTENT_INPUT.ruleset, minotaurIntervention: MINOTAUR_EXPEDITION_RULES },
+}));
 export const FLOOR_WIDTH = 15;
 export const FLOOR_HEIGHT = 11;
 const corridors: readonly Cell[] = [

@@ -156,21 +156,27 @@ describe('AB-PLAY04 floor', () => {
     expect(tierLabel(xiphosReward.instance.tier)).toBe('Tier III');
     expect(north.outcome).toEqual({type:'victory',winnerId:'hoplite'});
     expect(south.outcome).toEqual({type:'victory',winnerId:'hoplite'});
-    expect(south.finalStates.find(state => state.combatantId === 'hoplite')?.hpMilli).toBe(1_336);
+    expect(south.finalStates.find(state => state.combatantId === 'hoplite')?.hpMilli).toBe(843);
+    expect(south.events.some(event => event.type === 'minotaurWarning')).toBe(true);
+    expect(south.events.some(event => event.type === 'minotaurPulse')).toBe(true);
     expect(nakedSouth.outcome).toEqual({type:'victory',winnerId:'south-gateward'});
   });
 
-  it('reproduces the north → Vault → Gatekeeper draw and uses deterministic retry seeds', () => {
+  it('uses the announced Minotaur to resolve the former Gatekeeper draw deterministically', () => {
     const north = floorEncounters.find(enemy => enemy.id === 'north-raider')!;
     const vault = floorEncounters.find(enemy => enemy.id === 'vault-plunderer')!;
     const guardian = floorEncounters.find(enemy => enemy.id === 'floor-guardian')!;
     const xiphosAtTwoZero = place(starter,'bronze_xiphos','north-xiphos',2,0,3);
     expect(xiphosAtTwoZero.placements.some(item => item.instanceId === 'bronze_kopis' && item.anchor.x === 1 && item.anchor.y === 1)).toBe(true);
-    expect(simulateFloorEncounter(xiphosAtTwoZero,maxHp,north.id).outcome).toEqual({type:'victory',winnerId:'hoplite'});
-    expect(simulateFloorEncounter(xiphosAtTwoZero,maxHp,vault.id).outcome).toEqual({type:'victory',winnerId:'hoplite'});
-    expect(simulateFloorEncounter(xiphosAtTwoZero,maxHp,guardian.id,0)).toMatchObject({outcome:{type:'draw'}});
-    expect(simulateFloorEncounter(xiphosAtTwoZero,maxHp,guardian.id,0).finalStates.find(state => state.combatantId === 'hoplite')?.hpMilli).toBe(0);
-    expect(simulateFloorEncounter(xiphosAtTwoZero,maxHp,guardian.id,1).outcome).toEqual({type:'draw'});
-    expect(simulateFloorEncounter(xiphosAtTwoZero,maxHp,guardian.id,2).outcome).toEqual({type:'victory',winnerId:'hoplite'});
+    const northResult = simulateFloorEncounter(xiphosAtTwoZero,maxHp,north.id);
+    const vaultResult = simulateFloorEncounter(xiphosAtTwoZero,maxHp,vault.id);
+    expect(northResult).toMatchObject({durationMs:2_300,outcome:{type:'victory',winnerId:'hoplite'}});
+    expect(vaultResult).toMatchObject({durationMs:4_600,outcome:{type:'victory',winnerId:'hoplite'}});
+    for (const attempt of [0, 1, 2]) {
+      const result = simulateFloorEncounter(xiphosAtTwoZero,maxHp,guardian.id,attempt);
+      expect(result).toMatchObject({durationMs:8_400,outcome:{type:'victory',winnerId:'hoplite',reason:'minotaur-relative-hp'}});
+      expect(result.finalStates.map(state => state.hpMilli)).toEqual([0, 0]);
+      expect(result.events.filter(event => event.type === 'minotaurPulse').map(event => event.timeMs)).toEqual([8_000]);
+    }
   });
 });
