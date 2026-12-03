@@ -18,9 +18,21 @@ Diese Roadmap folgt dem [GDD v0.1](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md). Zahl
 | AB-R6 | Divine Influences, adaptierte Thread Anchors und Drei-Floor-Slice | Normale Sieg- und Verlustpfade, Guardian-Gate, Run-Fortsetzung und Acceptance-Aufnahmen | Geplant |
 | AB-R7 | Asynchrones PvP mit Snapshot-Validierung und Matching | Erst nach belegtem Offline-Spielspaß; Backend-Anbieter noch offen; PvE bleibt offline spielbar | Geplant |
 | AB-R8 | Expeditionsergebnis und dauerhafte Meta-Progression | Erst nach der Offline-Slice; Meta-Währung und Unlock-Regeln separat entscheiden | Geplant |
-| AB-R9 | Minotaur, vererbte Einflüsse und finale Guardian-Folge | Endgame-Progression gegen tatsächliche Build-Diversität prüfen | Geplant |
+| AB-R9 | Endlose Tiefe, Biomrotation, längere Etagen und skalierende Wächter | Kein geplanter Endboss; abwechslungsreiche, erreichbare und fortsetzbare Runs | Geplant |
 | AB-R10 | Inhaltsausbau, Balance, Produktionsgrafik, Audio, Onboarding und Release-QA | Keine Release-Aussage ohne integrierte Akzeptanz- und Performance-Daten | Geplant |
 | AB-PLAY04 | Frühe vollständige erste Labyrinthetage mit R1A-Rucksack, R2B-Kämpfen, Charon, Ariadnes Faden und Wächter-Ausgang | Vorab-Slice; lässt die übrige R3/R4-Sequenz und deren Umfang unverändert | Gemergt (#52) |
+
+## Langzeit-Ziel: Tiefer statt Endboss
+
+Der [verbindliche Nachtrag im GDD](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md#verbindlicher-nachtrag-endlose-tiefe-und-der-minotaurus) ersetzt das frühere Minotaurus-Endbossziel. Drei Etagen, drei Helden und der erste Itemkatalog sind nur die erste spielbare Ausbaustufe. Das Produktziel ist ein prinzipiell unbegrenzter Abstieg, mit größeren und längeren, aber dicht bespielten Etagen in wechselnden Biomen.
+
+| Ausbauschritt | Neue Inhalte / Abnahme |
+| --- | --- |
+| Kampf und Bedienung | Drag & Drop, kontextgerechtes Gegnerinventar, kurze Tooltips, mehrere Charon-Angebote, echte Item-Cooldowns und VFX. Eigenes Kampfregel-Paket: Der angekündigte Minotaurus setzt bei zu langen Kämpfen beide Seiten unter steigenden Schaden. Er ist nicht angreifbar; normale Kämpfe bleiben unverändert, auch simultane K. o. werden deterministisch entschieden. |
+| Routen und erste drei Etagen | Verzweigte Vorwärtsrouten in der Egoansicht, normale Feinde und Eliten, Schätze, Schmiede, Schreine und Wächter. Ariadnes Faden wiederholt nur die aktuelle Begegnung; Speichern und Weiterlaufen behalten Route und Belohnungen. |
+| Helden, Builds und Inhaltsbibliothek | Hoplit, Sturmrufer und Pyromant zuerst, XP/Attribute, separate Ausdauer und Mana, Fusion/Rezepte, Seltenheiten/Affixe. Danach mehr Gegenstandsfamilien und Effekte, Elite-Mechaniken, Biomgegner und -wächter, mehr handgeschriebene Ereignisse und göttliche Entscheidungen. Die Zahlen der ersten Slice sind keine Obergrenzen. |
+| Tiefer Abstieg | Seed-basierte Etagen mit Biomrotation, skalierender Herausforderung und mehr sinnvollen Stationen pro späterer Etage. Kein vorgesehener Endboss oder letzter Floor; Fortschritt misst u. a. erreichte Tiefe. Erreichbarkeit, Abwechslung, längere Runs und Save/Continue prüfen. |
+| Echos und Meta | Gelegentliche optionale Offline-Echos, nach belegtem Offline-Spielspaß echte asynchrone Builds. Run-Ergebnis und dauerhafte Freischaltungen; Frequenz, Freischaltökonomie und Balance entscheiden Playtests. |
 
 ## Aktueller Spielstand und nächste Abnahmen
 
@@ -29,8 +41,8 @@ Die Menüoption **Play Autobattler Demo** startet die vollständige erste Etage 
 | Reihenfolge | Paket | Abnahmekriterien | Status |
 | --- | --- | --- | --- |
 | 1 | AB-PLAY04: Erste vollständige Etage | Beide Routen bis zum Wächter, Beute und Charon-Handel, volle HP nach Siegen, fünf Ariadne-Knoten als Versuche, Rückkehr zum sicheren Punkt, keine doppelten Belohnungen, Abschluss und Neustart. | [PR #52](https://github.com/ThuleGamesDev/Aether-Crawl-/pull/52), gemergt |
-| 2 | AB-PLAY05A1: Echte Gegnerbeute | Nach dem Sieg eine kompakte sichtbare Auswahl aus echten, ausdrücklich lootbaren Gegneritems; im ersten Pass höchstens ein Item, R1A-Platzierung vor Commit, invalid/full/aborted selection bleibt verlustfrei, Auswahl einmalig. Drachmas, Caches und Fortschrittsflags bleiben getrennt; Tray sitzt außerhalb des Weltbilds. | Review offen · [PR #54](https://github.com/ThuleGamesDev/Aether-Crawl-/pull/54) |
-| 3 | AB-PLAY05A2a: Responsive Layout | Volle Desktopbreite, ungefähr 26/48/26 für Pack/Welt/Gegner; Aktionspanel direkt unter dem unverzerrten Weltbild; 390px ohne horizontalen Überlauf und mit bedienbarem Pack. | Review offen · [PR #55](https://github.com/ThuleGamesDev/Aether-Crawl-/pull/55) |
+| 2 | AB-PLAY05A1: Echte Gegnerbeute | Nach dem Sieg eine kompakte sichtbare Auswahl aus echten, ausdrücklich lootbaren Gegneritems; im ersten Pass höchstens ein Item, R1A-Platzierung vor Commit, invalid/full/aborted selection bleibt verlustfrei, Auswahl einmalig. Drachmas, Caches und Fortschrittsflags bleiben getrennt; Tray sitzt außerhalb des Weltbilds. | [PR #54](https://github.com/ThuleGamesDev/Aether-Crawl-/pull/54), gemergt |
+| 3 | AB-PLAY05A2a: Responsive Layout | Volle Desktopbreite, ungefähr 26/48/26 für Pack/Welt/Gegner; Aktionspanel direkt unter dem unverzerrten Weltbild; 390px ohne horizontalen Überlauf und mit bedienbarem Pack. | [PR #55](https://github.com/ThuleGamesDev/Aether-Crawl-/pull/55), gemergt |
 | 4 | AB-UI-QOL: Drag und Charon-Shop | Nach dem Layout-Pass: Item-Drag mit derselben R1A-Vorschau und weiterhin verfügbaren Klick-/Tastatur-/Touchwegen; Charon mit mehreren visuellen, bezahlbaren Angeboten, Preis/Stats-Tooltips, atomarem Einmalkauf und ohne Gratis-Reroll. Keine Mana-/XP-Progression vorziehen. | Geplant · eigener Review-PR |
 | 5 | AB-MODE / AB-PLAY05A2b: Autobattler als reguläres Spiel | Alten FPS-Einstieg aus dem normalen Menü entfernen; vorhandene Heldenauswahl und Werte in den Autobattler übernehmen. Historische FPS-Saves und benötigte Assets unverändert lassen. | Geplant |
 | 6 | AB-PLAY05B: Grafische Cooldowns und sichtbare Kämpfe | Pro platzierter Itemform ein gut lesbarer Fortschrittsindikator (z. B. dunkle Füllung mit hellem Ablaufstreifen), kurze Aktivierungsspitze, Anzeige für Wartestatus/fehlende Ausdauer; Nutzen auf beiden Boards. Die Darstellung folgt dem Replay-/Simulatortakt, Animation pausiert bzw. springt korrekt mit und funktioniert auch bei unterschiedlicher Abspielgeschwindigkeit. Hieb, Block, Gift, Schuss, Zauber und Flächenhieb nur dann animieren, wenn das zugehörige Ereignis wirklich anfällt; Treffer am Ende eines Kampfs sichtbar ausspielen. Statusschaden über Ereignisursache zuordnen, nicht nur über Zeitpunkt. Reduced Motion und Lesbarkeit bei kleinen Rasterzellen prüfen. | Geplant |
