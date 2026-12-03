@@ -613,35 +613,47 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
               <span>{event.targetCombatantId === 'hoplite' ? '←' : '→'}</span> {text}
             </div>)}
           </div>}
-          {contextVisible && <div className={`play-overlay${phase === 'battle' ? ' battle-overlay' : ''}`}>
-            {phase === 'start-kit' && <><small>PREPARE BEFORE THE FORK</small><h2>Choose starting gear</h2><p>The South treasury is winnable from a fresh run with its shield kit, but leaves little margin.</p>
-              <div className="play-start-kits">{floorStartKits.map(kit => {
-                const itemName = kit.item ? floorContent.inventoryRegistry.get(kit.item.definitionId)?.name ?? 'Gear' : 'Bronze Kopis only';
-                const itemTier = kit.item ? ` · ${tierLabel(kit.item.tier)}` : '';
-                return <button key={kit.id} type="button" data-start-kit={kit.id} onClick={() => chooseStartKit(kit.id)}>
-                  <strong>{itemName}{itemTier}</strong><span>{kit.description}</span>
-                </button>;
-              })}</div>
-            </>}
-            {phase === 'explore' && fightVisible && <><small>VISIBLE ENCOUNTER</small><h2>{nextEnemy?.name}</h2><button onClick={fight}>Fight</button></>}
-            {phase === 'explore' && merchantVisible && <><small>CHARON’S CROSSING</small><h2>Charon the Ferryman</h2><p>One fixed offer · Drachmas only · no rerolls.</p><button onClick={openCharon}>Talk to Charon</button></>}
-            {phase === 'explore' && cacheVisible && <><small>FLOOR CACHE</small><h2>{(activeCache ?? standingCache)?.id === 'south-cache' ? 'Risk-route Drachmas' : 'Safe-route Drachmas'}</h2><p>A one-time floor cache. Backtracking cannot claim it twice.</p><button onClick={collectCache}>Collect Drachmas</button></>}
-            {phase === 'explore' && exitVisible && <><small>FLOOR EXIT</small><h2>{progress.cleared.includes('floor-guardian') ? 'The sealed descent' : 'Bronze seal intact'}</h2><p>{progress.cleared.includes('floor-guardian') ? 'The Gatekeeper is defeated. Finish Floor 1.' : 'Defeat the Bronze Gatekeeper to open this exit.'}</p>{progress.cleared.includes('floor-guardian') && <button onClick={finishAtExit}>Finish Floor</button>}</>}
-            {phase === 'explore' && routeVisible && <><small>THE FORK</small><h2>Choose a passage</h2><p><strong>North · safer passage</strong> — a raider carrying {northLootLabel} and a small purse.</p><p><strong>South · riskier treasury</strong> — a tougher Gateward carrying {southLootLabel} and more Drachmas.</p><span className="route-hint">Turn toward a branch and walk it. Both paths rejoin at Charon.</span></>}
-            {phase === 'battle' && <><small>R2B SIMULATION</small><h2>{currentEnemy?.name} · {(elapsed / 1000).toFixed(1)}s</h2>{acts.map(event => {
-              const src = event.source && 'combatantId' in event.source ? event.source : undefined;
-              return <div key={event.eventId}>{src?.combatantId === 'hoplite' ? 'Hoplite' : currentEnemy?.name} · {floorContent.inventoryRegistry.get(src?.definitionId ?? '')?.name ?? 'An item'}</div>;
-            })}</>}
-            {phase === 'shop' && <><small>CHARON’S MARKET</small><h2>One fixed offer</h2><p>{charonOffer.name} · {charonOffer.cost} Drachmas</p><p className="shop-balance">Your purse · {progress.drachmas} Drachmas</p>
-              {progress.purchases.includes(charonOffer.id) ? <p className="shop-closed">Offer sold · Charon does not restock.</p> :
-                <button disabled={progress.drachmas < charonOffer.cost} onClick={buyCharon}>Buy Bronze Aspis · {charonOffer.cost}</button>}
-              <button className="play-overlay-secondary" onClick={() => { changePhase('explore'); tell(''); }}>Leave Charon</button></>}
-            {phase === 'defeat' && <><small>THREAD FRAYED · {progress.threads} NODES REMAIN</small><h2>Defeat</h2><p>Returning to safe point {progress.checkpoint.x},{progress.checkpoint.y} with full HP. Cleared encounters, claimed loot and paid Drachmas remain.</p></>}
-            {phase === 'gameover' && <><small>NO THREAD NODES REMAIN</small><h2>Run ended</h2><p>Nothing from this run changes FPS saves. Start a fresh floor to try again.</p><button onClick={restart}>Restart Floor 1</button></>}
-            {phase === 'complete' && <><small>GUARDIAN DEFEATED · EXIT REACHED</small><h2>Floor 1 Complete</h2><p>The Bronze Gatekeeper’s seal is broken. This run is complete.</p><button onClick={restart}>Play Floor 1 again</button></>}
-            {phase === 'battle-problem' && <><small>NO THREAD LOST · HP RESTORED</small><h2>Battle stopped</h2><p>{message}</p><button onClick={retryBattle}>Retry battle</button><button className="play-overlay-secondary" onClick={returnFromBattleProblem}>Adjust build</button></>}
-          </div>}
         </div>
+        <div className="play-controls" aria-label="Labyrinth movement">
+          {motions.map(motion => <button key={motion} type="button" data-motion={motion.toLowerCase().replace(/ /g,'-')}
+            disabled={phase !== 'explore'} aria-label={motion} title={motion}
+            onPointerDown={event => {
+              if (phase !== 'explore') return;
+              event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); beginHold(motion);
+            }}
+            onPointerUp={() => stopHold()} onPointerCancel={() => stopHold()} onLostPointerCapture={() => stopHold()}
+            onClick={event => { if (event.detail === 0) move(motion); }}><span aria-hidden="true">{motionGlyph[motion]}</span></button>)}
+          {merchantVisible && <button type="button" className="play-interact" onClick={openCharon}>Talk · E</button>}
+          {exitVisible && progress.cleared.includes('floor-guardian') && <button type="button" className="play-interact" onClick={finishAtExit}>Exit · E</button>}
+        </div>
+        {contextVisible && <div className={`play-overlay${phase === 'battle' ? ' battle-overlay' : ''}`}>
+          {phase === 'start-kit' && <><small>PREPARE BEFORE THE FORK</small><h2>Choose starting gear</h2><p>The South treasury is winnable from a fresh run with its shield kit, but leaves little margin.</p>
+            <div className="play-start-kits">{floorStartKits.map(kit => {
+              const itemName = kit.item ? floorContent.inventoryRegistry.get(kit.item.definitionId)?.name ?? 'Gear' : 'Bronze Kopis only';
+              const itemTier = kit.item ? ` · ${tierLabel(kit.item.tier)}` : '';
+              return <button key={kit.id} type="button" data-start-kit={kit.id} onClick={() => chooseStartKit(kit.id)}>
+                <strong>{itemName}{itemTier}</strong><span>{kit.description}</span>
+              </button>;
+            })}</div>
+          </>}
+          {phase === 'explore' && fightVisible && <><small>VISIBLE ENCOUNTER</small><h2>{nextEnemy?.name}</h2><button onClick={fight}>Fight</button></>}
+          {phase === 'explore' && merchantVisible && <><small>CHARON’S CROSSING</small><h2>Charon the Ferryman</h2><p>One fixed offer · Drachmas only · no rerolls.</p><button onClick={openCharon}>Talk to Charon</button></>}
+          {phase === 'explore' && cacheVisible && <><small>FLOOR CACHE</small><h2>{(activeCache ?? standingCache)?.id === 'south-cache' ? 'Risk-route Drachmas' : 'Safe-route Drachmas'}</h2><p>A one-time floor cache. Backtracking cannot claim it twice.</p><button onClick={collectCache}>Collect Drachmas</button></>}
+          {phase === 'explore' && exitVisible && <><small>FLOOR EXIT</small><h2>{progress.cleared.includes('floor-guardian') ? 'The sealed descent' : 'Bronze seal intact'}</h2><p>{progress.cleared.includes('floor-guardian') ? 'The Gatekeeper is defeated. Finish Floor 1.' : 'Defeat the Bronze Gatekeeper to open this exit.'}</p>{progress.cleared.includes('floor-guardian') && <button onClick={finishAtExit}>Finish Floor</button>}</>}
+          {phase === 'explore' && routeVisible && <><small>THE FORK</small><h2>Choose a passage</h2><p><strong>North · safer passage</strong> — a raider carrying {northLootLabel} and a small purse.</p><p><strong>South · riskier treasury</strong> — a tougher Gateward carrying {southLootLabel} and more Drachmas.</p><span className="route-hint">Turn toward a branch and walk it. Both paths rejoin at Charon.</span></>}
+          {phase === 'battle' && <><small>R2B SIMULATION</small><h2>{currentEnemy?.name} · {(elapsed / 1000).toFixed(1)}s</h2>{acts.map(event => {
+            const src = event.source && 'combatantId' in event.source ? event.source : undefined;
+            return <div key={event.eventId}>{src?.combatantId === 'hoplite' ? 'Hoplite' : currentEnemy?.name} · {floorContent.inventoryRegistry.get(src?.definitionId ?? '')?.name ?? 'An item'}</div>;
+          })}</>}
+          {phase === 'shop' && <><small>CHARON’S MARKET</small><h2>One fixed offer</h2><p>{charonOffer.name} · {charonOffer.cost} Drachmas</p><p className="shop-balance">Your purse · {progress.drachmas} Drachmas</p>
+            {progress.purchases.includes(charonOffer.id) ? <p className="shop-closed">Offer sold · Charon does not restock.</p> :
+              <button disabled={progress.drachmas < charonOffer.cost} onClick={buyCharon}>Buy Bronze Aspis · {charonOffer.cost}</button>}
+            <button className="play-overlay-secondary" onClick={() => { changePhase('explore'); tell(''); }}>Leave Charon</button></>}
+          {phase === 'defeat' && <><small>THREAD FRAYED · {progress.threads} NODES REMAIN</small><h2>Defeat</h2><p>Returning to safe point {progress.checkpoint.x},{progress.checkpoint.y} with full HP. Cleared encounters, claimed loot and paid Drachmas remain.</p></>}
+          {phase === 'gameover' && <><small>NO THREAD NODES REMAIN</small><h2>Run ended</h2><p>Nothing from this run changes FPS saves. Start a fresh floor to try again.</p><button onClick={restart}>Restart Floor 1</button></>}
+          {phase === 'complete' && <><small>GUARDIAN DEFEATED · EXIT REACHED</small><h2>Floor 1 Complete</h2><p>The Bronze Gatekeeper’s seal is broken. This run is complete.</p><button onClick={restart}>Play Floor 1 again</button></>}
+          {phase === 'battle-problem' && <><small>NO THREAD LOST · HP RESTORED</small><h2>Battle stopped</h2><p>{message}</p><button onClick={retryBattle}>Retry battle</button><button className="play-overlay-secondary" onClick={returnFromBattleProblem}>Adjust build</button></>}
+        </div>}
         {phase === 'loot' && dropEncounter && <section className="play-loot-tray" aria-label={`Loot from ${dropEncounter.name}`}>
           <div className="play-loot-tray-heading"><div><small>ENEMY PACK · CHOOSE ONE</small><h2 ref={lootHeading} tabIndex={-1}>{chosenLoot ? 'Place item' : 'Loot'}</h2></div>
             <div className="play-loot-guarantee" aria-label={`Guaranteed reward: ${dropEncounter.rewardDrachmas} Drachmas`}><span aria-hidden="true">◈</span><strong>+{dropEncounter.rewardDrachmas}</strong><span>guaranteed Drachmas</span></div>
@@ -686,18 +698,6 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             </div>
           </>}
         </section>}
-        <div className="play-controls" aria-label="Labyrinth movement">
-          {motions.map(motion => <button key={motion} type="button" data-motion={motion.toLowerCase().replace(/ /g,'-')}
-            disabled={phase !== 'explore'} aria-label={motion} title={motion}
-            onPointerDown={event => {
-              if (phase !== 'explore') return;
-              event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); beginHold(motion);
-            }}
-            onPointerUp={() => stopHold()} onPointerCancel={() => stopHold()} onLostPointerCapture={() => stopHold()}
-            onClick={event => { if (event.detail === 0) move(motion); }}><span aria-hidden="true">{motionGlyph[motion]}</span></button>)}
-          {merchantVisible && <button type="button" className="play-interact" onClick={openCharon}>Talk · E</button>}
-          {exitVisible && progress.cleared.includes('floor-guardian') && <button type="button" className="play-interact" onClick={finishAtExit}>Exit · E</button>}
-        </div>
         <p className="play-status" role="status" aria-live="polite">{message}</p>
       </section>
       <aside className="play-enemy">
