@@ -1,4 +1,5 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { InventoryItemDefinition, ItemInstance, Rotation } from '../../../autobattler/inventory';
 import { content } from '../../../autobattler/run/play01';
 import { makeItemTooltipData } from '../itemTooltipData';
@@ -7,13 +8,64 @@ import { asset } from './World';
 
 const rarityNames: Record<string,string> = { common:'Common', uncommon:'Uncommon', rare:'Rare', epic:'Epic', mythic:'Mythic' };
 
-export function CompactItemInfo({definition, instance, rotation = 0, onClose, className}: {
+export function CompactItemInfo({definition, instance, rotation = 0, onClose, className, anchor, onPointerLeave}: {
   definition: InventoryItemDefinition;
   instance: ItemInstance;
   rotation?: Rotation;
   onClose?: () => void;
   className?: string;
+  anchor?: HTMLElement | null;
+  onPointerLeave?: (event: React.PointerEvent<HTMLElement>) => void;
 }) {
+  const cardRef=useRef<HTMLElement>(null);
+  const [position,setPosition]=useState<React.CSSProperties>({visibility:'hidden'});
+  useLayoutEffect(()=>{
+    const card=cardRef.current;
+    if(!card)return;
+    let frame=0;
+    const positionCard=()=>{
+      if(frame)cancelAnimationFrame(frame);
+      frame=requestAnimationFrame(()=>{
+        const element=cardRef.current;
+        if(!element)return;
+        const rect=element.getBoundingClientRect();
+        const width=document.documentElement.clientWidth||window.innerWidth;
+        const height=window.visualViewport?.height??window.innerHeight;
+        const margin=8;
+        const cardWidth=Math.min(rect.width,width-margin*2);
+        const cardHeight=Math.min(rect.height,height-margin*2);
+        const anchorRect=anchor?.getBoundingClientRect();
+        const centered=window.matchMedia('(hover: none), (pointer: coarse)').matches;
+        const left=centered||!anchorRect ? (width-cardWidth)/2 : Math.min(Math.max(anchorRect.left+(anchorRect.width-cardWidth)/2,margin),width-cardWidth-margin);
+        let top=(height-cardHeight)/2;
+        if(!centered&&anchorRect){
+          const below=anchorRect.bottom+7;
+          const above=anchorRect.top-cardHeight-7;
+          if(below+cardHeight<=height-margin)top=below;
+          else if(above>=margin)top=above;
+          else top=(height-cardHeight)/2;
+        }
+        top=Math.min(Math.max(top,margin),height-cardHeight-margin);
+        setPosition({position:'fixed',left,top,maxHeight:`${height-margin*2}px`,visibility:'visible'});
+      });
+    };
+    positionCard();
+    const observer=typeof ResizeObserver==='undefined'?undefined:new ResizeObserver(positionCard);
+    observer?.observe(card);
+    if(anchor)observer?.observe(anchor);
+    window.addEventListener('resize',positionCard);
+    window.addEventListener('scroll',positionCard,true);
+    window.visualViewport?.addEventListener('resize',positionCard);
+    window.visualViewport?.addEventListener('scroll',positionCard);
+    return()=>{
+      if(frame)cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('resize',positionCard);
+      window.removeEventListener('scroll',positionCard,true);
+      window.visualViewport?.removeEventListener('resize',positionCard);
+      window.visualViewport?.removeEventListener('scroll',positionCard);
+    };
+  },[anchor]);
   const tier = content.getBattleItem(definition.id)?.tiers.find(entry => entry.tier === instance.tier);
   if (!tier) return <aside className="play-item-info" role="status">Item details unavailable</aside>;
   const data = makeItemTooltipData(definition,tier,rotation);
@@ -29,7 +81,7 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
     ...data.effects,
     ...definition.affinities.map(affinity => `Affinity · ${affinity}`),
   ])].slice(0,2);
-  return <aside className={`play-item-info${className ? ` ${className}` : ''}`} role="region" aria-label={`${definition.name} item details`}>
+  const card=<aside ref={cardRef} style={position} onPointerLeave={onPointerLeave} className={`play-item-info play-item-info-portal${className ? ` ${className}` : ''}`} role="region" aria-label={`${definition.name} item details`}>
     {art ? <img src={asset(art)} alt="" draggable={false}/> : <span className="play-item-info-sigil" aria-hidden="true">◇</span>}
     <div className="play-item-info-body">
       <header><strong>{definition.name}</strong><button type="button" aria-label={`Close ${definition.name} details`} onClick={onClose}>×</button></header>
@@ -38,6 +90,7 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
       {effectLines.length > 0 && <ul>{effectLines.map((line,index) => <li key={`${index}-${line}`}>{line}</li>)}</ul>}
     </div>
   </aside>;
+  return typeof document==='undefined'?card:createPortal(card,document.body);
 }
 
 /** Compact trigger for non-grid item cards; info never activates the item action. */
@@ -50,12 +103,28 @@ export function ItemInfoPeek({definition, instance, rotation = 0, children, clas
 }) {
   const id = useId();
   const [open,setOpen] = useState(false);
-  const show = () => { window.dispatchEvent(new CustomEvent('motm:item-info-open',{detail:id})); setOpen(true); };
+  const wrapperRef=useRef<HTMLDivElement>(null);
+  const triggerRef=useRef<HTMLButtonElement>(null);
+  const returnFocusRef=useRef<HTMLElement|null>(null);
+  const pointerFocusRef=useRef(false);
+  const suppressNextFocusRef=useRef(false);
+  const show = (returnTarget?:HTMLElement) => {
+    if(returnTarget)returnFocusRef.current=returnTarget;
+    window.dispatchEvent(new CustomEvent('motm:item-info-open',{detail:id}));
+    setOpen(true);
+  };
+  const dismiss = (restoreFocus=false) => {
+    setOpen(false);
+    if(restoreFocus){
+      const target=returnFocusRef.current??triggerRef.current;
+      if(target){suppressNextFocusRef.current=true;window.setTimeout(()=>{target.focus({preventScroll:true});window.setTimeout(()=>{suppressNextFocusRef.current=false;},0);},0);}
+    }
+  };
   useEffect(() => {
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape'&&open) dismiss(true); };
     const outside = (event: PointerEvent) => {
       const target=event.target instanceof Element?event.target:undefined;
-      if(target?.closest(`[data-item-peek="${CSS.escape(id)}"] .play-item-info, [data-item-peek="${CSS.escape(id)}"] .play-item-info-trigger`))return;
+      if(target?.closest('.play-item-info, .play-item-info-trigger'))return;
       setOpen(false);
     };
     const sibling = (event: Event) => { if ((event as CustomEvent<string>).detail !== id) setOpen(false); };
@@ -65,13 +134,16 @@ export function ItemInfoPeek({definition, instance, rotation = 0, children, clas
     window.addEventListener('motm:item-info-open',sibling);
     window.addEventListener('motm:item-info-close-all',closeAll);
     return () => { window.removeEventListener('keydown',escape); window.removeEventListener('pointerdown',outside,true); window.removeEventListener('motm:item-info-open',sibling); window.removeEventListener('motm:item-info-close-all',closeAll); };
-  },[id]);
-  return <div className={`play-item-peek${className ? ` ${className}` : ''}`} data-item-peek={id}
+  },[id,open]);
+  return <div ref={wrapperRef} className={`play-item-peek${className ? ` ${className}` : ''}`} data-item-peek={id}
+    onPointerDown={event=>{const target=event.target instanceof Element?event.target:undefined;if(target?.closest('.play-item-info'))return;pointerFocusRef.current=true;window.setTimeout(()=>{pointerFocusRef.current=false;},120);if(event.pointerType==='mouse')returnFocusRef.current=document.activeElement instanceof HTMLElement?document.activeElement:null;}}
+    onPointerUp={event=>{const target=event.target instanceof Element?event.target:undefined;if(target?.closest('.play-item-info'))return;window.setTimeout(()=>{pointerFocusRef.current=false;},0);}}
     onPointerEnter={event=>{if(event.pointerType === 'mouse')show();}}
-    onPointerLeave={event=>{if(event.pointerType === 'mouse')setOpen(false);}}
-    onFocus={show} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setOpen(false);}}>
+    onPointerLeave={event=>{if(event.pointerType !== 'mouse')return;const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(target?.closest('.play-item-info'))return;setOpen(false);}}
+    onFocus={event=>{const target=event.target instanceof Element?event.target:undefined;if(target?.closest('.play-item-info')||target?.closest('.play-item-info-trigger'))return;if(suppressNextFocusRef.current){suppressNextFocusRef.current=false;event.stopPropagation();return;}if(!pointerFocusRef.current)show(event.target instanceof HTMLElement?event.target:undefined);}}
+    onBlur={event=>{const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(target?.closest('.play-item-info'))return;if(!event.currentTarget.contains(event.relatedTarget as Node|null))setOpen(false);}}>
     {children}
-    <button className="play-item-info-trigger" type="button" aria-label={`Item details: ${definition.name}`} aria-expanded={open} onClick={event=>{event.preventDefault();event.stopPropagation();show();}}>ⓘ</button>
-    {open && <CompactItemInfo definition={definition} instance={instance} rotation={rotation} onClose={()=>setOpen(false)}/>}
+    <button ref={triggerRef} className="play-item-info-trigger" type="button" aria-label={`Item details: ${definition.name}`} aria-expanded={open} onFocus={event=>{if(suppressNextFocusRef.current){suppressNextFocusRef.current=false;event.stopPropagation();return;}show(event.currentTarget);}} onClick={event=>{event.preventDefault();event.stopPropagation();show(event.currentTarget);}}>ⓘ</button>
+    {open && <CompactItemInfo definition={definition} instance={instance} rotation={rotation} anchor={wrapperRef.current} onPointerLeave={event=>{const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(!target||!wrapperRef.current?.contains(target))dismiss();}} onClose={()=>dismiss(true)}/>}
   </div>;
 }
