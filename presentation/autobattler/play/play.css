@@ -13,7 +13,7 @@
 .play-board .selected.has-item-art{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--item-rarity,#c7a769) 72%,#fff3d2);}
 .play-board .filled:not(.has-item-art){background:#70613c;}
 .play-board .selected:not(.has-item-art){background:#987d42;}
-.ab-item-board-art-layer{position:absolute;inset:0;z-index:1;pointer-events:none;}
+.ab-item-board-art-layer{position:absolute;inset:0;z-index:1;overflow:hidden;pointer-events:none;}
 .ab-item-board-art{position:absolute;overflow:hidden;pointer-events:none;}
 .ab-item-board-art img{position:absolute;display:block;max-width:none;max-height:none;object-fit:fill;image-rendering:pixelated;pointer-events:none;user-select:none;-webkit-user-drag:none;mask-repeat:no-repeat;mask-size:100% 100%;mask-mode:alpha;-webkit-mask-repeat:no-repeat;-webkit-mask-size:100% 100%;}
 .play-board-marker{position:absolute;z-index:3;top:2px;right:2px;width:10px;height:10px;border:1px solid #e6f2bd;background:rgba(160,203,107,.75);clip-path:polygon(50% 0,100% 100%,0 100%);filter:drop-shadow(0 0 3px rgba(185,232,122,.8));pointer-events:none;}
@@ -104,10 +104,15 @@
 .play-board button.play-loot-preview-cell{border:2px solid transparent;box-shadow:inset 0 0 0 1px #fff8}
 .play-board button.play-loot-preview-cell.valid{background-color:#62a34755!important;border-color:#bce891;box-shadow:inset 0 0 0 1px #d9f7b4}
 .play-board button.play-loot-preview-cell.invalid{background-color:#a63a3a4d!important;border-color:#ed8c7f;box-shadow:inset 0 0 0 1px #ffd0bd}
+.play-board button.play-drag-preview-cell{border:2px solid transparent;box-shadow:inset 0 0 0 1px #fff8}
+.play-board button.play-drag-preview-cell.valid{background-color:#62a34755!important;border-color:#bce891;box-shadow:inset 0 0 0 1px #d9f7b4}
+.play-board button.play-drag-preview-cell.invalid{background-color:#a63a3a4d!important;border-color:#ed8c7f;box-shadow:inset 0 0 0 1px #ffd0bd}
 .play-board button.drag-source{opacity:.48}.play-board button.drag-over{outline:3px solid #d9b967;outline-offset:-3px;background-color:#a98a4255!important}
 .play-board button[data-item-id]{touch-action:pan-y}.play-loot-options button[draggable]{touch-action:pan-y}
 .ab-item-board-art.loot-preview-art img{opacity:.62;filter:drop-shadow(0 0 2px #f4e3b4)}
 .ab-item-board-art.loot-preview-art.invalid img{opacity:.36;filter:sepia(.7) saturate(1.7) hue-rotate(300deg)}
+.ab-item-board-art.drag-preview-art img{opacity:.78;filter:drop-shadow(0 0 3px #f4e3b4)}
+.ab-item-board-art.drag-preview-art.invalid img{opacity:.38;filter:sepia(.7) saturate(1.7) hue-rotate(300deg)}
 @media(max-width:760px){.play-loot-tray{padding:8px}.play-loot-place-row{align-items:stretch;flex-direction:column}.play-loot-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.play-loot-actions button{min-width:0;margin:2px;min-height:44px}}
 @media(max-width:520px){.play-loot-tray-heading{align-items:flex-start}.play-loot-tray-heading h2{font-size:16px}.play-loot-tray .play-loot-options{max-height:32dvh;overflow:auto;gap:4px}.play-loot-tray .play-loot-options button{grid-template-columns:36px minmax(0,1fr);min-height:58px;padding:4px}.play-loot-tray .play-loot-options button>img,.play-loot-tray .play-loot-sigil{width:34px;height:42px}.play-loot-tray-footer{align-items:flex-end}.play-loot-tray-footer span{max-width:66%}.play-loot-tray-footer button{min-height:44px}.play-loot-place-row .play-loot-selected>img{width:38px;height:44px}.play-loot-touch-details{font-size:9px!important}}
 @media(max-width:760px){.play-loot-options{max-height:190px;grid-template-columns:repeat(2,minmax(0,1fr))}.play-loot-options button{grid-template-columns:42px minmax(0,1fr);min-height:64px}.play-loot-options button>img,.play-loot-sigil{width:40px;height:48px}}

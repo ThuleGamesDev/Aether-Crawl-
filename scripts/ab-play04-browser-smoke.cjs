@@ -7,7 +7,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const basePath = process.env.AB_PLAY04_BASE || '/';
 const base = `/${basePath.split('/').filter(Boolean).join('/')}${basePath === '/' ? '' : '/'}`;
 const outDir = process.env.AB_PLAY04_OUT_DIR || 'dist';
-const artifactRoot = path.resolve(process.env.AB_PLAY04_ARTIFACT_ROOT || 'docs/evidence/AB_PLAY05A1/browser',base === '/' ? 'root' : 'subpath');
+const artifactRoot = path.resolve(process.env.AB_PLAY04_ARTIFACT_ROOT || 'docs/evidence/AB_PLAY05A2/browser',base === '/' ? 'root' : 'subpath');
 const host = '127.0.0.1';
 const firstPort = Number(process.env.AB_PLAY04_PORT || 4487);
 const executablePath = process.env.CHROMIUM_PATH || chromium.executablePath();
@@ -143,9 +143,11 @@ async function rotateAndCheckInputScope(page) {
   const empty=page.locator('.play-pack .play-board button:not([data-item-id])').first();
   assert.equal(await empty.evaluate(element=>element.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}))),true,'Empty pack cells keep the normal context menu.');
   const kopis=page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first();
-  await kopis.dragTo(page.locator('.play-pack .play-board button[data-cell="5,4"]'));
+  await page.evaluate(()=>{window.__packDragPreviewSeen=false;document.addEventListener('dragover',()=>requestAnimationFrame(()=>{if(document.querySelector('.play-pack .ab-item-board-art.drag-preview-art'))window.__packDragPreviewSeen=true;}),true);});
+  await kopis.dragTo(page.locator('.play-pack .play-board button[data-cell="5,4"]'),{steps:40});
+  assert.equal(await page.evaluate(()=>window.__packDragPreviewSeen),true,'A rearranged item shows its full masked footprint while the pointer moves.');
   assert.equal(await page.locator('.play-pack .play-board button[data-cell="1,1"][data-item-id="bronze_kopis"]').count(),1,'Invalid pack drag leaves the original footprint in place.');
-  await kopis.dragTo(page.locator('.play-pack .play-board button[data-cell="4,2"]'));
+  await kopis.dragTo(page.locator('.play-pack .play-board button[data-cell="4,2"]'),{steps:40});
   await page.waitForFunction(()=>document.querySelectorAll('.play-pack .play-board button[data-item-id="bronze_kopis"]').length===2);
   assert.equal(await page.locator('.play-pack .play-board button[data-cell="4,2"][data-item-id="bronze_kopis"]').count(),1,'Pointer drag moves a placed item through the validated R1A Move command.');
   assert.equal(await page.locator('.play-pack .play-board button[data-cell="4,3"][data-item-id="bronze_kopis"]').count(),1,'Moved polyomino keeps its full footprint exactly once.');
@@ -186,11 +188,61 @@ async function collectLoot(page,itemName,rotation=0) {
   assert.ok(art.complete && art.width>0 && art.height>0,`${itemName} artwork is visible before selecting the item.`);
   if(itemName==='Bronze Xiphos'){
     await capture(page,'23-north-loot-tray-before-pack-click.png');
-    await option.dragTo(page.locator('.play-pack .play-board button[data-cell="5,4"]'),{sourcePosition:{x:100,y:48}});
+    await page.evaluate(()=>{
+      window.__dndTrace=[];
+      for(const type of ['dragstart','dragenter','dragover','drop','dragend']){
+        const record=event=>window.__dndTrace.push({type,phase:event.eventPhase,target:event.target?.closest?.('[data-cell],[data-loot-option]')?.getAttribute('data-cell')||event.target?.closest?.('[data-loot-option]')?.getAttribute('data-loot-option')||event.target?.tagName,types:[...(event.dataTransfer?.types||[])],defaultPrevented:event.defaultPrevented,disabled:event.target?.closest?.('[data-cell]')?.disabled});
+        document.addEventListener(type,record,true);document.addEventListener(type,record,false);
+      }
+      document.addEventListener('dragover',()=>requestAnimationFrame(()=>{const cell=document.querySelector('.play-pack .play-board [data-drag-preview]');window.__dndTrace.push({type:'preview',visible:Boolean(document.querySelector('.play-pack .ab-item-board-art.drag-preview-art')),status:cell?.getAttribute('data-drag-preview'),cell:cell?.getAttribute('data-cell')});}),true);
+    });
+    await option.dragTo(page.locator('.play-scene canvas'),{sourcePosition:{x:100,y:48},steps:8});
+    assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','Dropping outside the pack keeps the loot decision open.');
+    assert.ok(!(await page.locator('.play04').getAttribute('data-claimed')).includes(spec.encounter),'An outside drag cannot claim loot.');
+    assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${spec.id}"]`).count(),0,'An outside drag inserts no loot instance.');
+    await option.waitFor({state:'visible'});
+    const validCell=page.locator('.play-pack .play-board button[data-cell="0,0"]');
+    await page.evaluate(()=>{
+      window.__escapeDuringDrag=false;window.__escapeDefaultPrevented=false;
+      document.addEventListener('dragover',event=>{
+        if(window.__escapeDuringDrag||!event.target?.closest?.('.play-pack .play-board [data-cell]'))return;
+        requestAnimationFrame(()=>{
+          if(window.__escapeDuringDrag||!document.querySelector('.play-pack .play-board [data-drag-preview="valid"]'))return;
+          window.__escapeDuringDrag=true;
+          const keyEvent=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+          window.dispatchEvent(keyEvent);window.__escapeDefaultPrevented=keyEvent.defaultPrevented;
+        });
+      },false);
+    });
+    const cancelledDrag=option.dragTo(validCell,{sourcePosition:{x:100,y:48},steps:40});
+    await cancelledDrag;
+    assert.equal(await page.evaluate(()=>window.__escapeDuringDrag),true,'A real pointer drag reached the pack before cancellation.');
+    assert.equal(await page.evaluate(()=>window.__escapeDefaultPrevented),true,'Escape is handled while the pointer drag is active.');
+    assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','Escape cancels the live pointer drag without ending the encounter.');
+    assert.ok(!(await page.locator('.play04').getAttribute('data-claimed')).includes(spec.encounter),'Escape during drag keeps loot unclaimed.');
+    assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${spec.id}"]`).count(),0,'Escape during drag inserts no loot instance.');
+    assert.ok((await page.evaluate(()=>window.__dndTrace)).some(event=>event.type==='preview'&&event.status==='valid'),`The active drag renders a valid masked polyomino ghost before release: ${JSON.stringify(await page.evaluate(()=>window.__dndTrace.filter(event=>event.type==='preview')))}`);
+    if(!(await option.isVisible()))await tray.getByRole('button',{name:'Back',exact:true}).click();
+    await option.waitFor({state:'visible'});
+    const invalidLootDrag=option.dragTo(page.locator('.play-pack .play-board button[data-cell="5,4"]'),{sourcePosition:{x:100,y:48},steps:16});
+    await invalidLootDrag;
+    const dragTrace=await page.evaluate(()=>({events:window.__dndTrace,phase:document.querySelector('.play04')?.getAttribute('data-floor-phase'),lootButtons:[...document.querySelectorAll('.play-loot-tray button')].map(button=>button.textContent.trim()),cells:[...document.querySelectorAll('.play-pack .play-board button.drag-over')].map(button=>button.dataset.cell)}));
+    assert.ok(dragTrace.events.some(event=>event.type==='dragstart'&&event.types.includes('application/x-motm-loot-item')),'The loot choice starts a native pointer drag with its stable item ID.');
+    assert.ok(dragTrace.events.some(event=>event.type==='dragover'&&event.phase===3&&event.defaultPrevented),'The inventory explicitly accepts the item drop.');
+    assert.ok(dragTrace.events.some(event=>event.type==='drop'&&event.phase===3&&event.defaultPrevented),'The inventory receives the pointer drop.');
+    assert.ok(dragTrace.events.some(event=>event.type==='preview'&&event.visible),`The dragged loot shows a masked polyomino preview over the board: ${JSON.stringify(dragTrace.events)}`);
     assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','An out-of-bounds drag drop keeps the loot decision open.');
     assert.ok(!(await page.locator('.play04').getAttribute('data-claimed')).includes(spec.encounter),'An invalid drag cannot claim loot.');
     assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${spec.id}"]`).count(),0,'Invalid drag inserts no loot instance.');
     await tray.getByRole('button',{name:'Back',exact:true}).click();
+    await option.click();
+    await wait(100);
+    assert.equal(await tray.getByRole('heading',{name:'Place item'}).count(),1,`The pack button remains clickable after cancellation and invalid drop: ${await tray.innerText()}`);
+    await page.keyboard.press('Escape');
+    await option.waitFor({state:'visible'});
+    assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','Escape cancels placement without resolving the encounter.');
+    assert.ok(!(await page.locator('.play04').getAttribute('data-claimed')).includes(spec.encounter),'Escape preserves the unclaimed reward.');
+    assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${spec.id}"]`).count(),0,'Escape inserts no loot instance.');
     await option.click();
     await tray.getByRole('heading',{name:'Place item'}).waitFor({state:'visible'});
     assert.ok((await tray.locator('.play-loot-touch-details').innerText()).includes('Tier 3'),'Item stats are visible after selection for touch users.');
@@ -204,22 +256,30 @@ async function collectLoot(page,itemName,rotation=0) {
     await option.waitFor({state:'visible'});
     assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','Back to choices retains the source item.');
     await option.click();
+    await tray.getByRole('heading',{name:'Place item'}).waitFor({state:'visible'});
     const occupant=page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first();
-    const lootArt=page.locator('.play-pack .ab-item-board-art[data-item-id="north-xiphos-preview"]');
+    const lootArt=page.locator('.play-pack .ab-item-board-art.loot-preview-art');
     const kopisArt=page.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]');
     const originalKopisRotation=await kopisArt.getAttribute('data-rotation');
-    const waitForLootRotation=expected=>page.waitForFunction(value=>document.querySelector('.play-pack .ab-item-board-art[data-item-id="north-xiphos-preview"]')?.getAttribute('data-rotation')===value,expected);
+    const waitForLootRotation=async expected=>{
+      try { await page.waitForFunction(value=>document.querySelector('.play-pack .ab-item-board-art.loot-preview-art')?.getAttribute('data-rotation')===value,expected,{timeout:3_000}); }
+      catch { throw new Error(`Expected loot-art rotation ${expected}: ${JSON.stringify(await page.evaluate(()=>({art:[...document.querySelectorAll('.play-pack .ab-item-board-art')].map(node=>({id:node.dataset.itemId,rotation:node.dataset.rotation,className:node.className})),tray:document.querySelector('.play-loot-tray')?.innerText,status:document.querySelector('.play-status')?.innerText,phase:document.querySelector('.play04')?.dataset.floorPhase})))}`); }
+    };
+    await occupant.hover();
+    await page.locator('.play-pack .play-board [data-loot-preview]').first().waitFor({state:'visible'});
     await occupant.click();
     await tray.getByText('Does not fit here',{exact:true}).waitFor();
     assert.equal(await page.getByRole('button',{name:'Park inactive'}).count(),0,'An occupied tile rejects placement, rather than selecting the underlying item.');
+    const rotationCell=page.locator('.play-pack .play-board button[data-cell="0,0"]');
+    await rotationCell.hover();
     await page.keyboard.press('r');
     await waitForLootRotation('1');
-    await occupant.click({button:'right'});
+    await rotationCell.click({button:'right'});
     await waitForLootRotation('2');
     assert.equal(await kopisArt.getAttribute('data-rotation'),originalKopisRotation,'Both inputs rotate loot, never the underlying gear.');
-    await occupant.click({button:'right'});
+    await rotationCell.click({button:'right'});
     await waitForLootRotation('3');
-    await occupant.click({button:'right'});
+    await rotationCell.click({button:'right'});
     await waitForLootRotation('0');
     await tray.getByRole('button',{name:'Make room in pack'}).click();
     await occupant.click();
@@ -244,13 +304,14 @@ async function collectLoot(page,itemName,rotation=0) {
   if(itemName==='Bronze Xiphos')await capture(page,'25-valid-placement-preview.png');
   if(itemName==='Bronze Xiphos'){
     await tray.getByRole('button',{name:'Back',exact:true}).click();
-    await option.dragTo(target,{sourcePosition:{x:100,y:48}});
+    await option.dragTo(target,{sourcePosition:{x:100,y:48},steps:8});
   } else await target.click();
   await page.waitForFunction(id=>document.querySelectorAll(`.play-pack .play-board button[data-item-id="${id}"]`).length>0,spec.id,{timeout:5_000});
   assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${spec.id}"]`).count(),spec.cells,`${itemName} must occupy its full R1A footprint exactly once.`);
   assert.ok(await page.locator('.play-pack .play-board button[data-item-id]').count()>before,`${itemName} must be inserted into the pack.`);
   assert.equal(await page.locator('.play-pack .ab-item-board-art').count(),beforeArt+1,`${itemName} must render as one item illustration.`);
   assert.equal((await page.locator('.play04').getAttribute('data-claimed')).split(',').filter(id=>id===spec.encounter).length,1,'A successfully placed item resolves exactly one enemy choice.');
+  if(itemName==='Bronze Xiphos')await capture(page,'25b-pointer-loot-placed.png');
   if(itemName==='Bronze Xiphos'){
     await page.locator('.play-pack .play-staging button[data-staged-item-id="bronze_kopis"]').click();
     await page.locator('.play-pack .play-board button[data-cell="1,1"]').click();

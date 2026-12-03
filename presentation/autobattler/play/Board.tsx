@@ -4,6 +4,7 @@ import { occupiedCells, type Cell, type InventoryItemDefinition, type InventoryS
 import { ItemArtworkLayer, type BoardArtworkItem } from '../ItemArtworkLayer';
 import { makeInventoryBoardView, type BoardItemView } from '../inventoryPresentation';
 import { itemBoardArtworkPath } from '../itemArtwork';
+import { setTransparentDragImage } from './dragImage';
 
 const rarityTone: Record<string, string> = {
   common: '#b28a5d', uncommon: '#69aaa8', rare: '#aa83df', epic: '#df9550', mythic: '#e5c46e',
@@ -43,13 +44,15 @@ export function boardItemTooltip(item: BoardItemView): string {
   return inventoryItemTooltip(item.definition,item.instance,item.occupiedCells);
 }
 
-export function Board({state, selected, lootableInstanceIds, preview, onCell, onDragItem, onDropLoot, onRotate, onRotatePreview, onItemHover, onCellHover}: {
+export function Board({state, selected, lootableInstanceIds, preview, onCell, onDragItem, onDragItemEnd, onLootDragHover, onDropLoot, onRotate, onRotatePreview, onItemHover, onCellHover}: {
   state: InventoryState;
   selected?: string;
   lootableInstanceIds?: readonly string[];
-  preview?: {instance: ItemInstance; definition: InventoryItemDefinition; anchor: Cell; rotation: Rotation; valid: boolean};
+  preview?: {instance: ItemInstance; definition: InventoryItemDefinition; anchor: Cell; rotation: Rotation; valid: boolean; kind?: 'loot' | 'drag'};
   onCell?: (cell: Cell, id?: string) => void;
   onDragItem?: (instanceId: string) => void;
+  onDragItemEnd?: (instanceId: string) => void;
+  onLootDragHover?: (cell: Cell) => void;
   onDropLoot?: (sourceInstanceId: string, cell: Cell) => void;
   onRotate?: (id: string) => void;
   onRotatePreview?: () => void;
@@ -66,16 +69,18 @@ export function Board({state, selected, lootableInstanceIds, preview, onCell, on
   }));
   const previewOccupied = preview ? occupiedCells(preview.definition.footprint,preview.anchor,preview.rotation) : undefined;
   const previewCells = new Set(previewOccupied?.ok ? previewOccupied.value.map(cell => `${cell.x},${cell.y}`) : []);
-  const renderedArtwork: readonly BoardArtworkItem[] = preview && previewOccupied?.ok ? [...artworkItems,{
+  const previewInsideBoard = previewOccupied?.ok && previewOccupied.value.every(cell => cell.x >= 0 && cell.y >= 0 && cell.x < view.width && cell.y < view.height);
+  const renderedArtwork: readonly BoardArtworkItem[] = preview && previewInsideBoard ? [...artworkItems,{
     instanceId:`${preview.instance.instanceId}-preview`,
     assetId:preview.definition.iconAssetId ?? preview.definition.id,
     footprint:preview.definition.footprint,
     occupiedCells:previewOccupied.value,
     rotation:preview.rotation,
-    className:`loot-preview-art ${preview.valid?'valid':'invalid'}`,
+    className:`${preview.kind === 'drag' ? 'drag-preview-art' : 'loot-preview-art'} ${preview.valid?'valid':'invalid'}`,
   }] : artworkItems;
   const itemById = new Map(view.items.map(item => [item.instance.instanceId, item]));
   const suppressClick = useRef(false);
+  const suppressSourceClick = useRef(false);
   return <div className="play-board-wrap">
     <div className="play-board" style={{
       gridTemplateColumns:'repeat('+view.width+',minmax(0,1fr))',
@@ -101,22 +106,35 @@ export function Board({state, selected, lootableInstanceIds, preview, onCell, on
         const tone = item ? rarityTone[item.definition.rarity] ?? rarityTone.common : undefined;
         const previewed = previewCells.has(key);
         return <button key={i} draggable={Boolean(item && onCell)} data-cell={key} data-item-id={id} data-lootable={lootable ? 'true' : undefined}
-          data-loot-preview={previewed ? preview?.valid ? 'valid' : 'invalid' : undefined}
+          data-loot-preview={previewed && preview?.kind !== 'drag' ? preview?.valid ? 'valid' : 'invalid' : undefined}
+          data-drag-preview={previewed && preview?.kind === 'drag' ? preview?.valid ? 'valid' : 'invalid' : undefined}
           disabled={!onCell && !item}
           aria-disabled={!onCell || undefined}
           tabIndex={item ? 0 : undefined}
-          className={`${item ? (selected===id?'selected':'filled') : ''}${item && art?' has-item-art':''}${lootable?' lootable-source':''}${previewed?` play-loot-preview-cell ${preview?.valid?'valid':'invalid'}`:''}`}
+          className={`${item ? (selected===id?'selected':'filled') : ''}${item && art?' has-item-art':''}${lootable?' lootable-source':''}${previewed?` ${preview?.kind === 'drag' ? 'play-drag-preview-cell' : 'play-loot-preview-cell'} ${preview?.valid?'valid':'invalid'}`:''}`}
           style={tone ? {'--item-rarity':tone} as React.CSSProperties : undefined}
           aria-label={item ? `${item.definition.name}. ${tooltip}${lootable ? ' Lootable from this enemy.' : ''}` : `Cell ${x+1},${y+1} empty`}
           title={tooltip}
           data-tooltip={tooltip}
           data-tooltip-align={x >= Math.ceil(view.width/2) ? 'right' : 'left'}
-          onClick={() => {if(suppressClick.current){suppressClick.current=false;return;}onCell?.({x,y},id);}}
-          onDragStart={event=>{if(!id||!item||!onCell){event.preventDefault();return;}event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-motm-pack-item',id);onDragItem?.(id);event.currentTarget.classList.add('drag-source');}}
-          onDragEnd={event=>event.currentTarget.classList.remove('drag-source')}
-          onDragOver={event=>{if(event.dataTransfer.types.includes('application/x-motm-pack-item')||event.dataTransfer.types.includes('application/x-motm-loot-item')){event.preventDefault();event.dataTransfer.dropEffect='move';event.currentTarget.classList.add('drag-over');onCellHover?.({x,y});}}}
+          onClick={() => {if(suppressClick.current){suppressClick.current=false;return;}if(suppressSourceClick.current)return;onCell?.({x,y},id);}}
+          onDragStart={event=>{if(!id||!item||!onCell){event.preventDefault();return;}suppressSourceClick.current=true;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-motm-pack-item',id);setTransparentDragImage(event.dataTransfer);onDragItem?.(id);event.currentTarget.classList.add('drag-source');}}
+          onDragEnd={event=>{event.currentTarget.classList.remove('drag-source');if(id)onDragItemEnd?.(id);window.setTimeout(()=>{suppressSourceClick.current=false;},0);}}
+          onDragOver={event=>{
+            const packItem=event.dataTransfer.types.includes('application/x-motm-pack-item');
+            const lootType='application/x-motm-loot-item';
+            const lootItem=event.dataTransfer.types.includes(lootType);
+            if(packItem||lootItem){
+              event.preventDefault();
+              event.dataTransfer.dropEffect=lootItem?'copy':'move';
+              event.currentTarget.classList.add('drag-over');
+              const cell={x,y};
+              if(lootItem)onLootDragHover?.(cell);
+              else onCellHover?.(cell);
+            }
+          }}
           onDragLeave={event=>event.currentTarget.classList.remove('drag-over')}
-          onDrop={event=>{const packItem=event.dataTransfer.getData('application/x-motm-pack-item');const lootItem=event.dataTransfer.getData('application/x-motm-loot-item');if(!packItem&&!lootItem)return;event.preventDefault();event.currentTarget.classList.remove('drag-over');suppressClick.current=true;if(lootItem)onDropLoot?.(lootItem,{x,y});else onCell?.({x,y},undefined);}}
+          onDrop={event=>{const packItem=event.dataTransfer.getData('application/x-motm-pack-item');const lootItem=event.dataTransfer.getData('application/x-motm-loot-item');if(!packItem&&!lootItem)return;event.preventDefault();event.currentTarget.classList.remove('drag-over');suppressClick.current=true;window.requestAnimationFrame(()=>{suppressClick.current=false;});if(lootItem)onDropLoot?.(lootItem,{x,y});else onCell?.({x,y},undefined);}}
           onPointerEnter={() => {onItemHover?.(id);onCellHover?.({x,y});}}
           onPointerLeave={() => {onItemHover?.(undefined);onCellHover?.(undefined);}}
           onFocus={() => onCellHover?.({x,y})}
