@@ -295,3 +295,10 @@
   .play04 .play-layout{grid-template-columns:minmax(0,29fr) minmax(0,42fr) minmax(0,29fr);gap:8px;padding-top:10px}
   .play04 .play-pack,.play04 .play-enemy{padding:8px}
 }
+
+/* Keep loot artwork and its separate info target within short landscape screens. */
+@media (orientation:landscape) and (max-height:520px) and (max-width:1000px){
+  .play04 .play-loot-tray .play-loot-options .play-loot-peek>button:first-child{grid-template-columns:36px minmax(0,1fr);min-height:48px;padding:3px}
+  .play04 .play-loot-tray .play-loot-options .play-loot-peek>button:first-child>img{width:34px;height:42px}
+  .play04 .play-loot-tray .play-loot-options .play-item-info-trigger{display:inline-grid;grid-template-columns:none;min-width:44px;min-height:44px}
+}
