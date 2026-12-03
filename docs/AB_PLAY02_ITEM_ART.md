@@ -1,5 +1,7 @@
 # AB-PLAY02 — Polyomino Item Art
 
+> Historical implementation record. The original sprites on this page were replaced by [ChatGPT ImageGen artwork](evidence/AB_IMAGEGEN_ITEMS/report.md). Do not run the original drawing script against the active assets.
+
 The playable inventory now uses one transparent item sprite per placed item. Sprites are authored at **128 pixels per canonical inventory cell**, so their canvas sizes match their zero-rotation R1A footprints exactly. Board placement, rotation, occupied cells, collision, and L-shape holes continue to come from the validated R1A inventory geometry.
 
 | Item | Canonical footprint | PNG canvas | Source and composition |
