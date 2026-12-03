@@ -215,3 +215,68 @@
 @media(max-width:1100px){.play04 .play-layout{grid-template-columns:minmax(0,27fr) minmax(0,46fr) minmax(0,27fr);gap:9px}.play04 header.play04-header{gap:10px}}
 @media(max-width:900px){.play04 .play-layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:9px}.play04 .play-center{grid-column:1/-1;grid-row:1}.play04 .play-pack{order:2}.play04 .play-enemy{grid-column:auto;order:3}.play04 .play-scene canvas{max-height:none}}
 @media(max-width:520px){.play04{padding:8px}.play04 .play-layout{grid-template-columns:minmax(0,1fr);gap:6px}.play04 .play-center{grid-column:auto;grid-row:1}.play04 .play-pack{grid-column:1;order:2;padding:6px}.play04 .play-enemy{grid-column:1;order:3;padding:6px}.play04 .play-pack .play-board{max-width:420px}.play04 .play-enemy .play-board{max-width:420px}.play04 .play-overlay{font-size:12px}.play04 .play-overlay p{font-size:11px}.play04 .play-map{max-width:none}}
+
+/* AB-MOBILE-LANDSCAPE · short-screen phone layout, without changing desktop or portrait flow. */
+@media (orientation:landscape) and (max-height:520px) and (min-width:560px) and (max-width:1000px){
+  .play04{
+    box-sizing:border-box;min-height:100dvh;height:auto;
+    padding: max(5px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+  }
+  .play04 header.play04-header{align-items:center;gap:8px;padding-bottom:5px}
+  .play04-header>div:first-child{min-width:0}
+  .play04-header>div:first-child>small{font-size:9px;line-height:1.1;letter-spacing:.1em}
+  .play04-header h1{margin:2px 0;font-size:clamp(17px,2.5vw,25px);line-height:1.05}
+  .play04-header>div:first-child p{display:none}
+  .play04-header-actions{flex-direction:row;align-items:center;gap:6px}
+  .play04-header-actions>button{min-height:44px;padding:5px 8px;white-space:nowrap}
+  .thread-track{gap:3px;padding:5px 6px;font-size:10px}
+  .thread-track-label{display:none}
+  .thread-node{font-size:16px}
+  .play04 .play-layout{grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);align-items:start;gap:8px;padding-top:7px}
+  .play04 .play-center{grid-column:1;grid-row:1;min-width:0}
+  .play04 .play-pack{grid-column:2;grid-row:1;order:0;min-width:0;padding:7px}
+  .play04 .play-enemy{grid-column:1/-1;grid-row:2;order:0;min-width:0;padding:8px}
+  .play04 .play-scene{min-width:0}
+  .play04 .play-scene canvas{width:100%;height:auto;max-height:52dvh;object-fit:contain;object-position:center;}
+  .play04 .play-controls{flex-wrap:wrap;justify-content:center;gap:5px;margin:6px 0 2px}
+  .play04 .play-controls button{box-sizing:border-box;width:44px;height:44px;min-height:44px;flex:0 0 44px}
+  .play04 .play-controls .play-interact{flex:1 1 auto;width:auto;min-width:76px;min-height:44px}
+  .play04 .play-pack .play-portrait{display:inline-block;width:36px;height:36px;vertical-align:middle}
+  .play04 .play-pack h2{display:inline-block;margin:0 0 0 5px;vertical-align:middle;font-size:17px}
+  .play04 .play-pack .play-hero-stats{min-height:44px;padding:4px 7px}
+  .play04 .play-pack hr{margin:6px 0}
+  .play04 .play-pack h3,.play04 .play-enemy h3{margin:5px 0;font-size:15px}
+  .play04 .play-pack .play-board{width:100%;max-width:min(100%, max(264px,calc((100dvh - 110px) * 1.2)))}
+  .play04 .play-pack .play-staging{margin-top:5px;padding:5px}
+  .play04 .play-enemy .play-board{max-width:min(100%,560px)}
+  .play04 .play-map{max-width:560px}
+  .play04 .play-overlay{margin-top:5px;padding:7px 9px}
+  .play04 .play-overlay h2{font-size:17px}
+  .play04 .play-overlay p{font-size:11px}
+  .play04 .play-start-kits{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .play04 .play-start-kits button{padding:5px;font-size:11px}
+  .play04 .play-start-kits button span{font-size:10px}
+  .play04[data-floor-phase="start-kit"] .play-scene canvas{max-height:30dvh}
+  .play04:is([data-floor-phase="start-kit"],[data-floor-phase="battle"],[data-floor-phase="loot"]) .play-controls{display:none}
+  .play04[data-floor-phase="loot"] .play-scene canvas{max-height:37dvh}
+  .play04 .play-loot-tray{margin-top:6px;padding:7px}
+  .play04 .play-loot-tray .play-loot-options{max-height:30dvh;overflow:auto}
+  .play04 .play-status{font-size:11px}
+}
+
+/* During combat, a wide-enough landscape phone can read both live item boards. */
+@media (orientation:landscape) and (max-height:520px) and (min-width:700px) and (max-width:1000px){
+  .play04[data-floor-phase="battle"] .play-layout{grid-template-columns:minmax(0,27fr) minmax(0,46fr) minmax(0,27fr)}
+  .play04[data-floor-phase="battle"] .play-pack{grid-column:1;grid-row:1}
+  .play04[data-floor-phase="battle"] .play-center{grid-column:2;grid-row:1}
+  .play04[data-floor-phase="battle"] .play-enemy{grid-column:3;grid-row:1}
+  .play04[data-floor-phase="battle"] .play-enemy .play-resources{font-size:10px;flex-wrap:wrap}
+}
+
+/* Mid-sized touch tablets have space for three columns without tiny inventory cells. */
+@media (orientation:landscape) and (pointer:coarse) and (min-height:521px) and (min-width:920px) and (max-width:1180px){
+  .play04{padding: max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+  .play04 header.play04-header{padding-bottom:8px}
+  .play04 .play-layout{grid-template-columns:minmax(0,29fr) minmax(0,42fr) minmax(0,29fr);gap:8px;padding-top:10px}
+  .play04 .play-pack,.play04 .play-enemy{padding:8px}
+}
