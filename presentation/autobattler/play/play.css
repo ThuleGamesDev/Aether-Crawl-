@@ -434,7 +434,7 @@
  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="world"] .play-pack .play-board,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="world"] .play-enemy .play-board{width:min(100%,calc((100dvh - 230px)*1.2))}
  .play04[data-floor-phase="battle"] .play-layout:is([data-compact-view="pack"],[data-compact-view="enemy-build"]){display:block}
  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="pack"]>.play-center,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="pack"]>.play-enemy,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"]>.play-pack,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"]>.play-center{display:none}
- .play04[data-floor-phase="battle"] .play-layout:is([data-compact-view="pack"],[data-compact-view="enemy-build"]) .play-board{width:min(220px,calc((100dvh - 150px)*1.2))}
+ .play04[data-floor-phase="battle"] .play-layout:is([data-compact-view="pack"],[data-compact-view="enemy-build"]) .play-board{width:min(220px,calc((100dvh - 160px)*1.2))}
  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-enemy-reserve{display:block}
 }
 @media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
@@ -462,4 +462,7 @@
  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-opponent>h2{position:absolute;left:235px;top:18px}
  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-opponent>strong{position:absolute;left:235px;top:36px}
  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-opponent>h3{position:absolute;left:235px;top:55px}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="pack"] .play-hero-stats{min-height:36px;padding:2px}
 }
