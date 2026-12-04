@@ -1,6 +1,6 @@
 import { TileType } from '../../types';
 import { applyCommand, createInventoryState, type Cell, type InventoryItemDefinition, type InventoryState, type ItemInstance, type Rotation } from '../inventory';
-import { ContentRegistry, R2B_FIXTURE_CONTENT_INPUT } from '../content';
+import { ContentRegistry, R2B_FIXTURE_CONTENT_INPUT, type BattleItemDefinition, type BattleItemTier } from '../content';
 import { createBattleSpec, createDefaultBaseCombatantStats, resolveCombatantSnapshot } from '../build';
 import { simulateBattle, type BattleResult } from '../combat';
 import { starter } from './play01';
@@ -23,36 +23,61 @@ export const EXPEDITION_RESOURCE_RULES = Object.freeze({
   maxManaMilli: 12_000,
   manaRegenerationPerSecondMilli: 3_000,
 });
+export const EXPEDITION_CRITICAL_RULES = Object.freeze({
+  criticalStrikes: Object.freeze({ maximumChanceBps: 5_000, baseDamageMultiplierBps: 15_000 }),
+});
 const expeditionDefinitionById = new Map(R2B_FIXTURE_CONTENT_INPUT.inventoryDefinitions.map(definition => [definition.id, definition]));
+const EXPEDITION_ATTACK_STYLES: Readonly<Record<string, 'melee'|'ranged'|'spell'>> = Object.freeze({
+  bronze_xiphos: 'melee', dory: 'melee', bronze_kopis: 'melee',
+  thunderstone: 'melee', titans_hammer: 'melee', venom_fang: 'melee', bloodletting_kopis: 'melee',
+  ember_wand: 'spell', hephaestus_ember: 'spell',
+});
 const expeditionBattleItems = R2B_FIXTURE_CONTENT_INPUT.battleItems.map(item => {
   const definition = expeditionDefinitionById.get(item.definitionId);
   if (!definition) return item;
+  const attackStyle = EXPEDITION_ATTACK_STYLES[item.definitionId];
   return {
     ...item,
     tiers: item.tiers.map(tier => {
+      const withAttackStyle = attackStyle ? { ...tier, attackStyle } : tier;
       if (definition.id === 'cinder_charm' && tier.cooldownMs !== undefined) {
-        return { ...tier, initialDelayMs: 1_000, cooldownMs: tier.cooldownMs - 800 };
+        return { ...withAttackStyle, initialDelayMs: 1_000, cooldownMs: tier.cooldownMs - 800 };
       }
       if (definition.id === 'ember_wand' && tier.cooldownMs !== undefined) {
-        return {...tier, initialDelayMs: 650, cooldownMs: tier.cooldownMs - 500, staminaCostMilli: 0, manaCostMilli: tier.staminaCostMilli || 5_000,
+        return {...withAttackStyle, initialDelayMs: 650, cooldownMs: tier.cooldownMs - 500, staminaCostMilli: 0, manaCostMilli: tier.staminaCostMilli || 5_000,
           effects: tier.effects.map(effect => effect.action.type === 'damage' && 'amountMilli' in effect.action ? {...effect, action: {...effect.action, amountMilli: effect.action.amountMilli + 2_000}} : effect)};
       }
       if (definition.kind === 'spell' && tier.cooldownMs !== undefined) {
-        return { ...tier, staminaCostMilli: 0, manaCostMilli: tier.staminaCostMilli || 5_000 };
+        return { ...withAttackStyle, staminaCostMilli: 0, manaCostMilli: tier.staminaCostMilli || 5_000 };
       }
       if ((definition.kind === 'weapon' || definition.kind === 'shield') && tier.cooldownMs !== undefined &&
           (tier.staminaCostMilli ?? 0) === 0) {
-        return { ...tier, staminaCostMilli: definition.kind === 'shield' ? 4_000 : 3_000 };
+        return { ...withAttackStyle, staminaCostMilli: definition.kind === 'shield' ? 4_000 : 3_000 };
       }
-      return tier;
+      return withAttackStyle;
     }),
   };
 });
+
+/** The FPS catalog already contains a real Hunting Bow and transparent game asset.
+ *  This R1A/R2B entry makes that same item available as optional Expedition loot. */
+const labyrinthBowDefinition: InventoryItemDefinition = {
+  id: 'labyrinth_bow', name: 'Hunting Bow', kind: 'weapon', rarity: 'uncommon', affinities: ['nature'],
+  iconAssetId: 'labyrinth_bow', footprint: [{x:0,y:0},{x:0,y:1},{x:0,y:2}],
+};
+const labyrinthBowBattleItem: BattleItemDefinition = {
+  definitionId: 'labyrinth_bow',
+  tiers: Array.from({length:5},(_,index): BattleItemTier => ({
+    tier:index+1, attackStyle:'ranged', cooldownMs:3_200-index*100, initialDelayMs:700, staminaCostMilli:4_000,
+    effects:[{id:'arrow-shot',trigger:'onActivate',action:{type:'damage',target:'opponent',damageType:'physical',amountMilli:10_000+index*2_000}}],
+  })),
+};
 export const floorContent = value(ContentRegistry.create({
   ...R2B_FIXTURE_CONTENT_INPUT,
-  battleItems: expeditionBattleItems,
-  contentVersion: `${R2B_FIXTURE_CONTENT_INPUT.contentVersion}-play04-starter-balance-v2`,
-  ruleset: { ...R2B_FIXTURE_CONTENT_INPUT.ruleset, ...EXPEDITION_RESOURCE_RULES, minotaurIntervention: MINOTAUR_EXPEDITION_RULES },
+  inventoryDefinitions: [...R2B_FIXTURE_CONTENT_INPUT.inventoryDefinitions,labyrinthBowDefinition],
+  battleItems: [...expeditionBattleItems,labyrinthBowBattleItem],
+  contentVersion: `${R2B_FIXTURE_CONTENT_INPUT.contentVersion}-play04-starter-balance-v2-play05b4-ranged-crit-v1`,
+  ruleset: { ...R2B_FIXTURE_CONTENT_INPUT.ruleset, ...EXPEDITION_RESOURCE_RULES, ...EXPEDITION_CRITICAL_RULES, minotaurIntervention: MINOTAUR_EXPEDITION_RULES },
 }));
 export const FLOOR_WIDTH = 15;
 export const FLOOR_HEIGHT = 11;
@@ -117,8 +142,8 @@ export interface FloorEncounter {
 
 export const floorEncounters: readonly FloorEncounter[] = [
   { id: 'north-raider', name: 'Labyrinth Raider', sprite: 'labyrinth_raider', x: 5, y: 3, hp: 24_000,
-    inventory: enemyBoard('north-raider', [{ definitionId: 'bronze_kopis', anchor: { x: 1, y: 1 } }],[{definitionId:'bronze_xiphos',tier:3}]),
-    lootableInstanceIds: ['north-raider-1','north-raider-reserve-1'], excludedScriptRewards: ['8 Drachmas are guaranteed currency, not item loot.', 'North cache is a separate one-time pickup.'],
+    inventory: enemyBoard('north-raider', [{ definitionId: 'bronze_kopis', anchor: { x: 1, y: 1 } }],[{definitionId:'bronze_xiphos',tier:3},{definitionId:'labyrinth_bow',tier:1}]),
+    lootableInstanceIds: ['north-raider-1','north-raider-reserve-1','north-raider-reserve-2'], excludedScriptRewards: ['8 Drachmas are guaranteed currency, not item loot.', 'North cache is a separate one-time pickup.'],
     rewardDrachmas: 8, route: 'safe' },
   { id: 'south-gateward', name: 'Bronze Gateward', sprite: 'bronze_gateward', x: 5, y: 7, hp: 64_000,
     inventory: enemyBoard('south-gateward', [
@@ -151,6 +176,7 @@ export interface EnemyLootOption {
 
 const preservedHeroLootIds: Readonly<Record<string,string>> = {
   'north-raider:north-raider-reserve-1':'north-xiphos',
+  'north-raider:north-raider-reserve-2':'north-bow',
   'south-gateward:south-gateward-reserve-1':'south-fang',
   'vault-plunderer:vault-plunderer-reserve-1':'vault-flask',
 };

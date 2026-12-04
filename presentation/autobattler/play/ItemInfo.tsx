@@ -8,7 +8,7 @@ import { asset } from './World';
 
 const rarityNames: Record<string,string> = { common:'Common', uncommon:'Uncommon', rare:'Rare', epic:'Epic', mythic:'Mythic' };
 
-export function CompactItemInfo({definition, instance, rotation = 0, onClose, className, anchor, onPointerLeave}: {
+export function CompactItemInfo({definition, instance, rotation = 0, onClose, className, anchor, onPointerLeave, attackDamageBonusMilli = 0}: {
   definition: InventoryItemDefinition;
   instance: ItemInstance;
   rotation?: Rotation;
@@ -16,6 +16,7 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
   className?: string;
   anchor?: HTMLElement | null;
   onPointerLeave?: (event: React.PointerEvent<HTMLElement>) => void;
+  attackDamageBonusMilli?: number;
 }) {
   const cardRef=useRef<HTMLElement>(null);
   const [position,setPosition]=useState<React.CSSProperties>({visibility:'hidden'});
@@ -75,7 +76,7 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
   },[anchor]);
   const tier = floorContent.getBattleItem(definition.id)?.tiers.find(entry => entry.tier === instance.tier);
   if (!tier) return <aside className="play-item-info" role="status">Item details unavailable</aside>;
-  const data = makeItemTooltipData(definition,tier,rotation);
+  const data = makeItemTooltipData(definition,tier,rotation,attackDamageBonusMilli > 0 ? {effectiveAttackDamageBonusMilli:attackDamageBonusMilli} : undefined);
   const art = itemBoardArtworkPath(definition.iconAssetId ?? definition.id);
   const stats = [
     data.damage && ['Damage',`${data.damage}${data.damageType ? ` ${data.damageType}` : ''}`],
@@ -93,7 +94,7 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
     {art ? <img src={asset(art)} alt="" draggable={false}/> : <span className="play-item-info-sigil" aria-hidden="true">◇</span>}
     <div className="play-item-info-body">
       <header><strong>{definition.name}</strong><button type="button" aria-label={`Close ${definition.name} details`} onClick={onClose}>×</button></header>
-      <div className="play-item-info-meta"><span className={`rarity-${definition.rarity}`}>{rarityNames[definition.rarity] ?? definition.rarity}</span><span>Tier {data.tier}</span><span>{data.shape}</span></div>
+      <div className="play-item-info-meta"><span className={`rarity-${definition.rarity}`}>{rarityNames[definition.rarity] ?? definition.rarity}</span><span>Tier {data.tier}</span><span>{data.shape}</span>{tier.attackStyle && <span>{tier.attackStyle==='ranged'?'Ranged':tier.attackStyle==='melee'?'Melee':'Spell'}</span>}</div>
       {stats.length > 0 && <dl>{stats.map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
       {effectLines.length > 0 && <ul>{effectLines.map((line,index) => <li key={`${index}-${line}`}>{line}</li>)}</ul>}
     </div>
@@ -102,12 +103,13 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
 }
 
 /** Compact trigger for non-grid item cards; info never activates the item action. */
-export function ItemInfoPeek({definition, instance, rotation = 0, children, className}: {
+export function ItemInfoPeek({definition, instance, rotation = 0, children, className, attackDamageBonusMilli = 0}: {
   definition: InventoryItemDefinition;
   instance: ItemInstance;
   rotation?: Rotation;
   children: React.ReactNode;
   className?: string;
+  attackDamageBonusMilli?: number;
 }) {
   const id = useId();
   const [open,setOpen] = useState(false);
@@ -157,6 +159,6 @@ export function ItemInfoPeek({definition, instance, rotation = 0, children, clas
     onBlur={event=>{const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(target?.closest('.play-item-info'))return;if(!event.currentTarget.contains(event.relatedTarget as Node|null))setOpen(false);}}>
     {children}
     <button ref={triggerRef} className="play-item-info-trigger" type="button" aria-label={`Item details: ${definition.name}`} aria-expanded={open} onFocus={event=>{if(suppressNextFocusRef.current){suppressNextFocusRef.current=false;event.stopPropagation();return;}show(event.currentTarget);}} onClick={event=>{event.preventDefault();event.stopPropagation();show(event.currentTarget);}}>ⓘ</button>
-    {open && <CompactItemInfo definition={definition} instance={instance} rotation={rotation} className={className === 'play-charon-peek' ? 'charon-info' : undefined} anchor={className === 'play-charon-peek' ? wrapperRef.current?.closest<HTMLElement>('.play-overlay') : wrapperRef.current} onPointerLeave={event=>{const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(!target||!wrapperRef.current?.contains(target))dismiss();}} onClose={()=>dismiss(true)}/>}
+    {open && <CompactItemInfo definition={definition} instance={instance} rotation={rotation} attackDamageBonusMilli={attackDamageBonusMilli} className={className === 'play-charon-peek' ? 'charon-info' : undefined} anchor={className === 'play-charon-peek' ? wrapperRef.current?.closest<HTMLElement>('.play-overlay') : wrapperRef.current} onPointerLeave={event=>{const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(!target||!wrapperRef.current?.contains(target))dismiss();}} onClose={()=>dismiss(true)}/>}
   </div>;
 }

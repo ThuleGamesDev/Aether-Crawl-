@@ -16,19 +16,27 @@ describe('AB-PLAY05B2 world combat effects', () => {
   it('uses causal parent/root links for poison, never a same-time status coincidence', () => {
     const tick = event('poison-tick','statusTick',1000,{targetCombatantId:'enemy',data:{status:'poison'}});
     const linked = event('linked-damage','damage',1000,{targetCombatantId:'enemy',source:{combatantId:'hero',itemInstanceId:'fang',definitionId:'venom_fang'},rootEventId:tick.eventId,parentEventId:tick.eventId,data:{damageType:'physical',effectiveHpDamageMilli:4000,armorAbsorbedMilli:0}});
-    const coincidentButUnrelated = event('other-damage','damage',1000,{targetCombatantId:'enemy',source:{combatantId:'hero',itemInstanceId:'kopis',definitionId:'bronze_kopis'},rootEventId:'other-root',parentEventId:'activation',data:{damageType:'physical',effectiveHpDamageMilli:6000,armorAbsorbedMilli:0}});
+    const coincidentButUnrelated = event('other-damage','damage',1000,{targetCombatantId:'enemy',source:{combatantId:'hero',itemInstanceId:'kopis',definitionId:'bronze_kopis'},rootEventId:'other-root',parentEventId:'activation',data:{damageType:'physical',attackStyle:'melee',effectiveHpDamageMilli:6000,armorAbsorbedMilli:0}});
     const cues = deriveCombatVfx([tick,linked,coincidentButUnrelated]);
     expect(cues.map(cue => [cue.event.eventId,cue.kind])).toEqual([['linked-damage','poison'],['other-damage','slash']]);
   });
 
   it('renders one truthful cue per hit for melee, spell and a fully absorbed block', () => {
     const events = [
-      event('slash','damage',100,{targetCombatantId:'enemy',source:{combatantId:'hero',itemInstanceId:'kopis',definitionId:'bronze_kopis'},data:{damageType:'physical',effectiveHpDamageMilli:5000,armorAbsorbedMilli:0}}),
-      event('spell','damage',200,{targetCombatantId:'enemy',source:{combatantId:'hero',itemInstanceId:'oracle',definitionId:'oracle_relic'},data:{damageType:'magic',effectiveHpDamageMilli:7000,armorAbsorbedMilli:0}}),
+      event('slash','damage',100,{targetCombatantId:'enemy',source:{combatantId:'hero',itemInstanceId:'kopis',definitionId:'bronze_kopis'},data:{damageType:'physical',attackStyle:'melee',effectiveHpDamageMilli:5000,armorAbsorbedMilli:0}}),
+      event('spell','damage',200,{targetCombatantId:'enemy',source:{combatantId:'hero',itemInstanceId:'oracle',definitionId:'ember_wand'},data:{damageType:'magic',attackStyle:'spell',effectiveHpDamageMilli:7000,armorAbsorbedMilli:0}}),
       event('block','damage',300,{targetCombatantId:'hero',source:{combatantId:'enemy',itemInstanceId:'aspis',definitionId:'bronze_aspis'},data:{damageType:'physical',effectiveHpDamageMilli:0,armorAbsorbedMilli:8000}}),
     ];
     expect(deriveCombatVfx(events).map(cue => [cue.event.eventId,cue.kind,cue.asset])).toEqual([
       ['slash','slash','bronze_impact.png'],['spell','spell','oracle_spark.png'],['block','block','bronze_impact.png'],
+    ]);
+  });
+
+  it('shows an actual ranged projectile and a readable critical cue only from explicit attack facts', () => {
+    const ranged = event('arrow','damage',400,{targetCombatantId:'enemy',source:{combatantId:'stormcaller',itemInstanceId:'north-bow',definitionId:'labyrinth_bow'},data:{damageType:'physical',attackStyle:'ranged',criticalHit:true,criticalChanceBps:3000,criticalMultiplierBps:15000,criticalDamageBonusMilli:1000,effectiveHpDamageMilli:9000,armorAbsorbedMilli:0}});
+    const magicWithoutSpellMetadata = event('spark','damage',500,{targetCombatantId:'enemy',source:{combatantId:'stormcaller',itemInstanceId:'conduit',definitionId:'zeus_conduit'},data:{damageType:'magic',effectiveHpDamageMilli:1000,armorAbsorbedMilli:0}});
+    expect(deriveCombatVfx([ranged,magicWithoutSpellMetadata]).map(cue=>[cue.kind,cue.projectile,cue.label])).toEqual([
+      ['ranged',true,'CRIT · ARROW · −9 HP'],['hit',undefined,'HIT · −1 HP'],
     ]);
   });
 

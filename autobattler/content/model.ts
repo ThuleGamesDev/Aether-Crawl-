@@ -13,6 +13,8 @@ export const R2B_CONTENT_VERSION = 'ab-r2b-dynamic-fixtures-v1';
 export const R2B_RULESET_VERSION = 'ab-r2b-dynamic-rules-v1';
 
 export type DamageType = 'physical' | 'magic' | 'true';
+/** Delivery semantics are authored independently from damage type. */
+export type AttackStyle = 'melee' | 'ranged' | 'spell';
 export type ActionTarget = 'self' | 'opponent';
 export type EffectTrigger =
   | 'battleStart' | 'onActivate' | 'onOwnHit' | 'onDamageDealt' | 'onDamageTaken'
@@ -157,6 +159,8 @@ export interface PassiveBonuses {
 
 export interface BattleItemTier {
   readonly tier: number;
+  /** Optional R2B attack metadata; omitted legacy tiers retain their serialized identity. */
+  readonly attackStyle?: AttackStyle;
   readonly cooldownMs?: number;
   readonly initialDelayMs?: number;
   readonly staminaCostMilli?: number;
@@ -194,6 +198,8 @@ export interface BattleRuleset {
   readonly statusDefinitions?: readonly BattleStatusDefinition[];
   /** Opt-in environmental intervention. When present it replaces Wrath scheduling for this ruleset. */
   readonly minotaurIntervention?: MinotaurInterventionRules;
+  /** Optional deterministic critical-hit policy, enabled only by an explicit R2B ruleset. */
+  readonly criticalStrikes?: Readonly<{ maximumChanceBps: number; baseDamageMultiplierBps: number }>;
 }
 
 export interface MinotaurInterventionRules {
@@ -228,6 +234,13 @@ export interface BaseCombatantStats {
   /** Optional Expedition-only flat hit bonuses; omitted callers retain existing snapshots and behavior. */
   readonly physicalDamageBonusMilli?: number;
   readonly magicDamageBonusMilli?: number;
+  /** Expedition-only direct attack bonuses, selected by explicit attackStyle metadata. */
+  readonly meleeDamageBonusMilli?: number;
+  readonly rangedDamageBonusMilli?: number;
+  readonly spellDamageBonusMilli?: number;
+  readonly criticalChanceBps?: number;
+  /** Flat extra critical damage, in fixed-point milli-units. */
+  readonly criticalDamageBonusMilli?: number;
 }
 
 export interface CombatantBuildInput {
@@ -240,6 +253,7 @@ export interface ResolvedBattleItem {
   readonly instanceId: string;
   readonly definitionId: string;
   readonly tier: number;
+  readonly attackStyle?: AttackStyle;
   readonly placement: Readonly<{ anchor: Cell; rotation: Rotation }>;
   readonly passiveBonuses: PassiveBonuses;
   /** Absent only for a passive item. */

@@ -54,9 +54,12 @@ describe('AB-PLAY hero XP and attribute progression', () => {
     const baselines=['hoplite','stormcaller','pyromancer'] as const;
     const derived=baselines.map(heroId=>deriveExpeditionStats(createHeroProgress(heroId),floorContent.ruleset));
     expect(derived.map(stats=>[stats.maxHpMilli,stats.maxStaminaMilli])).toEqual([[64_000,60_000],[61_000,57_000],[62_000,58_000]]);
-    expect(derived.map(stats=>[stats.physicalDamageBonusMilli,stats.magicDamageBonusMilli])).toEqual([[1_000,0],[0,0],[0,1_000]]);
+    expect(derived.map(stats=>[stats.meleeDamageBonusMilli,stats.rangedDamageBonusMilli,stats.spellDamageBonusMilli,stats.criticalChanceBps,stats.criticalDamageBonusMilli]))
+      .toEqual([[1_000,0,0,0,1_000],[0,1_000,0,1_250,0],[0,0,1_000,0,0]]);
     const leveled:HeroProgress={...createHeroProgress('hoplite'),attributes:{...createHeroProgress('hoplite').attributes,strength:15,intelligence:15,vitality:11}};
-    expect(deriveExpeditionStats(leveled,floorContent.ruleset)).toMatchObject({maxHpMilli:65_000,maxStaminaMilli:61_000,physicalDamageBonusMilli:2_000,magicDamageBonusMilli:2_000});
+    expect(deriveExpeditionStats(leveled,floorContent.ruleset)).toMatchObject({
+      maxHpMilli:65_000,maxStaminaMilli:61_000,meleeDamageBonusMilli:2_000,spellDamageBonusMilli:2_000,criticalChanceBps:0,criticalDamageBonusMilli:2_000,
+    });
 
     const snapshot=(heroId:'hoplite'|'stormcaller'|'pyromancer',progress=createHeroProgress(heroId))=>{
       const result=resolveCombatantSnapshot({combatantId:heroId,inventory:createHeroStartBoard(heroId),baseStats:expeditionBaseStats(progress,floorContent.ruleset)},floorContent);

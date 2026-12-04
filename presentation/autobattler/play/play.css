@@ -39,6 +39,7 @@
 .play-charon-peek>.play-item-info,.play-loot-peek>.play-item-info,.play-loot-selected-peek>.play-item-info,.play-staging-peek>.play-item-info,.play-enemy-reserve-peek>.play-item-info{top:auto;bottom:calc(100% + 5px)}
 .play-item-info{position:absolute;z-index:30;left:0;top:calc(100% + 6px);display:grid;grid-template-columns:58px minmax(0,1fr);gap:9px;width:min(310px,calc(100vw - 28px));box-sizing:border-box;padding:9px;background:#111a16f5;border:1px solid #bda36e;box-shadow:0 5px 18px #000c;color:#f4e7c9;text-align:left;font:12px/1.3 Georgia,serif;pointer-events:auto}
 .play-item-info-portal{position:fixed!important;z-index:10000;margin:0;transform:none;pointer-events:auto}
+body:has(.play-board-wrap.play-pack-drag-active)>.play-item-info-portal.hover-card{pointer-events:none}
 .play-item-info>img,.play-item-info-sigil{width:56px;height:64px;object-fit:contain;image-rendering:pixelated;align-self:start}.play-item-info-sigil{display:grid;place-items:center;color:#dfc37e;font-size:26px}.play-item-info-body{min-width:0}.play-item-info header{display:flex;align-items:flex-start;justify-content:space-between;gap:5px;border:0;padding:0}.play-item-info header strong{color:#f2d99e;font-size:14px}.play-item-info header button{min-width:30px;min-height:30px;padding:0;font-size:18px;line-height:1}.play-item-info-meta{display:flex;flex-wrap:wrap;gap:5px;margin:3px 0 6px;color:#d7c9a9;font:10px/1.2 ui-monospace,monospace}.play-item-info-meta span{padding:2px 4px;border:1px solid #76694d}.play-item-info-meta .rarity-common{color:#d7c9a9}.play-item-info-meta .rarity-uncommon{color:#8bc9ba}.play-item-info-meta .rarity-rare{color:#c0a0f1}.play-item-info-meta .rarity-epic{color:#f0ad66}.play-item-info-meta .rarity-mythic{color:#f3d372}.play-item-info dl{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 5px}.play-item-info dl div{display:grid;gap:1px;min-width:48px;padding:3px 5px;background:#242b22;border:1px solid #514a38}.play-item-info dt{font:9px/1.1 ui-monospace,monospace;color:#c4b791}.play-item-info dd{margin:0;font:bold 11px/1.2 ui-monospace,monospace;color:#fff0c8}.play-item-info ul{margin:4px 0;padding-left:15px;color:#e5d8bb}.play-item-info li+li{margin-top:2px}.play-item-info-body>small{display:block;margin-top:4px;color:#d7bd7b;font:9px/1.2 ui-monospace,monospace}
 .play-board-wrap>.play-item-info{left:4px;top:calc(100% + 4px)}.play-board-info-trigger{display:none!important}.play-board-wrap>.play-item-info.hover-card{pointer-events:none}.play-board-wrap>.play-item-info.hover-card header button{visibility:hidden}
 .play-board-touch-info-list{display:none}
@@ -67,7 +68,11 @@
 .play-world-vfx-cue img{display:block;width:clamp(40px,6.5vw,76px);height:clamp(40px,6.5vw,76px);object-fit:contain;image-rendering:pixelated}
 .play-world-vfx-cue.slash img{transform:rotate(-24deg)}
 .play-world-vfx-cue.block img{padding:3px;border:2px solid #f2d38c;border-radius:50%;background:#151a1699}
-.play-world-vfx-cue span{max-width:min(240px,70vw);padding:3px 6px;background:#111913e8;border:1px solid #c4a266;color:#ffe5ae;font:bold 10px/1.1 ui-monospace,monospace;text-align:center;white-space:nowrap;text-shadow:0 1px 2px #000}
+.play-world-vfx-cue .play-vfx-label{max-width:min(240px,70vw);padding:3px 6px;background:#111913e8;border:1px solid #c4a266;color:#ffe5ae;font:bold 10px/1.1 ui-monospace,monospace;text-align:center;white-space:nowrap;text-shadow:0 1px 2px #000}
+.play-world-vfx-cue .play-arrow-projectile{position:absolute;z-index:3;left:50%;top:40%;display:block;width:44px;height:28px;padding:0;border:0;background-repeat:no-repeat;background-size:256px 320px;background-position:-156px -108px;image-rendering:pixelated;filter:drop-shadow(0 0 4px #ffdc7d) drop-shadow(0 1px 2px #111);pointer-events:none}
+.play-world-vfx-cue.to-enemy .play-arrow-projectile{animation:play-arrow-to-enemy 620ms cubic-bezier(.2,.55,.3,1) both}
+.play-world-vfx-cue.to-hero .play-arrow-projectile{animation:play-arrow-to-hero 620ms cubic-bezier(.2,.55,.3,1) both}
+.play-world-vfx-cue.critical .play-vfx-label{border-width:2px;border-color:#f1d26f;color:#fff1bd;letter-spacing:.04em}
 .play-world-vfx-cue.is-final{animation:none;opacity:1;scale:1}
 .play-world-vfx-cue.to-hero span{border-color:#d27d69;color:#ffd0c1}.play-world-vfx-cue.poison span{border-color:#8ebc70;color:#dff4b9}.play-world-vfx-cue.spell span{border-color:#7ed0dc;color:#d0f5ff}
 .play-minotaur-cue{position:absolute;z-index:5;top:50%;left:50%;display:flex;align-items:center;gap:9px;max-width:min(84%,360px);padding:8px 12px;transform:translate(-50%,-50%);pointer-events:none;border:2px solid #c5a15a;background:#151a16ed;color:#ffe5ae;box-shadow:0 3px 12px #000b;font-family:ui-monospace,monospace;text-shadow:0 1px 2px #000}
@@ -77,9 +82,16 @@
 .play-minotaur-cue.active .play-minotaur-mark{border-color:#d57956}
 .play-minotaur-copy{display:grid;gap:3px;min-width:0}.play-minotaur-copy strong{font-size:12px;letter-spacing:.04em}.play-minotaur-copy small{font-size:10px;line-height:1.3;color:#e1d0aa}
 @keyframes play-vfx-hit{0%{opacity:0;scale:.48}12%{opacity:1;scale:1.08}35%{opacity:1;scale:1}78%{opacity:1}100%{opacity:0;scale:1.18}}
+@keyframes play-arrow-to-enemy{0%{opacity:0;transform:translate(-50%,112px) rotate(-90deg) scale(1.15)}18%{opacity:1}82%{opacity:1}100%{opacity:0;transform:translate(-50%,-54px) rotate(-90deg) scale(.72)}}
+@keyframes play-arrow-to-hero{0%{opacity:0;transform:translate(-50%,-68px) rotate(90deg) scale(.72)}18%{opacity:1}82%{opacity:1}100%{opacity:0;transform:translate(-50%,74px) rotate(90deg) scale(1.15)}}
+@media(max-height:520px){
+  .play-world-vfx:has(.play-world-vfx-cue.ranged){z-index:6}
+  @keyframes play-arrow-to-enemy{0%{opacity:0;transform:translate(-50%,-15px) rotate(-90deg) scale(1.15)}18%{opacity:1}82%{opacity:1}100%{opacity:0;transform:translate(-50%,-80px) rotate(-90deg) scale(.72)}}
+  @keyframes play-arrow-to-hero{0%{opacity:0;transform:translate(-50%,-40px) rotate(90deg) scale(.72)}18%{opacity:1}82%{opacity:1}100%{opacity:0;transform:translate(-50%,12px) rotate(90deg) scale(1.15)}}
+}
 @media(max-width:520px){.play-world-vfx-cue{min-width:45px}.play-world-vfx-cue img{width:48px;height:48px}.play-world-vfx-cue span{font-size:9px}}
 @media(max-width:520px){.play-minotaur-cue{max-width:90%;gap:6px;padding:6px 8px}.play-minotaur-mark{width:34px;height:34px}.play-minotaur-copy strong{font-size:10px}.play-minotaur-copy small{font-size:9px}}
-@media(prefers-reduced-motion:reduce){.play-world-vfx-cue{animation:none;opacity:1;scale:1}}
+@media(prefers-reduced-motion:reduce){.play-world-vfx-cue{animation:none;opacity:1;scale:1}.play-world-vfx-cue .play-arrow-projectile{animation:none;opacity:1;transform:translate(-50%,0) rotate(-90deg)}}
 @keyframes play-cue-arrive{0%{opacity:0;transform:translateY(4px)}12%{opacity:1;transform:none}75%{opacity:1}100%{opacity:.35}}
 @media (hover:none),(pointer:coarse){.play-touch-rotate{display:inline-flex;margin-top:8px;min-height:44px;align-items:center;justify-content:center}.play-selected-detail{font-size:13px}}
 @media(max-width:760px){.play-cues{right:5px;top:5px;max-width:58%}.play-cues>div{font-size:10px;padding:4px 6px}.play-controls{gap:6px}.play-controls button{width:50px;height:48px}}
@@ -315,6 +327,7 @@
   .play04 .play-loot-tray .play-loot-options .play-loot-peek>button:first-child{grid-template-columns:36px minmax(0,1fr);min-height:48px;padding:3px}
   .play04 .play-loot-tray .play-loot-options .play-loot-peek>button:first-child>img{width:34px;height:42px}
   .play04 .play-loot-tray .play-loot-options .play-item-info-trigger{display:inline-grid;grid-template-columns:none;min-width:44px;min-height:44px}
+  .play04[data-floor-phase="loot"] .play-loot-options{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
 }
 
 /* Compact views keep navigation, inventory and map explicitly selectable. */
@@ -684,6 +697,22 @@
     display:flex;align-items:center;gap:4px;min-width:0;font-size:11px
   }
   .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-enemy-reserve-peek>div:first-child>span{display:grid;gap:2px}
+  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-enemy-reserve{margin:0;padding:2px}
+  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-enemy-reserve>small{margin-bottom:2px}
+  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-enemy-reserve>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}
+  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-enemy-reserve>div>div{gap:2px;padding:2px;min-height:44px}
+  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-enemy-reserve img{width:22px;height:32px}
+  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-enemy-reserve-peek>.play-item-info-trigger{min-width:44px;min-height:44px}
+}
+
+/* Three Raider choices still fit beside the pack on short landscape screens. */
+@media (orientation:landscape) and (max-height:520px) and (max-width:1000px){
+  .play04[data-floor-phase="loot"] .play-loot-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .play04[data-floor-phase="loot"] .play-loot-tray-heading>div:first-child>small{display:none}
+  .play04[data-floor-phase="loot"] .play-loot-tray-heading h2{font-size:14px;margin:0}
+  .play04[data-floor-phase="loot"] .play-loot-guarantee{gap:3px;padding:2px 4px;font-size:9px}
+  .play04[data-floor-phase="loot"] .play-loot-guarantee>span:last-child{display:none}
+  .play04[data-floor-phase="loot"] .play-loot-guarantee>span:first-child,.play04[data-floor-phase="loot"] .play-loot-guarantee strong{font-size:12px}
 }
 
 .play-start-kit-title{display:flex;align-items:center;gap:4px}

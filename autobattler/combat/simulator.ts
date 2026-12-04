@@ -1,6 +1,6 @@
 import {
   BASIS_POINT_SCALE, R2A_RULESET_VERSION, R2B_RULESET_VERSION, canonicalJson, compareStableIds, deepFreeze,
-  type ActionTarget, type BattleCondition, type BattleEffect, type BattleSpec, type BattleStatusDefinition, type BattleStatusId,
+  type ActionTarget, type AttackStyle, type BattleCondition, type BattleEffect, type BattleSpec, type BattleStatusDefinition, type BattleStatusId,
   type CombatAction, type CombatantSnapshot, type LegacyCombatAction, type R2BCombatAction, type ResolvedBattleItem,
   type ValidationResult,
 } from '../content/model';
@@ -117,6 +117,8 @@ interface PendingAction {
   readonly rootEventId: string;
   readonly parentEventId: string;
   readonly randomKey: string;
+  /** Present only for direct, explicit Expedition attacks emitted by activation effects. */
+  readonly attackStyle?: AttackStyle;
 }
 
 interface R2BCandidate {
@@ -139,6 +141,10 @@ interface R2BExtraActivationRequest {
 interface DamageIntent extends PendingAction {
   readonly action: Extract<CombatAction, { type: 'damage' }>;
   readonly amountMilli: number;
+  readonly criticalChanceBps?: number;
+  readonly criticalHit?: boolean;
+  readonly criticalMultiplierBps?: number;
+  readonly criticalDamageBonusMilli?: number;
 }
 
 interface HealIntent extends PendingAction {
@@ -1449,6 +1455,9 @@ class BattleEngine {
       this.fail('INVALID_RUNTIME_STATE', 'A reaction action could not resolve its target.', source);
       return undefined;
     }
+    const attackStyle = action.type === 'damage' && action.target === 'opponent' &&
+      candidate.effect.trigger === 'onActivate' && candidate.fact.kind === 'activation'
+      ? candidate.listener.attackStyle : undefined;
     return {
       actorId: candidate.ownerId,
       targetId: target,
@@ -1461,6 +1470,7 @@ class BattleEngine {
         'r2b-reaction-action', this.spec.seed, candidate.fact.rootEventId,
         candidate.ownerId, candidate.listener.instanceId, candidate.effect.id, candidate.fact.eventId,
       ]),
+      ...(attackStyle && { attackStyle }),
     };
   }
 
@@ -1759,9 +1769,11 @@ class BattleEngine {
       const action = pending.action;
       switch (action.type) {
         case 'damage': {
-          const amount = this.resolveDamageAmount(action, pending.randomKey, pending.source);
-          if (amount === undefined) return [];
-          damageIntents.push({ ...pending, action, amountMilli: amount, phase });
+          const baseAmount = this.resolveDamageAmount(action, pending.randomKey, pending.source);
+          if (baseAmount === undefined) return [];
+          const critical = this.applyCriticalHit(pending, baseAmount);
+          if (!critical) return [];
+          damageIntents.push({ ...pending, action, ...critical, phase });
           break;
         }
         case 'heal':
@@ -1861,7 +1873,8 @@ class BattleEngine {
         const event = this.emit({
           phase, type: 'damage', source: hit.intent.source, targetCombatantId: targetId,
           rootEventId: hit.intent.rootEventId, parentEventId: hit.intent.parentEventId,
-          tags: [hit.intent.action.damageType, ...(hit.intent.action.allowReactions === false ? ['no-reactions'] : [])],
+          tags: [hit.intent.action.damageType, ...(hit.intent.attackStyle ? [hit.intent.attackStyle] : []),
+            ...(hit.intent.criticalHit ? ['critical'] : []), ...(hit.intent.action.allowReactions === false ? ['no-reactions'] : [])],
           data: {
             damageType: hit.intent.action.damageType,
             rawAmountMilli: hit.intent.amountMilli,
@@ -1871,6 +1884,15 @@ class BattleEngine {
             overkillMilli: hit.overkillMilli,
             hpAfterBatchMilli: actor.hpMilli,
             allowReactions: hit.intent.action.allowReactions !== false && !('systemId' in hit.intent.source),
+            ...(hit.intent.attackStyle && {
+              attackStyle: hit.intent.attackStyle,
+              criticalHit: hit.intent.criticalHit === true,
+              criticalChanceBps: hit.intent.criticalChanceBps ?? 0,
+              ...(hit.intent.criticalHit && {
+                criticalMultiplierBps: hit.intent.criticalMultiplierBps ?? 0,
+                criticalDamageBonusMilli: hit.intent.criticalDamageBonusMilli ?? 0,
+              }),
+            }),
           },
         });
         if (event) emitted.push({
@@ -2020,6 +2042,38 @@ class BattleEngine {
       return undefined;
     }
     return amount;
+  }
+
+  private applyCriticalHit(
+    pending: PendingAction, baseAmountMilli: number,
+  ): Pick<DamageIntent, 'amountMilli'|'criticalChanceBps'|'criticalHit'|'criticalMultiplierBps'|'criticalDamageBonusMilli'> | undefined {
+    const rules = this.rules.criticalStrikes;
+    // DEX critical chance is a ranged-attack rule in this Expedition pass.
+    // Explicit melee and spell hits remain direct damage, but do not roll crits.
+    if (!rules || pending.attackStyle !== 'ranged') return { amountMilli: baseAmountMilli };
+    const actor = this.actorById.get(pending.actorId);
+    if (!actor) {
+      this.fail('INVALID_RUNTIME_STATE', 'A typed attack has no source combatant.', pending.source);
+      return undefined;
+    }
+    const chanceBps = Math.min(rules.maximumChanceBps, actor.snapshot.baseStats.criticalChanceBps ?? 0);
+    if (baseAmountMilli <= 0 || chanceBps <= 0) return { amountMilli: baseAmountMilli, criticalChanceBps: chanceBps, criticalHit: false };
+    const rootKey = this.randomRootKeys.get(pending.rootEventId) ?? pending.rootEventId;
+    const itemId = 'itemInstanceId' in pending.source ? pending.source.itemInstanceId ?? '' : '';
+    const effectId = 'effectId' in pending.source ? pending.source.effectId ?? '' : '';
+    const criticalKey = JSON.stringify(['expedition-critical-hit', rootKey, pending.actorId, itemId, effectId]);
+    const rollBps = keyedRandomInclusive(this.spec.seed, criticalKey, 0, BASIS_POINT_SCALE - 1);
+    if (rollBps >= chanceBps) return { amountMilli: baseAmountMilli, criticalChanceBps: chanceBps, criticalHit: false };
+    const criticalDamageBonusMilli = actor.snapshot.baseStats.criticalDamageBonusMilli ?? 0;
+    const amplified = (BigInt(baseAmountMilli) * BigInt(rules.baseDamageMultiplierBps)) / BigInt(BASIS_POINT_SCALE) + BigInt(criticalDamageBonusMilli);
+    if (amplified > BigInt(Number.MAX_SAFE_INTEGER)) {
+      this.fail('ARITHMETIC_OVERFLOW', 'Critical damage exceeded the safe fixed-point range.', pending.source);
+      return undefined;
+    }
+    return {
+      amountMilli: Number(amplified), criticalChanceBps: chanceBps, criticalHit: true,
+      criticalMultiplierBps: rules.baseDamageMultiplierBps, criticalDamageBonusMilli,
+    };
   }
 
   private applyArmor(pending: PendingAction, amountMilli: number, phase: 'primary' | 'reaction'): void {

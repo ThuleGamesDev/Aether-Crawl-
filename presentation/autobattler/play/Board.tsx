@@ -42,18 +42,20 @@ export function inventoryItemTooltip(definition: InventoryItemDefinition, instan
   const tier = floorContent.getBattleItem(definition.id)?.tiers.find(entry => entry.tier === instance.tier);
   const cost = tier?.manaCostMilli !== undefined ? ` · Mana ${tier.manaCostMilli / 1000}`
     : tier?.staminaCostMilli ? ` · Stamina ${tier.staminaCostMilli / 1000}` : '';
-  return `${definition.name} · ${definition.rarity} ${definition.kind} · ${width}×${height} · Tier ${instance.tier}${cost}: ${effectSummary(definition.id,instance.tier)}`;
+  const attack = tier?.attackStyle ? ` · ${tier.attackStyle.toUpperCase()} attack` : '';
+  return `${definition.name} · ${definition.rarity} ${definition.kind} · ${width}×${height} · Tier ${instance.tier}${attack}${cost}: ${effectSummary(definition.id,instance.tier)}`;
 }
 
 export function boardItemTooltip(item: BoardItemView): string {
   return inventoryItemTooltip(item.definition,item.instance,item.occupiedCells);
 }
 
-export function Board({state, selected, lootableInstanceIds, combatCues, preview, onCell, onDragItem, onDragItemEnd, onLootDragHover, onDropPackItem, onDropLoot, onRotate, onRotatePreview, onItemHover, onCellHover}: {
+export function Board({state, selected, lootableInstanceIds, combatCues, attackDamageBonuses, preview, onCell, onDragItem, onDragItemEnd, onLootDragHover, onDropPackItem, onDropLoot, onRotate, onRotatePreview, onItemHover, onCellHover}: {
   state: InventoryState;
   selected?: string;
   lootableInstanceIds?: readonly string[];
   combatCues?: ReadonlyMap<string, ItemCombatCue>;
+  attackDamageBonuses?: Partial<Record<'melee'|'ranged'|'spell',number>>;
   preview?: {instance: ItemInstance; definition: InventoryItemDefinition; anchor: Cell; rotation: Rotation; valid: boolean; kind?: 'loot' | 'drag'};
   onCell?: (cell: Cell, id?: string) => void;
   onDragItem?: (instanceId: string) => void;
@@ -127,6 +129,8 @@ export function Board({state, selected, lootableInstanceIds, combatCues, preview
   const previewItemInfo = (id:string) => {setHoverPeekId(id);window.dispatchEvent(new CustomEvent('motm:item-info-open',{detail:id}));};
   const peekId = openPeekId ?? hoverPeekId;
   const peekItem = view.items.find(item => item.instance.instanceId === peekId);
+  const peekAttackStyle = peekItem && floorContent.getBattleItem(peekItem.definition.id)?.tiers.find(entry=>entry.tier===peekItem.instance.tier)?.attackStyle;
+  const peekAttackBonus = peekAttackStyle ? attackDamageBonuses?.[peekAttackStyle] ?? 0 : 0;
   const infoItem = peekItem ?? view.items.find(item => item.instance.instanceId === selected) ?? view.items[0];
   const peekAnchor=peekId ? wrapRef.current?.querySelector<HTMLElement>(`button[data-item-id="${CSS.escape(peekId)}"]`)??null : null;
   return <div ref={wrapRef} className="play-board-wrap" onPointerLeave={event=>{const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(target?.closest('.play-item-info'))return;if(!(event.relatedTarget instanceof Node)||!event.currentTarget.contains(event.relatedTarget))setHoverPeekId(undefined);}}>
@@ -171,8 +175,8 @@ export function Board({state, selected, lootableInstanceIds, combatCues, preview
           style={tone ? {'--item-rarity':tone} as React.CSSProperties : undefined}
           aria-label={item ? `${item.definition.name}. ${tooltip}${combatLabel}${lootable ? ' Lootable from this enemy.' : ''}` : `Cell ${x+1},${y+1} empty`}
           onClick={() => {clearPointerFocus();if(suppressClick.current){suppressClick.current=false;return;}if(suppressSourceClick.current)return;onCell?.({x,y},id);}}
-          onDragStart={event=>{if(!id||!item||!onCell){event.preventDefault();return;}closeInfo();suppressSourceClick.current=true;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-motm-pack-item',id);setTransparentDragImage(event.dataTransfer);onDragItem?.(id);event.currentTarget.classList.add('drag-source');}}
-          onDragEnd={event=>{event.currentTarget.classList.remove('drag-source');if(id)onDragItemEnd?.(id);window.setTimeout(()=>{suppressSourceClick.current=false;},0);}}
+          onDragStart={event=>{if(!id||!item||!onCell){event.preventDefault();return;}closeInfo();wrapRef.current?.classList.add('play-pack-drag-active');suppressSourceClick.current=true;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-motm-pack-item',id);setTransparentDragImage(event.dataTransfer);onDragItem?.(id);event.currentTarget.classList.add('drag-source');}}
+          onDragEnd={event=>{event.currentTarget.classList.remove('drag-source');wrapRef.current?.classList.remove('play-pack-drag-active');if(id)onDragItemEnd?.(id);window.setTimeout(()=>{suppressSourceClick.current=false;},0);}}
           onDragOver={event=>{
             const packItem=event.dataTransfer.types.includes('application/x-motm-pack-item');
             const lootType='application/x-motm-loot-item';
@@ -227,7 +231,9 @@ export function Board({state, selected, lootableInstanceIds, combatCues, preview
         </button>;
       })}
     </div>
-    {peekItem && <CompactItemInfo definition={peekItem.definition} instance={peekItem.instance} rotation={peekItem.placement.rotation} anchor={peekAnchor} className={openPeekId===peekItem.instance.instanceId?'pinned':'hover-card'} onClose={()=>closeInfo(true)}/>}
+    {peekItem && <CompactItemInfo definition={peekItem.definition} instance={peekItem.instance} rotation={peekItem.placement.rotation}
+      attackDamageBonusMilli={peekAttackBonus}
+      anchor={peekAnchor} className={openPeekId===peekItem.instance.instanceId?'pinned':'hover-card'} onClose={()=>closeInfo(true)}/>}
     {onCell && infoItem && <button type="button" className="play-board-info-trigger" aria-label={`Item details: ${infoItem.definition.name}`} aria-expanded={openPeekId===infoItem.instance.instanceId} onClick={event=>{const next=openPeekId===infoItem.instance.instanceId?undefined:infoItem.instance.instanceId;if(next)openInfo(next,event.currentTarget);else closeInfo();}}>ⓘ Item details</button>}
     {!onCell && view.items.length>0 && <div className="play-board-touch-info-list" aria-label="Inspect enemy gear">{view.items.map(item=><button key={item.instance.instanceId} type="button" aria-label={`Item details: ${item.definition.name}`} aria-expanded={openPeekId===item.instance.instanceId} onClick={event=>{if(openPeekId===item.instance.instanceId)closeInfo();else openInfo(item.instance.instanceId,event.currentTarget);}}>{item.definition.name} ⓘ</button>)}</div>}
   </div>;

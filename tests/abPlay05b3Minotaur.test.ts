@@ -53,7 +53,7 @@ function makeContent(
 function snapshot(
   content: ReturnType<typeof makeContent> | typeof floorContent,
   combatantId: string,
-  options: { hp?: number; maxHp?: number; armor?: number; mana?: number; inventory?: InventoryState; physicalDamageBonusMilli?: number } = {},
+  options: { hp?: number; maxHp?: number; armor?: number; mana?: number; inventory?: InventoryState; meleeDamageBonusMilli?: number } = {},
 ): CombatantSnapshot {
   const stats = createDefaultBaseCombatantStats(content.ruleset);
   return must(resolveCombatantSnapshot({
@@ -65,7 +65,7 @@ function snapshot(
       startingHpMilli: options.hp ?? options.maxHp ?? stats.maxHpMilli,
       startingArmorMilli: options.armor ?? 0,
       ...(options.mana !== undefined && { maxManaMilli: options.mana, startingManaMilli: options.mana }),
-      ...(options.physicalDamageBonusMilli !== undefined && { physicalDamageBonusMilli: options.physicalDamageBonusMilli }),
+      ...(options.meleeDamageBonusMilli !== undefined && { meleeDamageBonusMilli: options.meleeDamageBonusMilli }),
     },
   }, content));
 }
@@ -106,12 +106,13 @@ describe('AB-PLAY05B3 Minotaur intervention', () => {
     const baselineInput = {
       ...R2B_FIXTURE_CONTENT_INPUT,
       contentVersion: `${R2B_FIXTURE_CONTENT_INPUT.contentVersion}-play05b3-unconfigured-baseline`,
-      battleItems:R2B_FIXTURE_CONTENT_INPUT.battleItems.map(item=>floorContent.getBattleItem(item.definitionId)!),
+      inventoryDefinitions:[...R2B_FIXTURE_CONTENT_INPUT.inventoryDefinitions,floorContent.getInventoryDefinition('labyrinth_bow')!],
+      battleItems:[...R2B_FIXTURE_CONTENT_INPUT.battleItems.map(item=>floorContent.getBattleItem(item.definitionId)!),floorContent.getBattleItem('labyrinth_bow')!],
       ruleset:{...R2B_FIXTURE_CONTENT_INPUT.ruleset,...EXPEDITION_RESOURCE_RULES},
     };
     const baselineContent = must(ContentRegistry.create(baselineInput));
     const buildSpec = must(createBattleSpec(seed,
-      snapshot(baselineContent, 'hoplite', { hp: 64_000, maxHp: 64_000, mana:15_000, inventory: initialFloorBoard, physicalDamageBonusMilli: 1_000 }),
+      snapshot(baselineContent, 'hoplite', { hp: 64_000, maxHp: 64_000, mana:15_000, inventory: initialFloorBoard, meleeDamageBonusMilli: 1_000 }),
       snapshot(baselineContent, north.id, { hp: north.hp, maxHp: north.hp, mana:12_000, inventory: north.inventory }), baselineContent));
     const baseline = must(simulateBattle(buildSpec, baselineContent));
 
