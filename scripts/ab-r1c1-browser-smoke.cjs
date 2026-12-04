@@ -446,11 +446,11 @@ async function runBasePath() {
   const afterPreview = await readFPSKeys(page);
   assert.deepEqual(afterPreview, fpsSentinels, 'Fixed preview must preserve FPS saves.');
   await page.goto(menuUrl, { waitUntil: 'networkidle' });
-  await page.locator('.fps-menu-screen .fps-menu-frame').waitFor({ state: 'visible', timeout: 10_000 });
-  assert.equal(await page.getByRole('button', { name: 'New Run' }).isVisible(), true, 'FPS main menu should remain available.');
+  await page.locator('.expedition-menu').waitFor({ state: 'visible', timeout: 10_000 });
+  assert.equal(await page.getByRole('button', { name: 'New Expedition', exact: true }).isVisible(), true, 'The Expedition menu is the production root experience.');
   const afterMenu = await readFPSKeys(page);
-  assert.deepEqual(afterMenu, fpsSentinels, 'Opening the FPS menu should preserve the sentinel save values.');
-  await capture(page, 'fps-main-menu-1366x768.png');
+  assert.deepEqual(afterMenu, fpsSentinels, 'Opening the Expedition menu should preserve the sentinel save values.');
+  await capture(page, 'expedition-main-menu-1366x768.png');
 
   if (badResponses.length || errors.length) console.log(JSON.stringify({ badResponses, errors }, null, 2));
   assert.deepEqual(badResponses, [], `Production routes should not return HTTP errors: ${badResponses.join('; ')}`);

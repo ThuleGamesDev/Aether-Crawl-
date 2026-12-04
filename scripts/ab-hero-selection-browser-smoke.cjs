@@ -33,7 +33,7 @@ async function tap(page,locator,label){await inViewportAndHit(page,locator,label
 async function move(page,motion,expected){await tap(page,page.locator(`.play-controls [data-motion="${motion}"]`),motion);await page.waitForFunction(value=>document.querySelector('.play-compass')?.innerText.trim()===value,expected,{timeout:5000});await noScroll(page,`move ${motion}`);}
 async function enter(page){
   await page.goto(`${origin}${base}`,{waitUntil:'networkidle'});
-  await tap(page,page.getByRole('button',{name:'Play Autobattler Demo'}),'menu demo entry');
+  await tap(page,page.getByRole('button',{name:'New Expedition'}),'menu demo entry');
   await page.locator('.play04[data-floor-phase="hero-select"]').waitFor({state:'visible'});
 }
 async function viewportMatrix(browser){
@@ -221,7 +221,7 @@ async function safeFirstFight(page,id,activationItems,{atFork=false,routeChosen=
     await page.screenshot({path:path.join(evidence,`${hero.id}-first-loot-740x360.png`)});
     if(index<heroes.length-1){
       await tap(page,page.getByRole('button',{name:'Main menu'}),`${hero.id} return to menu`);
-      await page.getByRole('button',{name:'Play Autobattler Demo'}).waitFor({state:'visible'});
+      await page.getByRole('button',{name:'New Expedition'}).waitFor({state:'visible'});
     }
   }
   const desktop=await browser.newContext({viewport:{width:1366,height:768},deviceScaleFactor:1});
@@ -232,5 +232,5 @@ async function safeFirstFight(page,id,activationItems,{atFork=false,routeChosen=
   await desktop.close();
   assert.deepEqual(errors,[],'No runtime errors while selecting and playing the three class builds.');
   await browser.close();server.kill('SIGTERM');
-  console.log(JSON.stringify({entry:`Main menu → Play Autobattler Demo`,base,viewports:['740×320 touch','740×360 touch','390×844 touch portrait','1366×768 desktop'],heroes:heroes.map(hero=>hero.id),firstEncounter:'North Raider victory and loot',evidence,result:'passed'},null,2));
+  console.log(JSON.stringify({entry:`Main menu → New Expedition`,base,viewports:['740×320 touch','740×360 touch','390×844 touch portrait','1366×768 desktop'],heroes:heroes.map(hero=>hero.id),firstEncounter:'North Raider victory and loot',evidence,result:'passed'},null,2));
 })().catch(error=>{console.error(error);server.kill('SIGTERM');process.exit(1);});

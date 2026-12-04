@@ -61,7 +61,7 @@ async function canvasHash(page) {
 }
 
 async function beginDemo(page) {
-  await page.getByRole('button', { name: 'Play Autobattler Demo' }).click();
+  await page.getByRole('button', { name: 'New Expedition' }).click();
   await page.locator('.play01').waitFor({ state: 'visible', timeout: 10_000 });
   await page.getByText('Labyrinth Raider', { exact: true }).first().waitFor({ state: 'visible', timeout: 10_000 });
 }
@@ -181,10 +181,10 @@ async function run() {
   page.on('requestfailed', request => errors.push(`request failed: ${request.url()} · ${request.failure()?.errorText}`));
 
   await page.goto(`${origin}${base}`, { waitUntil: 'networkidle' });
-  await page.getByRole('heading', { name: /MAZE OF THE MINOTAUR/ }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: /Maze of the Minotaur/i }).waitFor({ state: 'visible' });
   await capture(page, '00-normal-main-menu.png');
   const saveBefore = await page.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter(key => /maze_of_the_minotaur|aether_save|aether_fps|aether_crawl_fps/i.test(key)).sort().map(key => [key, localStorage.getItem(key)])));
-  assert.equal(await page.getByRole('button', { name: 'Play Autobattler Demo' }).count(), 1, 'The demo must have a normal, visible main-menu entry.');
+  assert.equal(await page.getByRole('button', { name: 'New Expedition' }).count(), 1, 'The demo must have a normal, visible main-menu entry.');
   await beginDemo(page);
   const turnLeftControl=page.locator('.play-controls [data-motion="turn-left"]');
   await turnLeftControl.hover();
@@ -352,7 +352,7 @@ async function run() {
   const victory = await capture(page, '03-two-fights-victory-full-hp.png');
 
   await page.getByRole('button', { name: 'Main menu' }).click();
-  await page.getByRole('button', { name: 'Play Autobattler Demo' }).waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'New Expedition' }).waitFor({ state: 'visible' });
   const saveAfter = await page.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter(key => /maze_of_the_minotaur|aether_save|aether_fps|aether_crawl_fps/i.test(key)).sort().map(key => [key, localStorage.getItem(key)])));
   assert.deepEqual(saveAfter, saveBefore, 'The demo must not alter or migrate FPS save keys.');
   await beginDemo(page);

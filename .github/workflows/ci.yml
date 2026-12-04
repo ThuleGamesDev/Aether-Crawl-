@@ -58,6 +58,9 @@ jobs:
       - name: Run browser smoke tests
         run: npm run test:run
 
+      - name: Check the Expedition-only production menu
+        run: node scripts/ab-expedition-menu-browser-smoke.cjs
+
       - name: Check phone and tablet game layouts
         run: node scripts/ab-mobile-landscape-browser-smoke.cjs
 

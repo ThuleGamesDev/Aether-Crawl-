@@ -16,7 +16,7 @@ async function movement(page,motion,expected) {
 }
 async function run(page,route,lose=false) {
   await page.goto(origin,{waitUntil:'networkidle'});
-  await tap(page,page.getByRole('button',{name:'Play Autobattler Demo'}),'menu');
+  await tap(page,page.getByRole('button',{name:'New Expedition'}),'menu');
   await page.locator('.play04[data-floor-phase="hero-select"]').waitFor({state:'visible'});
   await tap(page,page.locator('.play-hero-choice button[data-hero-choice="hoplite"]'),'hero');
   await tap(page,page.locator(`[data-start-kit="${lose?'kopis':'aspis'}"]`),'kit');

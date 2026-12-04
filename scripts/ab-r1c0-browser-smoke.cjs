@@ -175,18 +175,18 @@ async function main() {
   const saveAfterPreview = await page.evaluate(() => Object.fromEntries(Object.keys(localStorage).sort().map(key => [key, localStorage.getItem(key)])));
   assert.deepEqual(saveAfterPreview, saveBefore, 'The preview must not read-modify-write or add FPS save keys.');
   await page.goto(`${origin}${normalizedBase}`, { waitUntil: 'networkidle' });
-  await page.locator('.fps-menu-screen .fps-menu-frame').waitFor({ state: 'visible', timeout: 10_000 });
-  assert.match(await page.locator('.fps-menu-frame').innerText(), /MAZE OF[\s\S]*THE MINOTAUR/);
-  assert.equal(await page.getByRole('button', { name: 'New Run' }).isVisible(), true, 'The standard FPS main menu should remain available.');
-  const saveAfterFpsMenu = await page.evaluate(() => Object.fromEntries(Object.keys(localStorage).sort().map(key => [key, localStorage.getItem(key)])));
-  assert.deepEqual(saveAfterFpsMenu, saveBefore, 'Opening the FPS main menu should preserve the sentinel save values.');
+  await page.locator('.expedition-menu').waitFor({ state: 'visible', timeout: 10_000 });
+  assert.match(await page.locator('.expedition-menu').innerText(), /Maze of the\s*Minotaur/i);
+  assert.equal(await page.getByRole('button', { name: 'New Expedition', exact: true }).isVisible(), true, 'The Expedition menu is the production root experience.');
+  const saveAfterMenu = await page.evaluate(() => Object.fromEntries(Object.keys(localStorage).sort().map(key => [key, localStorage.getItem(key)])));
+  assert.deepEqual(saveAfterMenu, saveBefore, 'Opening the Expedition menu should preserve the sentinel save values.');
 
   const cleanContext = await browser.newContext({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1 });
   const cleanPage = await cleanContext.newPage();
   recordPageErrors(cleanPage, errors, badResponses);
   await cleanPage.goto(`${origin}${normalizedBase}`, { waitUntil: 'networkidle' });
-  await cleanPage.locator('.fps-menu-frame').waitFor({ state: 'visible' });
-  await capture(cleanPage, 'fps-main-menu-1366x768.png');
+  await cleanPage.locator('.expedition-menu').waitFor({ state: 'visible' });
+  await capture(cleanPage, 'expedition-main-menu-1366x768.png');
   await cleanContext.close();
 
   if (badResponses.length || errors.length) console.log(JSON.stringify({ badResponses, errors }, null, 2));
@@ -196,7 +196,7 @@ async function main() {
     status: 'passed',
     productionPreview: previewUrl,
     basePath: normalizedBase,
-    assertions: ['direct preview URL', '12 fixture items', '6×5 board', 'locked/open cells', 'item and stage selection', 'event replay', 'pause and 2×/4× speed', 'simulator result', '1280×720, 1366×768, 1920×1080, and mobile viewports', 'FPS main menu', 'FPS save isolation', 'all item/portrait/enemy images loaded'],
+    assertions: ['direct preview URL', '12 fixture items', '6×5 board', 'locked/open cells', 'item and stage selection', 'event replay', 'pause and 2×/4× speed', 'simulator result', '1280×720, 1366×768, 1920×1080, and mobile viewports', 'Expedition main menu', 'FPS save isolation', 'all item/portrait/enemy images loaded'],
     screenshots: fs.readdirSync(artifactDirectory).map(name => path.join(path.relative(process.cwd(), artifactDirectory), name)),
   }, null, 2));
 }

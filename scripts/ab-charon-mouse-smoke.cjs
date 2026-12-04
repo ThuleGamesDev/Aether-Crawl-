@@ -11,7 +11,7 @@ for(const [width,height] of [[740,360],[740,320]]){
  const run=width;
  const page=await browser.newPage({viewport:{width,height},isMobile:false,hasTouch:false});
  await page.goto('http://127.0.0.1:4499/',{waitUntil:'networkidle'});
- await page.getByRole('button',{name:'Play Autobattler Demo'}).click();
+ await page.getByRole('button',{name:'New Expedition'}).click();
  await page.locator('.play04[data-floor-phase="hero-select"]').waitFor({state:'visible'});
  await page.locator('.play-hero-choice button[data-hero-choice="hoplite"]').click();
  await page.locator('.play04[data-floor-phase="start-kit"]').waitFor({state:'visible'});
