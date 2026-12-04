@@ -188,3 +188,8 @@
  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="pack"] .play-hero-attributes{margin:1px 0 2px;padding:3px}
  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="pack"] .play-combat-resources{margin:2px 0}
 }
+
+/* A board hover peek is informational. Only an explicitly pinned card is interactive.
+   The portal must not intercept inventory cells when the native drag is starting. */
+.play-item-info-portal.board-hover-card{pointer-events:none}
+.play-item-info-portal.board-hover-card header button{display:none}

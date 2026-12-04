@@ -241,6 +241,10 @@ async function rotateAndCheckInputScope(page) {
   assert.equal(await page.evaluate(()=>window.__packDragPreviewSeen),true,'A rearranged item shows its full masked footprint while the pointer moves.');
   assert.equal(await page.evaluate(()=>window.__mismatchedPackDropRejected),true,'A mismatched payload during an active drag cannot move a different item.');
   assert.equal(await page.locator('.play-pack .play-board button[data-cell="1,1"][data-item-id="bronze_kopis"]').count(),1,'Invalid pack drag leaves the original footprint in place.');
+  await kopis.hover();
+  const hoverCard=page.locator('body > .play-item-info-portal.board-hover-card');
+  await hoverCard.waitFor({state:'visible'});
+  assert.equal(await hoverCard.evaluate(card=>getComputedStyle(card).pointerEvents),'none','A passive inventory tooltip must not intercept native dragging to nearby cells.');
   await kopis.dragTo(page.locator('.play-pack .play-board button[data-cell="4,2"]'),{steps:40});
   await page.waitForFunction(()=>document.querySelectorAll('.play-pack .play-board button[data-item-id="bronze_kopis"]').length===2);
   assert.equal(await page.locator('.play-pack .play-board button[data-cell="4,2"][data-item-id="bronze_kopis"]').count(),1,'Pointer drag moves a placed item through the validated R1A Move command.');
