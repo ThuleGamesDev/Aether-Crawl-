@@ -138,8 +138,6 @@ export function ItemInfoPeek({definition, instance, rotation = 0, children, clas
   const pointerFocusRef=useRef(false);
   const suppressNextFocusRef=useRef(false);
   const suppressHoverRef=useRef(false);
-  const holdTimerRef=useRef<number>();
-  const heldForInfoRef=useRef(false);
   const show = (returnTarget?:HTMLElement) => {
     if(returnTarget)returnFocusRef.current=returnTarget;
     window.dispatchEvent(new CustomEvent('motm:item-info-open',{detail:id}));
@@ -171,28 +169,12 @@ export function ItemInfoPeek({definition, instance, rotation = 0, children, clas
     window.addEventListener('motm:item-info-close-all',closeAll);
     return () => { window.removeEventListener('keydown',escape); window.removeEventListener('pointerdown',outside,true); window.removeEventListener('motm:item-info-open',sibling); window.removeEventListener('motm:item-info-close-all',closeAll); };
   },[id,open]);
-  const passivePreview = React.isValidElement(children) && children.type === 'div';
+  const focusablePreview = React.isValidElement<{disabled?:boolean}>(children)
+    && (children.type === 'div' || (children.type === 'button' && children.props.disabled));
   return <div ref={wrapperRef} className={`play-item-peek${className ? ` ${className}` : ''}`} data-item-peek={id}
-    tabIndex={passivePreview ? 0 : undefined} aria-label={passivePreview ? `Inspect ${definition.name}` : undefined}
-    onPointerDown={event=>{
-      const target=event.target instanceof Element?event.target:undefined;
-      if(target?.closest('.play-item-info'))return;
-      pointerFocusRef.current=true;
-      window.setTimeout(()=>{pointerFocusRef.current=false;},120);
-      if(event.pointerType==='mouse'){
-        returnFocusRef.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
-        return;
-      }
-      if(holdTimerRef.current!==undefined)window.clearTimeout(holdTimerRef.current);
-      if(event.target instanceof HTMLElement)returnFocusRef.current=event.target;
-      holdTimerRef.current=window.setTimeout(()=>{
-        heldForInfoRef.current=true;
-        show(event.target instanceof HTMLElement?event.target:undefined);
-      },520);
-    }}
-    onPointerUp={event=>{if(holdTimerRef.current!==undefined){window.clearTimeout(holdTimerRef.current);holdTimerRef.current=undefined;}const target=event.target instanceof Element?event.target:undefined;if(target?.closest('.play-item-info'))return;window.setTimeout(()=>{pointerFocusRef.current=false;},0);}}
-    onPointerCancel={()=>{if(holdTimerRef.current!==undefined)window.clearTimeout(holdTimerRef.current);holdTimerRef.current=undefined;pointerFocusRef.current=false;}}
-    onClickCapture={event=>{if(!heldForInfoRef.current)return;event.preventDefault();event.stopPropagation();heldForInfoRef.current=false;}}
+    tabIndex={focusablePreview ? 0 : undefined} aria-label={focusablePreview ? `Inspect ${definition.name}` : undefined}
+    onPointerDown={event=>{const target=event.target instanceof Element?event.target:undefined;if(target?.closest('.play-item-info'))return;pointerFocusRef.current=true;window.setTimeout(()=>{pointerFocusRef.current=false;},120);if(event.pointerType==='mouse')returnFocusRef.current=document.activeElement instanceof HTMLElement?document.activeElement:null;}}
+    onPointerUp={event=>{const target=event.target instanceof Element?event.target:undefined;if(target?.closest('.play-item-info'))return;window.setTimeout(()=>{pointerFocusRef.current=false;},0);}}
     onPointerEnter={event=>{if(event.pointerType === 'mouse' && !suppressHoverRef.current)show();}}
     onPointerLeave={event=>{if(event.pointerType !== 'mouse')return;suppressHoverRef.current=false;const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(target?.closest('.play-item-info'))return;setOpen(false);}}
     onFocus={event=>{const target=event.target instanceof Element?event.target:undefined;if(target?.closest('.play-item-info')||target?.closest('.play-item-info-trigger'))return;if(suppressNextFocusRef.current){suppressNextFocusRef.current=false;event.stopPropagation();return;}if(!pointerFocusRef.current)show(event.target instanceof HTMLElement?event.target:undefined);}}

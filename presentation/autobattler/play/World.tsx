@@ -22,7 +22,7 @@ const cachePath = propVisuals.amphora;
 const paths = [...palace.wallVariants,palace.floor,palace.ceiling,palace.door,palace.exit,...enemyPaths,cachePath,'assets/maze/characters/charon/charon_front.png',
   palace.torch,'assets/maze/vfx/promethean_flame.png'].map(asset);
 const wallTorches = [
-  {id:'torch-approach',x:2.55,y:5.10}, {id:'torch-north',x:4.48,y:3.11},
+  {id:'torch-approach',x:2.88,y:5.13}, {id:'torch-north',x:4.48,y:3.11},
   {id:'torch-south',x:4.48,y:7.89}, {id:'torch-vault',x:10.45,y:5.11},
   {id:'torch-guardian',x:11.5,y:5.88},
 ];

@@ -47,6 +47,7 @@
   .play04:not([data-floor-phase="hero-select"]) .play-pack .play-lock{margin:5px 0 0;font-size:10px}
   .play04:not([data-floor-phase="hero-select"]) .play-enemy{top:62px;right:12px;bottom:auto;width:min(25vw,310px);padding:9px}
   .play04:not([data-floor-phase="hero-select"]) .play-enemy>.play-resources{display:flex}
+  .play04:not([data-floor-phase="hero-select"]) .play-enemy>.play-resources>span:first-child{display:none}
   .play04[data-floor-phase="explore"] .play-enemy .play-opponent>:is(.play-board-wrap,h3,.play-enemy-reserve),
   .play04[data-floor-phase="start-kit"] .play-enemy .play-opponent,
   .play04[data-floor-phase="shop"] .play-enemy .play-opponent{display:none}
@@ -88,7 +89,8 @@
   .play04:not([data-floor-phase="hero-select"]) .play-loot-tray{position:absolute;z-index:15;left:50%;bottom:9px;box-sizing:border-box;width:min(610px,50vw);max-width:calc(100% - 40px);max-height:52dvh;overflow:auto;margin:0;transform:translateX(-50%);pointer-events:auto;background:#111914ed;backdrop-filter:blur(8px)}
   .play04[data-floor-phase="loot"] .play-controls{display:none}
   .play04:not([data-floor-phase="hero-select"]) .play-status{position:absolute;z-index:11;left:50%;bottom:65px;max-width:min(520px,46vw);margin:0;transform:translateX(-50%);padding:4px 7px;border:1px solid #b3996755;background:#101713d9;text-align:center;pointer-events:none}
-  .play04:not([data-floor-phase="hero-select"]):has(.play-overlay) .play-status{display:none}
+  .play04:not([data-floor-phase="hero-select"]):has(.play-overlay) .play-status{top:100px;bottom:auto}
+  .play04:not([data-floor-phase="hero-select"]) .play-status:empty{display:none}
   .play04:not([data-floor-phase="hero-select"]) .play-cues{top:64px;right:auto;left:50%;max-width:42%;transform:translateX(-50%)}
   .play04[data-floor-phase="battle"] .play-controls{display:none}
   .play04[data-floor-phase="start-kit"] .play-overlay{bottom:12px;max-height:44dvh}

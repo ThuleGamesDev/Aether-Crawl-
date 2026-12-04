@@ -257,9 +257,11 @@ async function collectLoot(page,itemName,rotation=0) {
   await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:30_000});
   const tray=page.locator('.play-loot-tray');
   await tray.waitFor({state:'visible'});
-  assert.equal(await page.locator('.play-scene .play-overlay').count(),0,'Loot must stay outside the dungeon image instead of covering it.');
-  const layout=await page.evaluate(()=>({trayTop:document.querySelector('.play-loot-tray').getBoundingClientRect().top,sceneBottom:document.querySelector('.play-scene').getBoundingClientRect().bottom}));
-  assert.ok(layout.trayTop>=layout.sceneBottom-1,'The loot tray sits below the world canvas.');
+  assert.equal(await page.locator('.play-scene .play-overlay').count(),0,'Loot is its own tray, not a blocking encounter modal.');
+  const layout=await page.evaluate(()=>{const t=document.querySelector('.play-loot-tray').getBoundingClientRect(),s=document.querySelector('.play-scene').getBoundingClientRect();return {trayTop:t.top,trayBottom:t.bottom,sceneBottom:s.bottom,sceneHeight:s.height,height:innerHeight,fullStage:getComputedStyle(document.querySelector('canvas')).getPropertyValue('--maze-full-view').trim()==='1'};});
+  assert.ok(layout.trayTop>=0&&layout.trayBottom<=layout.height+1,'The loot tray fits in the viewport.');
+  if(layout.fullStage)assert.ok(layout.trayTop>layout.sceneHeight/2&&layout.trayBottom<=layout.sceneBottom,'Desktop loot sits over the lower half of the full world view.');
+  else assert.ok(layout.trayTop>=layout.sceneBottom-1,'Compact loot keeps its separate pane.');
   await assertHeroFullHp(page,'A floor victory immediately restores full HP.');
   const specs={
     'Bronze Xiphos':{source:'north-raider-reserve-1',id:'north-xiphos',encounter:'north-raider',cell:'2,0',cells:3},
