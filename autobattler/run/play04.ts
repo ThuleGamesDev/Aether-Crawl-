@@ -30,7 +30,7 @@ const expeditionDefinitionById = new Map(R2B_FIXTURE_CONTENT_INPUT.inventoryDefi
 const EXPEDITION_ATTACK_STYLES: Readonly<Record<string, 'melee'|'ranged'|'spell'>> = Object.freeze({
   bronze_xiphos: 'melee', dory: 'melee', bronze_kopis: 'melee',
   thunderstone: 'melee', titans_hammer: 'melee', venom_fang: 'melee', bloodletting_kopis: 'melee',
-  ember_wand: 'spell',
+  ember_wand: 'spell', hephaestus_ember: 'spell',
 });
 const expeditionBattleItems = R2B_FIXTURE_CONTENT_INPUT.battleItems.map(item => {
   const definition = expeditionDefinitionById.get(item.definitionId);

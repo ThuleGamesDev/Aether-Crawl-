@@ -50,8 +50,6 @@ export function deriveCombatVfx(events: readonly BattleEvent[]): CombatVfxCue[] 
       kind = 'spell'; asset = 'promethean_flame.png';
     } else if (absorbed > 0) {
       kind = 'block'; asset = 'bronze_impact.png';
-    } else if (absorbed > 0) {
-      kind = 'block'; asset = 'bronze_impact.png';
     } else if (attackStyle === 'ranged') {
       kind = 'ranged'; asset = 'bronze_impact.png';
     } else if (attackStyle === 'spell') {

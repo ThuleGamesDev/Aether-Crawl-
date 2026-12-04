@@ -87,11 +87,6 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
     data.manaCost && ['Mana',data.manaCost],
   ].filter((row): row is [string,string] => row !== undefined && !/^0(?:\.0+)?$/.test(row[1]));
   const effectLines = [...new Set([
-    ...(tier.attackStyle ? [tier.attackStyle === 'ranged'
-      ? 'Ranged arrow direct hit · DEX damage/crit chance; STR crit damage.'
-      : tier.attackStyle === 'spell'
-        ? 'Spell direct hit · INT damage; no crit roll in this pass.'
-        : 'Melee direct hit · STR damage; no crit roll in this pass.'] : []),
     ...data.effects,
     ...definition.affinities.map(affinity => `Affinity · ${affinity}`),
   ])].slice(0,2);
@@ -99,7 +94,7 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
     {art ? <img src={asset(art)} alt="" draggable={false}/> : <span className="play-item-info-sigil" aria-hidden="true">◇</span>}
     <div className="play-item-info-body">
       <header><strong>{definition.name}</strong><button type="button" aria-label={`Close ${definition.name} details`} onClick={onClose}>×</button></header>
-      <div className="play-item-info-meta"><span className={`rarity-${definition.rarity}`}>{rarityNames[definition.rarity] ?? definition.rarity}</span><span>Tier {data.tier}</span><span>{data.shape}</span></div>
+      <div className="play-item-info-meta"><span className={`rarity-${definition.rarity}`}>{rarityNames[definition.rarity] ?? definition.rarity}</span><span>Tier {data.tier}</span><span>{data.shape}</span>{tier.attackStyle && <span>{tier.attackStyle==='ranged'?'Ranged':tier.attackStyle==='melee'?'Melee':'Spell'}</span>}</div>
       {stats.length > 0 && <dl>{stats.map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
       {effectLines.length > 0 && <ul>{effectLines.map((line,index) => <li key={`${index}-${line}`}>{line}</li>)}</ul>}
     </div>

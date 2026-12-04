@@ -57,6 +57,7 @@ describe('AB-PLAY05B4 Expedition ranged attacks and critical hits', () => {
       expeditionBaseStats(highStrength,floorContent.ruleset));
     expect(bowWithoutDexterity.activeItems.find(item=>item.definitionId==='labyrinth_bow')?.effects[0].action)
       .toMatchObject({amountMilli:10_000});
+    expect(floorContent.getBattleItem('hephaestus_ember')?.tiers.every(tier=>tier.attackStyle==='spell')).toBe(true);
     const highInt = {...stormcaller,attributes:{...stormcaller.attributes,intelligence:20}};
     const conduit = snapshot('stormcaller',createHeroStartBoard('stormcaller'),expeditionBaseStats(highInt,floorContent.ruleset));
     expect(conduit.activeItems.find(item=>item.definitionId==='zeus_conduit')?.attackStyle).toBeUndefined();

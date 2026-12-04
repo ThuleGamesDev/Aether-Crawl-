@@ -224,7 +224,7 @@ async function rangedBowFollowup(browser){
   const info=page.locator('body > .play-item-info-portal').filter({hasText:'Hunting Bow'});
   await info.waitFor({state:'visible'});
   const details=await info.evaluate(card=>({text:card.innerText.replace(/\s+/g,' '),damage:[...card.querySelectorAll('dl div')].find(row=>row.querySelector('dt')?.textContent==='Damage')?.querySelector('dd')?.textContent,box:card.getBoundingClientRect().toJSON()}));
-  assert.match(details.text,/Ranged arrow direct hit/);
+  assert.match(details.text,/Ranged/);
   assert.equal(details.damage,'11 physical','Tooltip damage includes Stormcaller DEX applied to the 10 base damage.');
   assert.ok(details.box.x>=0&&details.box.y>=0&&details.box.x+details.box.width<=740&&details.box.y+details.box.height<=360,`Bow details fit the no-scroll combat viewport: ${JSON.stringify(details.box)}`);
   assert.equal(await run.getAttribute('data-floor-phase'),'loot','Inspecting the bow does not claim it.');
