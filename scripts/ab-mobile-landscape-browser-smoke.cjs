@@ -32,6 +32,8 @@ async function layout(page, label, stacked=false) {
 async function enter(page) {
   await page.goto(base,{waitUntil:'load'});
   await page.getByRole('button',{name:'Play Autobattler Demo'}).click();
+  await page.locator('.play04[data-floor-phase="hero-select"]').waitFor();
+  await page.locator('.play-hero-choice button[data-hero-choice="hoplite"]').click();
   await page.locator('.play04[data-floor-phase="start-kit"]').waitFor();
   await page.locator('.play-start-kits button[data-start-kit="kopis"]').click();
   await page.locator('.play04[data-floor-phase="explore"]').waitFor();

@@ -177,6 +177,58 @@ export interface FloorStartKit {
   readonly description: string;
 }
 
+export type ExpeditionHeroId = 'hoplite' | 'stormcaller' | 'pyromancer';
+export interface ExpeditionHeroItem {
+  readonly definitionId: string;
+  readonly tier: number;
+  readonly anchor: Cell;
+}
+export interface ExpeditionHero {
+  readonly id: ExpeditionHeroId;
+  readonly name: string;
+  readonly role: string;
+  readonly portrait: string;
+  readonly starterItems: readonly ExpeditionHeroItem[];
+}
+
+/** The first Expedition roster uses existing R1A/R2B items as its complete class identity. */
+export const expeditionHeroes: readonly ExpeditionHero[] = [
+  { id: 'hoplite', name: 'Hoplite', role: 'Warrior · balanced physical start',
+    portrait: 'assets/maze/characters/classes/hoplite.png',
+    starterItems: [{ definitionId: 'bronze_kopis', tier: 1, anchor: { x: 1, y: 1 } }] },
+  { id: 'stormcaller', name: 'Stormcaller', role: 'Storm · linked catalyst and blade',
+    portrait: 'assets/maze/characters/classes/stormcaller.png',
+    starterItems: [
+      { definitionId: 'zeus_conduit', tier: 1, anchor: { x: 0, y: 0 } },
+      { definitionId: 'thunderstone', tier: 1, anchor: { x: 2, y: 0 } },
+      { definitionId: 'bronze_kopis', tier: 1, anchor: { x: 4, y: 0 } },
+    ] },
+  { id: 'pyromancer', name: 'Pyromancer', role: 'Fire · magic damage and Burn',
+    portrait: 'assets/maze/characters/classes/pyromancer.png',
+    starterItems: [
+      { definitionId: 'ember_wand', tier: 1, anchor: { x: 0, y: 0 } },
+      { definitionId: 'cinder_charm', tier: 1, anchor: { x: 2, y: 0 } },
+    ] },
+];
+
+/** Build a real 6×5 R1A pack from the selected class's registered starter items. */
+export function createHeroStartBoard(heroId: ExpeditionHeroId): InventoryState {
+  const hero = expeditionHeroes.find(candidate => candidate.id === heroId);
+  if (!hero) throw new Error(`Unknown Expedition hero: ${heroId}`);
+  let board = createInventoryState();
+  for (const [index, item] of hero.starterItems.entries()) {
+    const placed = applyCommand(board, {
+      type: 'Place',
+      instance: { instanceId: `start-${heroId}-${index + 1}`, definitionId: item.definitionId, tier: item.tier },
+      anchor: item.anchor,
+      rotation: 0,
+    }, floorContent.inventoryRegistry, floorContent.inventoryRules);
+    if (!placed.ok) throw new Error(placed.diagnostic);
+    board = placed.state;
+  }
+  return board;
+}
+
 // Reuse the canonical R1A items and placement transactions. This is a one-time
 // floor setup choice, not a new content catalog or a reward-table change.
 export const floorStartKits: readonly FloorStartKit[] = [
@@ -325,7 +377,7 @@ export function ahead(position: Cell, facing: number, step = 1): Cell {
   return { x: position.x + dx * step, y: position.y + dy * step };
 }
 
-export function simulateFloorEncounter(inventory: InventoryState, hp: number, enemyId: string, attempt = 0): BattleResult {
+export function simulateFloorEncounter(inventory: InventoryState, hp: number, enemyId: string, attempt = 0, heroId: ExpeditionHeroId = 'hoplite'): BattleResult {
   const enemy = floorEncounters.find(candidate => candidate.id === enemyId);
   if (!enemy) throw new Error(`Unknown floor encounter: ${enemyId}`);
   const seed = 0x504c0000 + floorEncounters.indexOf(enemy) * 101 + attempt * 1009;
@@ -334,7 +386,7 @@ export function simulateFloorEncounter(inventory: InventoryState, hp: number, en
       ...createDefaultBaseCombatantStats(floorContent.ruleset), maxHpMilli: max, startingHpMilli: start,
     } }, floorContent));
   }
-  const spec = value(createBattleSpec(seed, snapshot('hoplite', inventory, maxHp, hp), snapshot(enemy.id, enemy.inventory, enemy.hp, enemy.hp), floorContent));
+  const spec = value(createBattleSpec(seed, snapshot(heroId, inventory, maxHp, hp), snapshot(enemy.id, enemy.inventory, enemy.hp, enemy.hp), floorContent));
   return value(simulateBattle(spec, floorContent));
 }
 
