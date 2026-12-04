@@ -103,6 +103,8 @@ let browser;
   const desktopLayout=await layout(desktop,'desktop');
   const columns=await desktop.locator('.play-layout').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
   assert.equal(columns,3,'Desktop retains its three-column layout');
+  const desktopMap=await desktop.locator('.play-enemy .play-map').boundingBox();
+  assert.ok(desktopMap&&desktopMap.y>=0&&desktopMap.y+desktopMap.height<=900,'Desktop exploration retains the minimap in the viewport.');
   await screenshot(desktop,'desktop-explore.png');
   const tabletContext=await browser.newContext({viewport:{width:1024,height:768},deviceScaleFactor:1,isMobile:true,hasTouch:true});const tablet=await tabletContext.newPage();await enter(tablet);
   const tabletLayout=await layout(tablet,'tablet');
