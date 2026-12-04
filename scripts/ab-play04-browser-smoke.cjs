@@ -822,7 +822,14 @@ async function makeSafeRoute(page,photos=true) {
     const clear=await page.evaluate(()=>[...document.querySelectorAll('.play-charon-offer-page button,.play-charon-nav button')].filter(e=>e.getBoundingClientRect().width>0).every(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}));
     assert.ok(clear,`Tooltip must not cover shop controls at ${width}`);
     await page.keyboard.press('Escape');await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});
-
+    const infoTrigger=page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] .play-item-info-trigger');
+    assert.ok(await infoTrigger.evaluate(el=>document.activeElement===el),'Escape returns focus to the trigger.');
+    await page.getByRole('heading',{name:/Charon ·/}).evaluate(e=>e.focus({preventScroll:true}));
+    await infoTrigger.focus();
+    await page.locator('body > .play-item-info-portal').waitFor({state:'visible'});
+    await page.keyboard.press('Escape');
+    await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});
+    assert.ok(await infoTrigger.evaluate(el=>document.activeElement===el),'Escape keeps focus on the trigger after reopening.');
   }
   await page.setViewportSize({width:1560,height:980});
   assert.equal(await page.locator('.play-charon-offer-page:visible').count(),3,'Desktop shows all three offers together.');
