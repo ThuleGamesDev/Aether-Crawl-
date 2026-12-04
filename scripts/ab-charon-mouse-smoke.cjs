@@ -10,7 +10,6 @@ async function ready(){for(let i=0;i<40;i++){try{let r=await fetch(base);if(r.ok
 async function move(page, motion, expected){await page.locator(`.play-controls [data-motion="${motion}"]`).click();await page.waitForFunction(s=>document.querySelector('.play-compass')?.innerText.trim()===s,expected,{timeout:5000});}
 (async()=>{await ready();const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || chromium.executablePath(),headless:true,args:['--no-sandbox']});
 for(const [width,height] of [[740,360],[740,320]]){
- const run=width;
  const page=await browser.newPage({viewport:{width,height},isMobile:false,hasTouch:false});
  await page.goto(base,{waitUntil:'networkidle'});
  await page.getByRole('button',{name:'New Expedition'}).click();
@@ -33,22 +32,37 @@ for(const [width,height] of [[740,360],[740,320]]){
  await portrait.waitFor({state:'visible'});
  assert.ok(await portrait.evaluate(async img=>{await img.decode();return img.naturalWidth>0&&new URL(img.src).pathname.endsWith('/characters/charon/charon_portrait.png');}),'Charon has his own existing portrait in the shop.');
 
- for(let index=0;index<3;index++){
-  const active=page.locator('.play-charon-offer-page[data-active="true"]');const buy=active.locator('button').first();const card=active.locator('.play-charon-peek');
-  assert.equal(await active.locator('.play-item-info-trigger:visible').count(),0,'Mouse users do not need a separate item info button.');
-  for(const control of [buy,page.getByRole('button',{name:'Next offer'}),page.getByRole('button',{name:'Leave Charon'})]){const check=await control.evaluate(e=>{const r=e.getBoundingClientRect(),root=document.querySelector('.play04');return {r:r.toJSON(),hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),height:root.scrollHeight,client:root.clientHeight,scroll:root.scrollTop}});assert.ok(check.r.height>=44&&check.r.left>=0&&check.r.right<=width&&check.r.top>=0&&check.r.bottom<=height&&check.hit,JSON.stringify({width,height,index,check}));assert.equal(check.height,check.client);assert.equal(check.scroll,0);}
-  const before=await page.locator('.play04').getAttribute('data-drachmas');await card.hover();await page.locator('body > .play-item-info-portal').waitFor({state:'visible'});assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),before);await page.keyboard.press('Escape');await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});await page.getByRole('button',{name:'Next offer'}).click();
+ const items=page.locator('.play-charon-grid-slot .play-charon-peek');
+ const buyButtons=page.locator('.play-charon-buy');
+ const leave=page.getByRole('button',{name:'Leave Charon'});
+ assert.equal(await page.locator('.play-charon-inventory .ab-item-board-art').count(),3,'All three merchant items share one inventory board.');
+ assert.equal(await page.locator('.play-charon-offer-page').count(),3,'All three prices are visible together, without paging.');
+ assert.equal(await page.getByRole('button',{name:'Next offer'}).count(),0,'The shop is not a carousel.');
+ assert.equal(await page.locator('.play-charon-peek .play-item-info-trigger:visible').count(),0,'Mouse users do not need a separate info button.');
+ assert.equal(await items.count(),3);
+ for(const [index,control] of [...await buyButtons.all(),leave].entries()){
+  const check=await control.evaluate(e=>{const r=e.getBoundingClientRect(),root=document.querySelector('.play04');return {r:r.toJSON(),hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),height:root.scrollHeight,client:root.clientHeight,scroll:root.scrollTop}});
+  assert.ok(check.r.height>=44&&check.r.left>=0&&check.r.right<=width&&check.r.top>=0&&check.r.bottom<=height&&check.hit,JSON.stringify({width,height,index,check}));
+  assert.equal(check.height,check.client);assert.equal(check.scroll,0);
  }
- await page.getByRole('button',{name:'Next offer'}).click(); await page.locator('.play-charon-offer-page[data-active="true"] button').first().click(); assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'6'); await page.getByRole('button',{name:'Leave Charon'}).click(); await page.getByRole('button',{name:'Talk to Charon'}).click(); assert.ok(await page.locator('.play-charon-offer-page[data-active="true"] button').first().isDisabled()); assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'6'); assert.match(await page.locator('.play-charon-offer-page[data-active="true"] button').first().innerText(),/Sold/); await page.getByRole('button',{name:'Next offer'}).click(); let other=page.locator('.play-charon-offer-page[data-active="true"] button').first(); assert.ok(await other.isDisabled()); assert.doesNotMatch(await other.innerText(),/Sold/); assert.match(await other.innerText(),/18/);
- const unaffordable=page.locator('.play-charon-offer-page[data-active="true"] .play-charon-peek');
- const offerDetails=page.locator('body > .play-item-info-portal');
- await unaffordable.hover(); await offerDetails.waitFor({state:'visible'});
- assert.match(await offerDetails.innerText(),/Ambrosia Flask/);
- await page.mouse.move(2,2);
- await offerDetails.waitFor({state:'hidden'});
- await unaffordable.focus(); await offerDetails.waitFor({state:'visible'});
- await page.keyboard.press('Escape'); await offerDetails.waitFor({state:'hidden'});
- assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'6');
- await page.getByRole('button',{name:'Next offer'}).click(); other=page.locator('.play-charon-offer-page[data-active="true"] button').first(); assert.ok(await other.isDisabled()); assert.doesNotMatch(await other.innerText(),/Sold/); assert.match(await other.innerText(),/24/); await page.getByRole('button',{name:'Leave Charon'}).click();await page.locator('.play04[data-floor-phase="explore"]').waitFor();console.log(JSON.stringify({width,height,checked:3}));await page.close();
+ const before=await page.locator('.play04').getAttribute('data-drachmas');
+ for(const [id,cost] of [['charon-bronze-aspis','24'],['charon-venom-fang','20'],['charon-ambrosia','18']]){
+  const item=page.locator(`.play-charon-grid-slot[data-offer-id="${id}"] .play-charon-peek`);
+  await item.hover();const tooltip=page.locator('body > .play-item-info-portal');await tooltip.waitFor({state:'visible'});
+  assert.match(await tooltip.innerText(),new RegExp(`${cost}\\s*◈`),`${id} tooltip includes its price`);
+  assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),before,'Inspecting merchant art never purchases it');
+  await page.mouse.move(2,2);await tooltip.waitFor({state:'hidden'});
+ }
+ await buyButtons.nth(0).click();assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'2');
+ assert.equal(await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"]').getAttribute('data-offer-state'),'sold');
+ assert.ok(await buyButtons.nth(0).isDisabled(),'Purchased item cannot be bought twice');
+ assert.ok(await buyButtons.nth(1).isDisabled()&&await buyButtons.nth(2).isDisabled(),'Unaffordable offers are disabled after the purchase');
+ await leave.click();await page.locator('.play04[data-floor-phase="explore"]').waitFor();await page.getByRole('button',{name:'Talk to Charon'}).click();await page.locator('.play04[data-floor-phase="shop"]').waitFor();
+ assert.equal(await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"]').getAttribute('data-offer-state'),'sold','Sold state persists when reopening Charon');
+ const unaffordable=page.locator('.play-charon-grid-slot[data-offer-id="charon-ambrosia"] .play-charon-peek');
+ const offerDetails=page.locator('body > .play-item-info-portal');await unaffordable.hover();await offerDetails.waitFor({state:'visible'});
+ assert.match(await offerDetails.innerText(),/Ambrosia Flask/);assert.match(await offerDetails.innerText(),/18\s*◈/);
+ await page.mouse.move(2,2);await offerDetails.waitFor({state:'hidden'});
+ await leave.click();await page.locator('.play04[data-floor-phase="explore"]').waitFor();console.log(JSON.stringify({width,height,offers:3,checked:'hover, price, purchase, sold, unaffordable'}));await page.close();
 }
 await browser.close();server.kill('SIGTERM');})().catch(e=>{console.error(e);server.kill('SIGTERM');process.exit(1)});

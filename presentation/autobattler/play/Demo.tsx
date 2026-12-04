@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ahead, bypassEncounter, canBypassEncounter, charonCheckpoint, charonOffers, chooseFirstRoute, encounterResolved, encounterStartingHp, firstRouteStep, collectFloorCache, createFloorProgress, createFloorStartBoard, enemyLootOptions, finishFloor, floorActors,
+  ahead, bypassEncounter, canBypassEncounter, isForgeInReach, charonCheckpoint, charonOffers, chooseFirstRoute, encounterResolved, encounterStartingHp, firstRouteStep, collectFloorCache, floorCacheInReach, createFloorProgress, createFloorStartBoard, enemyLootOptions, finishFloor, floorActors,
   createHeroStartBoard, expeditionHeroes, floorContent, floorEncounters, floorMap, floorStart, getHeroStartKits, initialFloorBoard, markCheckpoint,
   placeEnemyLoot, purchaseCharonOffer, recordEncounterDefeat, recordEncounterVictory, resolveEncounterLoot, sealedForkCells, simulateFloorEncounter, tierLabel, type ExpeditionHeroId, type FloorProgress,
 } from '../../../autobattler/run/play04';
@@ -16,6 +16,7 @@ import { deriveCombatVfx, deriveTerminalCombatVfx, latestCombatVfxPerTarget, typ
 import { deriveMinotaurHudCue } from './minotaurCue';
 import { deriveCombatResources, type CombatResourceState } from './combatResources';
 import { ItemInfoPeek } from './ItemInfo';
+import { CharonInventory } from './CharonInventory';
 import { ExpeditionForge, type ForgeChoice } from './ExpeditionForge';
 import { fuseAtForge, listFusionPairs } from '../../../autobattler/run/expeditionFusion';
 import { World, asset } from './World';
@@ -88,7 +89,6 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const [progress,setProgress] = useState<FloorProgress>(createFloorProgress);
   const [hp,setHp] = useState(64_000);
   const [phase,setPhase] = useState<Phase>('hero-select');
-  const [shopPage,setShopPage] = useState(0);
   const [compactView,setCompactView] = useState<'world'|'pack'|'enemy'|'enemy-build'>('world');
   const [startKitId,setStartKitId] = useState('');
   const [heroId,setHeroId] = useState<ExpeditionHeroId>('hoplite');
@@ -110,7 +110,6 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const [draggingPackId,setDraggingPackId] = useState<string>();
   const [packHoverCell,setPackHoverCell] = useState<Cell>();
   const lootHeading = useRef<HTMLHeadingElement>(null);
-  const [activeCacheId,setActiveCacheId] = useState<string>();
   const [heroDetails,setHeroDetails] = useState(false);
   const [xpFeedback,setXpFeedback] = useState<{battleId:string;xp:number;levelsGained:number}>();
   const [hoveredItem,setHoveredItem] = useState<string>();
@@ -152,12 +151,9 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const nextLevelXp = xpRequiredForNextLevel(heroProgress.level);
   const panelEnemy = phase === 'explore' ? nextEnemy :
     (phase === 'battle' || phase === 'battle-problem' || phase === 'loot') ? currentEnemy : undefined;
-  const activeCache = floorActors.find(actor => actor.id === activeCacheId && actor.kind === 'cache' && 'requiresClear' in actor &&
-    progress.cleared.includes(actor.requiresClear) && !progress.collected.includes(actor.id));
-  const standingCache = floorActors.find(actor => actor.kind === 'cache' && actor.x === position.x && actor.y === position.y &&
-    'requiresClear' in actor && progress.cleared.includes(actor.requiresClear) && !progress.collected.includes(actor.id));
+  const reachableCache = floorCacheInReach(progress,position,facing);
   const nearCharon = Math.abs(position.x - 9) + Math.abs(position.y - 4) === 1;
-  const atForge = position.x === charonCheckpoint.x && position.y === charonCheckpoint.y;
+  const atForge = isForgeInReach(position);
   const exitInReach = next.x === 14 && next.y === 5;
   const sealedCells = sealedForkCells(progress.firstRoute);
   const atFork = position.x === 3 && position.y === 5;
@@ -210,10 +206,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     positionRef.current = tile;
     setPosition(tile);
     updateProgress(markCheckpoint(progressRef.current,tile));
-    const cache = floorActors.find(actor => actor.kind === 'cache' && actor.x === tile.x && actor.y === tile.y &&
-      'requiresClear' in actor && progressRef.current.cleared.includes(actor.requiresClear) && !progressRef.current.collected.includes(actor.id));
-    setActiveCacheId(cache?.id);
-    tell(cache ? 'A drachma cache glints on the floor. Collect it once.' : '');
+    tell('');
     return true;
   }
   function beginHold(motion: Motion, key?: string) {
@@ -464,11 +457,11 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     startBattle(currentEnemyId,attempt);
   }
   function openForge() {
-    if (phaseRef.current !== 'explore' || !atForge) return;
+    if (phaseRef.current !== 'explore' || !isForgeInReach(positionRef.current)) return;
     clearSettledCombatCue(); stopHold(); select(''); changePhase('forge'); tell('');
   }
   function fuseForgeChoice(choice: ForgeChoice) {
-    if (phaseRef.current !== 'forge' || !atForge) return;
+    if (phaseRef.current !== 'forge' || !isForgeInReach(positionRef.current)) return;
     const fused = fuseAtForge(boardRef.current,choice.keepId,choice.consumeId);
     if (!fused.ok) { tell(fused.diagnostic); return; }
     boardRef.current = fused.state;
@@ -479,7 +472,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   }
   function openCharon() {
     if (phaseRef.current !== 'explore' || !nearCharon) return;
-    clearSettledCombatCue(); stopHold(); select(''); changePhase('shop'); tell('Charon offers fixed wares for this run.');
+    clearSettledCombatCue(); stopHold(); select(''); changePhase('shop'); tell('');
   }
   function buyCharon(offerId: string) {
     if (phaseRef.current !== 'shop') return;
@@ -498,11 +491,12 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     const offer=charonOffers.find(entry=>entry.id===offerId)!; select(offer.item.instanceId); announce(`${offer.name} added to your pack.`);
   }
   function collectCache() {
-    const cache = activeCache ?? standingCache;
-    if (!cache || phaseRef.current !== 'explore') return;
+    if (phaseRef.current !== 'explore') return;
+    const cache = floorCacheInReach(progressRef.current,positionRef.current,facingRef.current);
+    if (!cache) return;
     const nextProgress = collectFloorCache(progressRef.current,cache.id);
     if (nextProgress === progressRef.current) return;
-    updateProgress(nextProgress); setActiveCacheId(undefined); tell(`+${cache.id === 'south-cache' ? 16 : 8} Drachmas collected.`);
+    updateProgress(nextProgress); tell(`+${cache.id === 'south-cache' ? 16 : 8} Drachmas collected.`);
   }
   function finishAtExit() {
     if (phaseRef.current !== 'explore' || !exitInReach || !progressRef.current.cleared.includes('floor-guardian')) return;
@@ -510,7 +504,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   }
   function interact() {
     if (phaseRef.current !== 'explore') return;
-    if (activeCache || standingCache) { collectCache(); return; }
+    if (floorCacheInReach(progressRef.current,positionRef.current,facingRef.current)) { collectCache(); return; }
     if (nearCharon) { openCharon(); return; }
     if (exitInReach && progressRef.current.cleared.includes('floor-guardian')) { finishAtExit(); return; }
   }
@@ -671,7 +665,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             positionRef.current = progressRef.current.checkpoint;
             setPosition(progressRef.current.checkpoint);
             setTeleportToken(token => token + 1);
-            setHp(expeditionMaxHpMilli(heroProgressRef.current)); setBattle(undefined); setCurrentEnemyId(undefined); setActiveCacheId(undefined);
+            setHp(expeditionMaxHpMilli(heroProgressRef.current)); setBattle(undefined); setCurrentEnemyId(undefined);
             changePhase('explore');
             tell(currentEnemy.route === 'guardian' ? 'Full HP restored. The Gatekeeper keeps its wounds.' : 'Full HP restored. Retry or let Ariadne guide you past.');
           },1000);
@@ -764,7 +758,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const targetHp = panelEnemy ? progress.cleared.includes(panelEnemy.id) ? 0 : liveHp(panelEnemy.id,encounterStartingHp(panelEnemy,progress)) : undefined;
   const fightVisible = phase === 'explore' && Boolean(nextEnemy);
   const merchantVisible = phase === 'explore' && nearCharon;
-  const cacheVisible = phase === 'explore' && Boolean(activeCache || standingCache);
+  const cacheVisible = phase === 'explore' && Boolean(reachableCache);
   const exitVisible = phase === 'explore' && exitInReach;
   const routeVisible = phase === 'explore' && atFork;
   const contextVisible = (phase !== 'explore' && phase !== 'loot') || fightVisible || merchantVisible || cacheVisible || exitVisible || routeVisible || (phase === 'explore' && atForge);
@@ -935,11 +929,11 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             <div className="play-actions"><button onClick={fight}>Fight</button>
               {nextEnemy && canBypassEncounter(progress,nextEnemy.id) && <button className="play-overlay-secondary" onClick={passLostEncounter}>Slip past with Ariadne</button>}
             </div></>}
-          {phase === 'explore' && atForge && <><small>SAFE POINT</small><h2>Olympian Forge</h2><button type="button" onClick={openForge}>Open forge</button></>}
+          {phase === 'explore' && atForge && !merchantVisible && <><small>SAFE POINT</small><h2>Olympian Forge</h2><button type="button" onClick={openForge}>Open forge</button></>}
           {phase === 'forge' && <ExpeditionForge choices={listFusionPairs(board)} getDamageBonus={damageBonusForItem} onFuse={fuseForgeChoice}
             onLeave={()=>{changePhase('explore'); tell(''); root.current?.focus({preventScroll:true});}}/>}
-          {phase === 'explore' && merchantVisible && <><small>CHARON’S CROSSING</small><h2>Charon the Ferryman</h2><p>Fixed offers · Drachmas only · no rerolls.</p><button onClick={openCharon}>Talk to Charon</button></>}
-          {phase === 'explore' && cacheVisible && <><small>FLOOR CACHE</small><h2>{(activeCache ?? standingCache)?.id === 'south-cache' ? 'Risk-route Drachmas' : 'Safe-route Drachmas'}</h2><p>A one-time floor cache. Backtracking cannot claim it twice.</p><button onClick={collectCache}>Collect Drachmas</button></>}
+          {phase === 'explore' && merchantVisible && <><small>CHARON’S CROSSING</small><h2>Charon the Ferryman</h2><div className="play-actions"><button type="button" onClick={openCharon}>Talk to Charon</button>{atForge && <button type="button" className="play-overlay-secondary" onClick={openForge}>Open forge</button>}</div></>}
+          {phase === 'explore' && cacheVisible && <><small>FLOOR CACHE</small><h2>{reachableCache?.id === 'south-cache' ? 'Risk-route Drachmas' : 'Safe-route Drachmas'}</h2><button type="button" onClick={collectCache} title="Collect Drachmas (E)">Collect Drachmas</button></>}
           {phase === 'explore' && exitVisible && <><small>FLOOR EXIT</small><h2>{progress.cleared.includes('floor-guardian') ? 'The sealed descent' : 'Bronze seal intact'}</h2><p>{progress.cleared.includes('floor-guardian') ? 'The Gatekeeper is defeated. Finish Floor 1.' : 'Defeat the Bronze Gatekeeper to open this exit.'}</p>{progress.cleared.includes('floor-guardian') && <button onClick={finishAtExit}>Finish Floor</button>}</>}
           {phase === 'explore' && routeVisible && <>
             {!progress.firstRoute ? <>
@@ -954,9 +948,8 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             const src = event.source && 'combatantId' in event.source ? event.source : undefined;
             return <div key={event.eventId} data-activation-source={src?.definitionId}>{src?.combatantId === heroId ? selectedHero.name : currentEnemy?.name} · {floorContent.inventoryRegistry.get(src?.definitionId ?? '')?.name ?? 'An item'}</div>;
           })}</>}
-          {phase === 'shop' && <><small>CHARON’S MARKET</small><h2 className="play-charon-title"><img className="play-charon-portrait" data-charon-portrait src={asset('assets/maze/characters/charon/charon_portrait.png')} alt="" draggable={false}/>Charon · {progress.drachmas} ◈</h2>
-            <div className="play-charon-offers">{charonOffers.map((offer,index)=>{const definition=floorContent.inventoryRegistry.get(offer.item.definitionId);if(!definition)return null;const art=itemBoardArtworkPath(definition.iconAssetId ?? definition.id);const sold=progress.purchases.includes(offer.id);return <div key={offer.id} className="play-charon-offer-page" data-offer-id={offer.id} data-active={index===shopPage}><ItemInfoPeek definition={definition} instance={offer.item} attackDamageBonusMilli={damageBonusForItem(definition.id,offer.item.tier)} className="play-charon-peek"><button type="button" disabled={sold||progress.drachmas<offer.cost} onClick={()=>buyCharon(offer.id)}>{art&&<img src={asset(art)} alt=""/>}<span>{offer.name} · {sold?'Sold':`Buy · ${offer.cost} ◈`}</span></button></ItemInfoPeek></div>})}</div>
-            <div className="play-charon-nav"><button type="button" onClick={()=>setShopPage((shopPage+charonOffers.length-1)%charonOffers.length)} aria-label="Previous offer">‹</button><span>{shopPage+1} / {charonOffers.length}</span><button type="button" onClick={()=>setShopPage((shopPage+1)%charonOffers.length)} aria-label="Next offer">›</button><button className="play-overlay-secondary" onClick={() => { changePhase('explore'); tell(''); }}>Leave Charon</button></div></>}
+          {phase === 'shop' && <CharonInventory balance={progress.drachmas} purchases={progress.purchases} getDamageBonus={damageBonusForItem}
+            onPurchase={buyCharon} onLeave={() => {changePhase('explore'); tell(''); root.current?.focus({preventScroll:true});}}/>}
           {phase === 'defeat' && <><small>THREAD FRAYED · {progress.threads} NODES REMAIN</small><h2>Defeat</h2><p>Returning to safe point {progress.checkpoint.x},{progress.checkpoint.y} with full HP. Cleared encounters, claimed loot and paid Drachmas remain.</p></>}
           {phase === 'gameover' && <><small>NO THREAD NODES REMAIN</small><h2>Run ended</h2><p>Nothing from this run changes FPS saves. Start a fresh floor to try again.</p><button onClick={restart}>Restart Floor 1</button></>}
           {phase === 'complete' && <><small>GUARDIAN DEFEATED · EXIT REACHED</small><h2>Floor 1 Complete</h2><p>The Bronze Gatekeeper’s seal is broken. This run is complete.</p><button onClick={restart}>Play Floor 1 again</button></>}

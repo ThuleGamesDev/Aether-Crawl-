@@ -31,7 +31,7 @@ export function compactItemEffects(tier: BattleItemTier, effects: readonly strin
   ])].slice(0,2);
 }
 
-export function CompactItemInfo({definition, instance, rotation = 0, onClose, className, anchor, onPointerLeave, attackDamageBonusMilli = 0}: {
+export function CompactItemInfo({definition, instance, rotation = 0, onClose, className, anchor, onPointerLeave, attackDamageBonusMilli = 0, priceLabel}: {
   definition: InventoryItemDefinition;
   instance: ItemInstance;
   rotation?: Rotation;
@@ -40,6 +40,7 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
   anchor?: HTMLElement | null;
   onPointerLeave?: (event: React.PointerEvent<HTMLElement>) => void;
   attackDamageBonusMilli?: number;
+  priceLabel?: string;
 }) {
   const cardRef=useRef<HTMLElement>(null);
   const [position,setPosition]=useState<React.CSSProperties>({visibility:'hidden'});
@@ -117,19 +118,23 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
       <div className="play-item-info-meta"><span className={`rarity-${definition.rarity}`}>{rarityNames[definition.rarity] ?? definition.rarity}</span><span>Tier {data.tier}</span>{tier.attackStyle && <span>{tier.attackStyle==='ranged'?'Ranged':tier.attackStyle==='melee'?'Melee':'Spell'}</span>}</div>
       {stats.length > 0 && <dl>{stats.map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
       {effectLines.length > 0 && <ul>{effectLines.map((line,index) => <li key={`${index}-${line}`}>{line}</li>)}</ul>}
+      {priceLabel && <div className="play-item-info-price"><span>Price</span><strong>{priceLabel}</strong></div>}
     </div>
   </aside>;
   return typeof document==='undefined'?card:createPortal(card,document.body);
 }
 
 /** Compact trigger for non-grid item cards; info never activates the item action. */
-export function ItemInfoPeek({definition, instance, rotation = 0, children, className, attackDamageBonusMilli = 0}: {
+export function ItemInfoPeek({definition, instance, rotation = 0, children, className, attackDamageBonusMilli = 0, priceLabel, inspectOnClick = false}: {
   definition: InventoryItemDefinition;
   instance: ItemInstance;
   rotation?: Rotation;
   children: React.ReactNode;
   className?: string;
   attackDamageBonusMilli?: number;
+  priceLabel?: string;
+  /** Tap the item display to inspect; purchase controls remain separate. */
+  inspectOnClick?: boolean;
 }) {
   const id = useId();
   const [open,setOpen] = useState(false);
@@ -178,9 +183,10 @@ export function ItemInfoPeek({definition, instance, rotation = 0, children, clas
     onPointerEnter={event=>{if(event.pointerType === 'mouse' && !suppressHoverRef.current)show();}}
     onPointerLeave={event=>{if(event.pointerType !== 'mouse')return;suppressHoverRef.current=false;const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(target?.closest('.play-item-info'))return;setOpen(false);}}
     onFocus={event=>{const target=event.target instanceof Element?event.target:undefined;if(target?.closest('.play-item-info')||target?.closest('.play-item-info-trigger'))return;if(suppressNextFocusRef.current){suppressNextFocusRef.current=false;event.stopPropagation();return;}if(!pointerFocusRef.current)show(event.target instanceof HTMLElement?event.target:undefined);}}
+    onClick={event=>{if(!inspectOnClick)return;const target=event.target instanceof Element?event.target:undefined;if(target?.closest('button,a,input,select,textarea'))return;event.preventDefault();show(wrapperRef.current??undefined);}}
     onBlur={event=>{const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(target?.closest('.play-item-info'))return;if(!event.currentTarget.contains(event.relatedTarget as Node|null))setOpen(false);}}>
     {children}
     <button className="play-item-info-trigger" type="button" aria-label={`Item details: ${definition.name}`} aria-expanded={open} onFocus={event=>{if(suppressNextFocusRef.current){suppressNextFocusRef.current=false;event.stopPropagation();return;}show(event.currentTarget);}} onClick={event=>{event.preventDefault();event.stopPropagation();show(event.currentTarget);}}>ⓘ</button>
-    {open && <CompactItemInfo definition={definition} instance={instance} rotation={rotation} attackDamageBonusMilli={attackDamageBonusMilli} className={className === 'play-charon-peek' ? 'charon-info' : undefined} anchor={className === 'play-charon-peek' ? wrapperRef.current?.closest<HTMLElement>('.play-overlay') : wrapperRef.current} onPointerLeave={event=>{const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(!target||!wrapperRef.current?.contains(target))dismiss();}} onClose={()=>dismiss(true)}/>}
+    {open && <CompactItemInfo definition={definition} instance={instance} rotation={rotation} attackDamageBonusMilli={attackDamageBonusMilli} priceLabel={priceLabel} className={className === 'play-charon-peek' ? 'charon-info' : undefined} anchor={className === 'play-charon-peek' ? wrapperRef.current?.closest<HTMLElement>('.play-overlay') : wrapperRef.current} onPointerLeave={event=>{const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(!target||!wrapperRef.current?.contains(target))dismiss();}} onClose={()=>dismiss(true)}/>}
   </div>;
 }

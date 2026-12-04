@@ -13,10 +13,26 @@ On short landscape phones, the focused Pack view contains both stat tables. The 
 
 ## Olympian Forge
 
-The first Expedition forge is at the safe checkpoint on the shared corridor, before Charon. The first reachable example is the Hoplite's starting Bronze Kopis I plus a second Bronze Kopis I taken from the North Raider's equipped loot. Pack and staging count; nothing is combined by drag overlap or during battle.
+The first Expedition forge is available throughout the two-tile service stop: the safe checkpoint and the next tile beside Charon. Crossing past the stop still commits to going onward; opening the forge neither moves the hero nor changes the checkpoint. The first reachable example is the Hoplite's starting Bronze Kopis I plus a second Bronze Kopis I taken from the North Raider's equipped loot. Pack and staging count; nothing is combined by drag overlap or during battle.
 
 Two unenchanted copies of the same item and tier become one copy at the next supported tier, free. If one ingredient is in the pack, a placed copy is kept at its existing anchor and rotation. No higher supported tier, mismatched items, or invalid state means no mutation. In the first demo this is tier fusion only, not the later recipe, affix transfer, or enchanting systems.
+
+
+## Charon’s inventory
+
+Charon displays all three fixed wares on one continuous grid, with their actual item silhouettes and footprints. Hover or keyboard focus inspects the matching gear and its price; touch can inspect without committing. A separate price button performs the existing one-time purchase. Reopening the market preserves sold items and the exact Drachma balance. The player can leave the market and still use the forge before leaving the crossing. A cleared loot vase can be collected while standing on it or from an orthogonally adjacent tile while facing it. The original one-time reward and encounter-clear rules still apply.
 
 ## Critical hits and art
 
 DEX's existing chance and STR's existing extra critical damage apply to direct, typed melee, ranged and spell activations. Critical multiplier stays 150% before the flat STR bonus; the current Expedition cap is 50% chance. Untyped effects, status ticks and Minotaur pressure do not roll. This is a rule extension, not a balance claim. Current item art uses new ChatGPT ImageGen RGBA sprites normalized at 128px per occupied cell: Ember Wand, Cinder Charm, Thunderstone, Zeus' Conduit, Wind Bell and Aeolus Token.
+
+
+## Next art pass: anchored wall sconces
+
+Replace the existing flame-included wall prop plus spell overlay with a three-layer sconce:
+
+- **Hardware:** original front-facing RGBA pixel-art PNG (96 × 128), with a riveted Minoan bronze backplate, shallow oil bowl and restrained patina. No fire, aura, or background in the prop. The bowl attachment point is fixed and distinct from the wall anchor.
+- **Flame:** one small transparent 288 × 64 atlas with six 48 × 64 frames and a shared wick anchor. Warm ivory in the core, amber and burnt orange at the edges, occasional dim sparks. Reduced motion uses a single still.
+- **Light:** warm surface-local light at the flame position, strongest on nearby masonry and subtle on the floor. No orange UI wash, hallway-wide pulses, or light through intervening walls. Keep dark areas legible. The current vault fixture borders an open niche and needs to be moved onto actual masonry.
+
+Validate the silhouette at gameplay scale, moving past and turning away from the fixture, wall and portcullis occlusion, and reduced motion. Compare laptop and handheld landscape captures under the existing dungeon framing. This is an art direction, not a claim that the current build has replaced the torches.
