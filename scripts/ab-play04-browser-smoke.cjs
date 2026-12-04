@@ -18,6 +18,13 @@ let vfxEvidenceCaptured=false;
 let vfxFinalEvidenceCaptured=false;
 
 const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
+async function closeItemInfo(page) {
+  const card=page.locator('body > .play-item-info-portal');
+  if(await card.isVisible()){
+    await page.mouse.move(0,0);
+    await card.waitFor({state:'hidden'});
+  }
+}
 async function waitForServer(url) {
   for (let attempt=0;attempt<80;attempt++) {
     try { const response=await fetch(url); if(response.ok)return; } catch { /* Preview is still starting. */ }
@@ -39,6 +46,13 @@ async function capture(page,name,animations='disabled') {
   const filename=path.join(artifactRoot,name);
   await page.screenshot({path:filename,fullPage:true,animations});
   return filename;
+}
+async function assertHeroFullHp(page,label='Hero HP') {
+  const state=await page.locator('.play04').evaluate(run=>({current:Number(run.dataset.heroCurrentHp),max:Number(run.dataset.heroMaxHp),text:run.querySelector('.play-hero-stats')?.innerText.replace(/\s+/g,' ').trim()}));
+  assert.equal(state.current,state.max,`${label}: current HP equals the attribute-derived maximum (${JSON.stringify(state)}).`);
+  const expected=String(state.max/1000);
+  assert.match(state.text||'',new RegExp(`♥\\s*${expected}\\s*\\/\\s*${expected}\\s*HP`),`${label}: HP is visibly legible (${JSON.stringify(state)}).`);
+  return state;
 }
 async function assertTooltipHitTargets(page,card,label,width,height) {
   const box=await card.boundingBox();
@@ -242,7 +256,7 @@ async function collectLoot(page,itemName,rotation=0) {
   assert.equal(await page.locator('.play-scene .play-overlay').count(),0,'Loot must stay outside the dungeon image instead of covering it.');
   const layout=await page.evaluate(()=>({trayTop:document.querySelector('.play-loot-tray').getBoundingClientRect().top,sceneBottom:document.querySelector('.play-scene').getBoundingClientRect().bottom}));
   assert.ok(layout.trayTop>=layout.sceneBottom-1,'The loot tray sits below the world canvas.');
-  assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP','A floor victory must immediately restore full HP.');
+  await assertHeroFullHp(page,'A floor victory immediately restores full HP.');
   const specs={
     'Bronze Xiphos':{source:'north-raider-reserve-1',id:'north-xiphos',encounter:'north-raider',cell:'2,0',cells:3},
     'Venom Fang':{source:'south-gateward-reserve-1',id:'south-fang',encounter:'south-gateward',cell:'3,0',cells:2},
@@ -250,6 +264,7 @@ async function collectLoot(page,itemName,rotation=0) {
   };
   const spec=specs[itemName];
   assert.ok(spec,`Unexpected loot item: ${itemName}`);
+  let temporarilyParkedItemId,temporarilyParkedAnchor,temporarilyParkedCellCount,temporarilyParkedCells=[];
   const option=tray.locator(`[data-loot-option="${spec.source}"]`);
   await option.waitFor({state:'visible'});
   if(itemName==='Bronze Xiphos'){
@@ -281,10 +296,9 @@ async function collectLoot(page,itemName,rotation=0) {
     assert.ok(!(await page.locator('.play04').getAttribute('data-claimed')).includes(spec.encounter),'An outside drag cannot claim loot.');
     assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${spec.id}"]`).count(),0,'An outside drag inserts no loot instance.');
     await option.waitFor({state:'visible'});
-    const validCell=page.locator('.play-pack .play-board button[data-cell="0,0"]');
     const sourceBox=await option.boundingBox();
-    const targetBox=await validCell.boundingBox();
-    assert.ok(sourceBox&&targetBox,'Loot card and destination cell have pointer bounds.');
+    const targetCells=await page.locator('.play-pack .play-board button[data-cell]').evaluateAll(nodes=>nodes.map(node=>node.dataset.cell));
+    assert.ok(sourceBox&&targetCells.length>0,'Loot card and destination cells have pointer bounds.');
     await page.evaluate(()=>{
       window.__escapeDuringDrag=false;window.__escapeDefaultPrevented=false;
       window.addEventListener('keydown',event=>{if(event.key==='Escape')window.__escapeDefaultPrevented=event.defaultPrevented;});
@@ -292,10 +306,18 @@ async function collectLoot(page,itemName,rotation=0) {
     await page.mouse.move(sourceBox.x+sourceBox.width/2,sourceBox.y+sourceBox.height/2);
     await page.mouse.down();
     await page.mouse.move(sourceBox.x+sourceBox.width/2+12,sourceBox.y+sourceBox.height/2+8,{steps:4});
-    for(let step=0;step<8;step++){
-      await page.mouse.move(targetBox.x+targetBox.width/2+(step%2?2:-2),targetBox.y+targetBox.height/2,{steps:4});
-      if(await page.locator('.play-pack .play-board [data-drag-preview="valid"]').count())break;
+    let validAnchor;
+    for(const cell of targetCells){
+      const candidate=page.locator(`.play-pack .play-board button[data-cell="${cell}"]`);
+      const bounds=await candidate.boundingBox();
+      if(!bounds)continue;
+      await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2,{steps:4});
+      if(await page.locator('.play-pack .play-board [data-drag-preview="valid"]').count()){validAnchor=cell;break;}
     }
+    assert.ok(validAnchor,'The loot drag finds an actual valid cell in the selected hero board.');
+    const validCell=page.locator(`.play-pack .play-board button[data-cell="${validAnchor}"]`);
+    const targetBox=await validCell.boundingBox();
+    assert.ok(targetBox,'The resolved valid destination retains a real pointer hit box.');
     await page.locator('.play-pack .play-board [data-drag-preview="valid"]').first().waitFor({state:'visible',timeout:5_000});
     await page.evaluate(()=>{window.__escapeDuringDrag=true;});
     const escapeTraceStart=await page.evaluate(()=>window.__dndTrace.length);
@@ -374,10 +396,16 @@ async function collectLoot(page,itemName,rotation=0) {
     assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','Back to choices retains the source item.');
     await option.click();
     await tray.getByRole('heading',{name:'Place item'}).waitFor({state:'visible'});
-    const occupant=page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first();
+    const occupant=page.locator('.play-pack .play-board button[data-item-id]').first();
+    const occupantId=await occupant.getAttribute('data-item-id');
+    const originalAnchor=await occupant.getAttribute('data-cell');
+    assert.ok(occupantId&&originalAnchor,'The selected hero has a real placed item for collision and keyboard-move checks.');
+    const occupantCells=page.locator(`.play-pack .play-board button[data-item-id="${occupantId}"]`);
+    temporarilyParkedItemId=occupantId;temporarilyParkedAnchor=originalAnchor;temporarilyParkedCellCount=await occupantCells.count();
+    temporarilyParkedCells=await occupantCells.evaluateAll(nodes=>nodes.map(node=>node.dataset.cell));
     const lootArt=page.locator('.play-pack .ab-item-board-art.loot-preview-art');
-    const kopisArt=page.locator('.play-pack .ab-item-board-art[data-item-id="bronze_kopis"]');
-    const originalKopisRotation=await kopisArt.getAttribute('data-rotation');
+    const occupantArt=page.locator(`.play-pack .ab-item-board-art[data-item-id="${occupantId}"]`);
+    const originalItemRotation=await occupantArt.getAttribute('data-rotation');
     const waitForLootRotation=async expected=>{
       try { await page.waitForFunction(value=>document.querySelector('.play-pack .ab-item-board-art.loot-preview-art')?.getAttribute('data-rotation')===value,expected,{timeout:3_000}); }
       catch { throw new Error(`Expected loot-art rotation ${expected}: ${JSON.stringify(await page.evaluate(()=>({art:[...document.querySelectorAll('.play-pack .ab-item-board-art')].map(node=>({id:node.dataset.itemId,rotation:node.dataset.rotation,className:node.className})),tray:document.querySelector('.play-loot-tray')?.innerText,status:document.querySelector('.play-status')?.innerText,phase:document.querySelector('.play04')?.dataset.floorPhase})))}`); }
@@ -393,7 +421,7 @@ async function collectLoot(page,itemName,rotation=0) {
     await waitForLootRotation('1');
     await rotationCell.click({button:'right'});
     await waitForLootRotation('2');
-    assert.equal(await kopisArt.getAttribute('data-rotation'),originalKopisRotation,'Both inputs rotate loot, never the underlying gear.');
+    assert.equal(await occupantArt.getAttribute('data-rotation'),originalItemRotation,'Both inputs rotate loot, never the underlying gear.');
     await rotationCell.click({button:'right'});
     await waitForLootRotation('3');
     await rotationCell.click({button:'right'});
@@ -401,10 +429,10 @@ async function collectLoot(page,itemName,rotation=0) {
     const makeRoom=tray.getByRole('button',{name:'Make room in pack'});
     await makeRoom.focus();
     await page.keyboard.press('Enter');
-    const keyboardStartCells=await page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').evaluateAll(nodes=>nodes.map(node=>node.dataset.cell));
+    const keyboardStartCells=await occupantCells.evaluateAll(nodes=>nodes.map(node=>node.dataset.cell));
     await occupant.focus();
     await page.keyboard.press('Enter');
-    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-item-id')==='bronze_kopis'&&document.activeElement?.classList.contains('selected'));
+    await page.waitForFunction(id=>document.activeElement?.getAttribute('data-item-id')===id&&document.activeElement?.classList.contains('selected'),occupantId);
     assert.equal(await page.evaluate(()=>document.activeElement?.matches('.play-loot-tray h2')),false,'Keyboard selection of hero gear must keep focus on the board instead of returning to the loot heading.');
     let keyboardMoved=false;let keyboardMoveCell;
     for(let step=0;step<32&&!keyboardMoved;step++){
@@ -417,25 +445,25 @@ async function collectLoot(page,itemName,rotation=0) {
       if(!cell)continue;
       await page.keyboard.press('Enter');
       await wait(25);
-      const currentCells=await page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').evaluateAll(nodes=>nodes.map(node=>node.dataset.cell));
+      const currentCells=await occupantCells.evaluateAll(nodes=>nodes.map(node=>node.dataset.cell));
       keyboardMoved=currentCells.includes(cell)&&currentCells.length===keyboardStartCells.length&&currentCells.some(value=>!keyboardStartCells.includes(value));
       if(keyboardMoved)keyboardMoveCell=cell;
     }
     assert.ok(keyboardMoved,'After selecting hero gear with Enter, Tab navigation and Enter place it on a valid board tile without pointer input.');
-    assert.ok(keyboardMoveCell&&keyboardMoveCell!=='1,1',`Keyboard placement moves the selected gear to a new anchor (old ${keyboardStartCells.join(',')}, target ${keyboardMoveCell}).`);
+    assert.ok(keyboardMoveCell&&keyboardMoveCell!==originalAnchor,`Keyboard placement moves the selected gear to a new anchor (old ${keyboardStartCells.join(',')}, target ${keyboardMoveCell}).`);
     await capture(page,'28-keyboard-pack-move.png');
-    await page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first().focus();
+    await occupantCells.first().focus();
     await page.keyboard.press('Enter');
-    const originalKopisCell=page.locator('.play-pack .play-board button[data-cell="1,1"]');
-    await originalKopisCell.focus();
+    const originalItemCell=page.locator(`.play-pack .play-board button[data-cell="${originalAnchor}"]`);
+    await originalItemCell.focus();
     await page.keyboard.press('Enter');
-    await page.waitForFunction(()=>document.querySelector('.play-pack .play-board button[data-cell="1,1"][data-item-id="bronze_kopis"]'));
-    await originalKopisCell.focus();
+    await page.waitForFunction(({id,anchor})=>document.querySelector(`.play-pack .play-board button[data-cell="${anchor}"][data-item-id="${id}"]`),{id:occupantId,anchor:originalAnchor});
+    await originalItemCell.focus();
     await page.keyboard.press('Enter');
-    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-item-id')==='bronze_kopis'&&document.activeElement?.classList.contains('selected'));
+    await page.waitForFunction(id=>document.activeElement?.getAttribute('data-item-id')===id&&document.activeElement?.classList.contains('selected'),occupantId);
     assert.equal(await lootArt.count(),0,'Rearranging shows no misleading loot preview.');
     await page.getByRole('button',{name:'Park inactive'}).click();
-    await page.locator('.play-pack .play-staging button[data-staged-item-id="bronze_kopis"]').waitFor({state:'visible'});
+    await page.locator(`.play-pack .play-staging button[data-staged-item-id="${occupantId}"]`).waitFor({state:'visible'});
     assert.ok(!(await page.locator('.play04').getAttribute('data-claimed')||'').includes(spec.encounter),'Parking a hero item does not claim or discard enemy loot.');
     await tray.getByRole('button',{name:'Resume loot placement'}).click();
   } else await option.click();
@@ -448,7 +476,10 @@ async function collectLoot(page,itemName,rotation=0) {
   for(const cell of cells){
     const candidate=page.locator(`.play-pack .play-board button[data-cell="${cell}"]`);
     await candidate.focus();
-    if(await candidate.getAttribute('data-loot-preview')==='valid'){target=candidate;break;}
+    if(await candidate.getAttribute('data-loot-preview')==='valid'){
+      const previewCells=await page.locator('.play-pack .play-board [data-loot-preview]').evaluateAll(nodes=>nodes.map(node=>node.dataset.cell));
+      if(!previewCells.some(previewCell=>temporarilyParkedCells.includes(previewCell))){target=candidate;break;}
+    }
   }
   assert.ok(target,`${itemName} should show at least one valid R1A placement preview.`);
   if(itemName==='Bronze Xiphos')await capture(page,'25-valid-placement-preview.png');
@@ -463,12 +494,15 @@ async function collectLoot(page,itemName,rotation=0) {
   assert.equal((await page.locator('.play04').getAttribute('data-claimed')).split(',').filter(id=>id===spec.encounter).length,1,'A successfully placed item resolves exactly one enemy choice.');
   if(itemName==='Bronze Xiphos')await capture(page,'25b-pointer-loot-placed.png');
   if(itemName==='Bronze Xiphos'){
-    await page.locator('.play-pack .play-staging button[data-staged-item-id="bronze_kopis"]').click();
-    await page.locator('.play-pack .play-board button[data-cell="1,1"]').click();
-    assert.equal(await page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').count(),2,'Staged starter gear returns to its R1A footprint after loot placement.');
+    assert.ok(temporarilyParkedItemId&&temporarilyParkedAnchor&&temporarilyParkedCellCount,'The temporary pack-move check records the class item to restore.');
+    await page.locator(`.play-pack .play-staging button[data-staged-item-id="${temporarilyParkedItemId}"]`).click();
+    await closeItemInfo(page);
+    await page.locator(`.play-pack .play-board button[data-cell="${temporarilyParkedAnchor}"]`).click();
+    await page.waitForFunction(({id,count})=>document.querySelectorAll(`.play-pack .play-board button[data-item-id="${id}"]`).length===count,{id:temporarilyParkedItemId,count:temporarilyParkedCellCount});
+    assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${temporarilyParkedItemId}"]`).count(),temporarilyParkedCellCount,'Staged class gear returns to its original R1A footprint after loot placement.');
   }
 }
-async function fightAndLoot(page,itemName,screenshotName) {
+async function fightAndLoot(page,itemName,screenshotName,terminalResolution='combat') {
   await page.getByRole('button',{name:'Fight',exact:true}).waitFor({state:'visible',timeout:5_000});
   const expectedEnemy={'Bronze Xiphos':'north-raider','Venom Fang':'south-gateward','Ambrosia Flask':'vault-plunderer'}[itemName];
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),expectedEnemy,`${itemName} must show the encounter Fight will start.`);
@@ -533,6 +567,27 @@ async function fightAndLoot(page,itemName,screenshotName) {
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.getByRole('button',{name:'Fight',exact:true}).click();
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),expectedEnemy,'Battle keeps its actual target in the opponent panel.');
+  if(terminalResolution==='minotaur'){
+    const warning=page.locator('.play-minotaur-cue[data-minotaur-phase="warning"]');
+    await warning.waitFor({state:'visible',timeout:10_000});
+    assert.equal(await warning.getAttribute('data-event-time-ms'),'4000','The South encounter exposes the recorded Minotaur warning before its first pulse.');
+    assert.equal(await warning.evaluate(cue=>getComputedStyle(cue).animationName),'none','The South encounter warning remains static under reduced motion.');
+    await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
+    const run=page.locator('.play04');
+    assert.equal(await run.getAttribute('data-last-xp-award'),'40','A resolved Minotaur-assisted victory awards progression XP once.');
+    assert.equal(await run.getAttribute('data-last-level-gain'),'1','The first South victory reaches the configured first level.');
+    assert.match(await page.locator('.play-status').innerText(),/Victory · \+40 XP · Level 2!/,'The South reward resolves as a real victory.');
+    assert.equal(await page.locator('.play-minotaur-cue').count(),0,'The environmental warning disappears immediately when its terminal pulse resolves the encounter.');
+    assert.equal(await page.locator('.play-world-vfx-cue').count(),0,'A Minotaur true-damage pulse is not misreported as a normal item hit when loot opens.');
+    assert.equal(await page.locator('.play-world-vfx-cue[data-final="true"]').count(),0,'The result does not resurrect a stale ordinary combat cue for environmental damage.');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    if(screenshotName)await capture(page,screenshotName);
+    await collectLoot(page,itemName);
+    assert.equal(await page.locator('.play-pack .ab-item-cooldown').count(),0,'Combat cooldown and pulse cues clear when the Minotaur resolves into loot.');
+    assert.equal(await page.locator('.play-pack .ab-item-board-art.activation-pulse').count(),0,'A resolved Minotaur encounter leaves no stale item pulse.');
+    assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'The Minotaur-assisted encounter does not leave a stale opponent after loot.');
+    return;
+  }
   assert.ok(await page.locator('.play-pack .play-board button[aria-disabled="true"][data-item-id]').count()>0,'The build must lock during R2B combat.');
   const enemyGear=page.locator('.play-enemy .play-board button[data-item-id]').first();
   await enemyGear.hover();
@@ -635,13 +690,13 @@ async function southFirstRun(page) {
   assert.equal(await page.locator('.play04').getAttribute('data-cleared'),'','The first fight is the South Gateward, without a prior North victory.');
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),'south-gateward','The South approach shows the actionable South Gateward.');
   await capture(page,'17-fresh-run-south-visible-gateward.png');
-  await fightAndLoot(page,'Venom Fang');
+  await fightAndLoot(page,'Venom Fang',undefined,'minotaur');
   const run=page.locator('.play04');
   assert.ok((await run.getAttribute('data-cleared')).includes('south-gateward'));
   assert.ok(!(await run.getAttribute('data-cleared')).includes('north-raider'));
   assert.equal(await run.getAttribute('data-threads'),'5');
   assert.equal(await run.getAttribute('data-drachmas'),'30','South awards 20 Drachmas without first clearing North.');
-  assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP');
+  await assertHeroFullHp(page,'North victory restores full HP.');
   await capture(page,'18-fresh-run-south-victory-and-loot.png');
   await move(page,'forward','→ East · 5,7');
   await move(page,'forward','→ East · 6,7');
@@ -686,7 +741,15 @@ async function observeMinotaurCue(page) {
 }
 
 async function minotaurStalemateRun(page) {
-  await enterDemo(page,'kopis');
+  await page.getByRole('button',{name:'Play Autobattler Demo'}).click();
+  await page.locator('.play04[data-floor-phase="hero-select"]').waitFor({state:'visible'});
+  // The old menu button can land beneath a different hero's starter-item
+  // hover target on the newly rendered selection screen. Move deliberately
+  // before choosing so a transient info card cannot intercept the next action.
+  await page.mouse.move(0,0);
+  await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});
+  await page.locator('.play-hero-choice button[data-hero-choice="stormcaller"]').click();
+  await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
   await move(page,'forward','→ East · 2,5');
   await move(page,'forward','→ East · 3,5');
   await page.getByRole('button',{name:'North · safer'}).click();
@@ -699,7 +762,7 @@ async function minotaurStalemateRun(page) {
   await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
   await collectLoot(page,'Bronze Xiphos');
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
-  assert.equal(await page.locator('.play-pack .play-board button[data-item-id="north-xiphos"]').count(),3,'The Tier III Xiphos is placed at its actual (2,0) footprint.');
+  assert.equal(await page.locator('.play-pack .play-board button[data-item-id="north-xiphos"]').count(),3,'The real Tier III Xiphos occupies its full footprint.');
   await move(page,'forward','→ East · 5,3');
   await move(page,'forward','→ East · 6,3');
   await move(page,'forward','→ East · 7,3');
@@ -714,7 +777,14 @@ async function minotaurStalemateRun(page) {
   await page.getByRole('button',{name:'Fight',exact:true}).click();
   await page.waitForFunction(()=>['loot','battle-problem','defeat'].includes(document.querySelector('.play04')?.getAttribute('data-floor-phase')||''),null,{timeout:20_000});
   assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','The AB-PLAY04 Vault fixture wins with the exact Tier III Xiphos board.');
-  assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP','The Vault victory restores full HP before the final encounter.');
+  await assertHeroFullHp(page,'The Vault victory restores full HP before the final encounter.');
+  // This is an actual Stormcaller loadout choice, not a balance override. The
+  // Thunderstone is parked through the loot UI so the leveled build reaches
+  // the configured first Minotaur pulse before ordinary gear decides combat.
+  await page.locator('.play-pack .play-board button[data-item-id="start-stormcaller-2"]').first().click();
+  await closeItemInfo(page);
+  await page.getByRole('button',{name:'Park inactive'}).click();
+  assert.equal(await page.locator('.play-staging [data-staged-item-id="start-stormcaller-2"]').count(),1,'The Minotaur fixture uses the real loot-phase staging action to park Thunderstone.');
   await page.getByRole('button',{name:'Skip item'}).click();
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
   assert.deepEqual((await page.locator('.play04').getAttribute('data-cleared')).split(',').sort(),['north-raider','vault-plunderer']);
@@ -753,6 +823,9 @@ async function minotaurStalemateRun(page) {
   assert.equal(await page.locator('.play-enemy [data-opponent-id*="minotaur"]').count(),0,'The Minotaur is never a targetable enemy or inventory board.');
   assert.equal(await stopped.getAttribute('data-threads'),'5','A Minotaur decision does not spend an Ariadne Thread.');
   assert.equal(await stopped.getAttribute('data-drachmas'),'24','The environmental intervention grants no currency.');
+  assert.equal(await stopped.getAttribute('data-last-xp-award'),'40','A decided Minotaur-assisted victory awards ordinary encounter XP once.');
+  assert.equal(await stopped.getAttribute('data-hero-level'),'3','Both earlier wins and the Gatekeeper victory remain in the same progression run.');
+  assert.equal(await stopped.getAttribute('data-hero-attributes'),'7,12,10,9','Minotaur resolution retains the actual Stormcaller attribute gains.');
   assert.ok((await stopped.getAttribute('data-cleared')).includes('floor-guardian'),'The decided battle records the real Gatekeeper exactly once.');
   assert.equal((await stopped.getAttribute('data-cleared')).split(',').filter(id=>id==='floor-guardian').length,1);
   assert.ok((await page.locator('.play-status').innerText()).includes('both fighters reached 0 HP'),'The result explains the mutual knockout instead of claiming a surviving HP state.');
@@ -887,7 +960,7 @@ async function fightAndFinishGuardian(page,photos) {
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible',timeout:20_000});
   assert.ok((await page.locator('.play04').getAttribute('data-claimed')).includes('floor-guardian'),'Skipping the Guardian item choice resolves it exactly once.');
   await page.getByText(/Gatekeeper defeated.*Bronze Seal remains a separate/i).waitFor({state:'visible',timeout:5_000});
-  assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP');
+  await assertHeroFullHp(page,'Guardian victory restores full HP.');
   if(photos)await capture(page,'06-guardian-defeated-exit-open.png');
   await move(page,'forward','→ East · 12,5');
   await move(page,'forward','→ East · 13,5');
@@ -923,7 +996,14 @@ async function checkpointPersistenceRun(page) {
   await move(page,'forward','→ East · 4,3');
   await page.getByRole('button',{name:'Fight',exact:true}).click();
   await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
-  assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP');
+  await assertHeroFullHp(page,'South-route victory restores full HP.');
+  // Keep this retry check an honest loss case after progression is added: park
+  // the real starter weapon through the loot-phase UI, then buy and preserve
+  // Charon's Aspis while fighting with a deliberately non-damaging build.
+  await page.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first().click();
+  await closeItemInfo(page);
+  await page.getByRole('button',{name:'Park inactive'}).click();
+  assert.equal(await page.locator('.play-staging [data-staged-item-id="bronze_kopis"]').count(),1,'The intentional retry fixture visibly parks its only weapon before the next encounter.');
   await page.getByRole('button',{name:'Skip item'}).click();
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
   assert.ok((await page.locator('.play04').getAttribute('data-cleared')).includes('north-raider'));
@@ -951,7 +1031,7 @@ async function checkpointPersistenceRun(page) {
   assert.equal(await page.locator('.play04').getAttribute('data-threads'),'4');
   await capture(page,'14-defeat-after-charon-purchase.png');
   await page.waitForFunction(()=>document.querySelector('.play04')?.getAttribute('data-floor-phase')==='explore' && document.querySelector('.play-compass')?.innerText.trim()==='→ East · 9,5',null,{timeout:5_000});
-  assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP');
+  await assertHeroFullHp(page,'Checkpoint return after Charon restores full HP.');
   const run=page.locator('.play04');
   assert.ok((await run.getAttribute('data-cleared')).includes('north-raider'),'The earlier victory remains cleared after return.');
   assert.ok((await run.getAttribute('data-claimed')).includes('north-raider'),'The declined item cannot be claimed again.');
@@ -989,6 +1069,8 @@ async function riskThreadRun(page) {
     if(loss<5) {
       await page.locator('.play04[data-floor-phase="defeat"]').waitFor({state:'visible',timeout:15_000});
       assert.equal(await page.locator('.play04').getAttribute('data-threads'),String(5-loss),`Defeat ${loss} must spend exactly one Thread node.`);
+      assert.equal(await page.locator('.play04').getAttribute('data-last-xp-award'),'12',`A real defeat ${loss} grants the smaller XP award once.`);
+      assert.equal(Number(await page.locator('.play04').getAttribute('data-hero-level')),loss>=4?2:1,`Defeat XP accumulates without changing the Thread loss.`);
       if(loss===1)await capture(page,'09-first-thread-loss.png');
       await page.waitForFunction(expected=>document.querySelector('.play04')?.getAttribute('data-floor-phase')==='explore' && document.querySelector('.play-compass')?.innerText.trim()==='→ East · 4,7' && document.querySelector('.play04')?.getAttribute('data-teleport-token')===String(expected) && document.querySelector('.play-scene canvas')?.dataset.cameraTile==='4,7',loss,{timeout:5_000});
       const firstReturnFrame=await canvasHash(page);
@@ -1000,11 +1082,15 @@ async function riskThreadRun(page) {
         assert.equal(firstReturnFrame,settledReturn,'The first rendered checkpoint frame is already settled; it does not interpolate through the intervening wall.');
         await capture(page,'21-checkpoint-return-snap.png');
       }
-      assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP','Thread return restores full HP.');
+      await assertHeroFullHp(page,'Thread return restores full HP.');
       assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'10','Failed battles cannot award Drachmas.');
+      const carriedXp=loss===4?8:loss*12;
+      assert.equal(Number(await page.locator('.play04').getAttribute('data-hero-xp')),carriedXp,`Thread return preserves the exact XP remainder after defeat ${loss}, including the level-up threshold conversion.`);
     } else {
       await page.locator('.play04[data-floor-phase="gameover"]').waitFor({state:'visible',timeout:15_000});
       assert.equal(await page.locator('.play04').getAttribute('data-threads'),'0');
+      assert.equal(await page.locator('.play04').getAttribute('data-hero-level'),'2','Bounded defeat XP may level the hero without refunding any Thread nodes.');
+      assert.equal(await page.locator('.play04').getAttribute('data-hero-xp'),'20');
       assert.equal(await page.getByRole('button',{name:'Restart Floor 1'}).count(),1);
       await capture(page,'10-zero-threads-run-ended.png');
     }
@@ -1019,6 +1105,10 @@ async function riskThreadRun(page) {
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
   assert.equal(await page.locator('.play04').getAttribute('data-threads'),'5');
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'10');
+  assert.equal(await page.locator('.play04').getAttribute('data-hero-level'),'1','Restart starts a fresh level one run.');
+  assert.equal(await page.locator('.play04').getAttribute('data-hero-xp'),'0','Restart clears earned XP from the completed run.');
+  assert.equal(await page.locator('.play04').getAttribute('data-hero-attributes'),'10,5,5,10','Restart restores the Hoplite baseline.');
+  assert.equal(await page.locator('.play04').getAttribute('data-hero-max-hp'),'64000');
   assert.equal((await page.locator('.play-compass').innerText()).trim(),'→ East · 1,5');
   assert.equal(await page.locator('.play-pack .play-board button[data-item-id]').count(),2,'Restart creates a fresh run with the original pack.');
   await capture(page,'11-restarted-floor.png');

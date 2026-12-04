@@ -16,6 +16,7 @@ import { deriveCombatVfx, deriveTerminalCombatVfx, latestCombatVfxPerTarget, typ
 import { deriveMinotaurHudCue } from './minotaurCue';
 import { ItemInfoPeek } from './ItemInfo';
 import { World, asset } from './World';
+import { awardResolvedBattleXp, createHeroProgress, deriveExpeditionStats, expeditionMaxHpMilli, HERO_PROGRESSION_TUNING, xpRequiredForNextLevel, type HeroProgress } from '../../../autobattler/run/heroProgression';
 import './play.css';
 
 type Phase = 'hero-select' | 'start-kit' | 'explore' | 'battle' | 'loot' | 'shop' | 'defeat' | 'gameover' | 'complete' | 'battle-problem';
@@ -72,6 +73,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const [compactView,setCompactView] = useState<'world'|'pack'|'enemy'|'enemy-build'>('world');
   const [startKitId,setStartKitId] = useState('');
   const [heroId,setHeroId] = useState<ExpeditionHeroId>('hoplite');
+  const [heroProgress,setHeroProgress] = useState<HeroProgress>(() => createHeroProgress('hoplite'));
   const [selected,select] = useState('');
   const [message,tell] = useState('');
   const [battle,setBattle] = useState<BattleResult>();
@@ -91,6 +93,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const lootHeading = useRef<HTMLHeadingElement>(null);
   const [activeCacheId,setActiveCacheId] = useState<string>();
   const [heroDetails,setHeroDetails] = useState(false);
+  const [xpFeedback,setXpFeedback] = useState<{battleId:string;xp:number;levelsGained:number}>();
   const [hoveredItem,setHoveredItem] = useState<string>();
   const hold = useRef<Hold>();
   const motionPointer = useRef<number>();
@@ -99,8 +102,11 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const activeLootDragId = useRef<string>();
   const activePackDragId = useRef<string>();
   const battleSettled = useRef(false);
+  const battleSequence = useRef(0);
+  const currentBattleId = useRef('');
   const defeatTimer = useRef<number>();
   const settledCueTimer = useRef<number>();
+  const xpFeedbackTimer = useRef<number>();
   const stagedPlacements = useRef(new Map<string,{anchor:Cell;rotation:Rotation}>());
   const preBattleHp = useRef(64_000);
   const retryCounts = useRef(new Map<string,number>());
@@ -109,12 +115,16 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const facingRef = useRef(facing); facingRef.current = facing;
   const phaseRef = useRef(phase); phaseRef.current = phase;
   const progressRef = useRef(progress); progressRef.current = progress;
+  const heroProgressRef = useRef(heroProgress); heroProgressRef.current = heroProgress;
   const boardRef = useRef(board); boardRef.current = board;
   const hoveredRef = useRef(hoveredItem); hoveredRef.current = hoveredItem;
   const next = ahead(position,facing);
   const nextEnemy = floorEncounters.find(enemy => enemy.x === next.x && enemy.y === next.y && !progress.cleared.includes(enemy.id));
   const currentEnemy = currentEnemyId ? floorEncounters.find(candidate => candidate.id === currentEnemyId) : undefined;
   const selectedHero = expeditionHeroes.find(candidate => candidate.id === heroId) ?? expeditionHeroes[0];
+  const heroDerivedStats = deriveExpeditionStats(heroProgress,floorContent.ruleset);
+  const heroMaxHp = expeditionMaxHpMilli(heroProgress);
+  const nextLevelXp = xpRequiredForNextLevel(heroProgress.level);
   const panelEnemy = phase === 'explore' ? nextEnemy :
     (phase === 'battle' || phase === 'battle-problem' || phase === 'loot') ? currentEnemy : undefined;
   const activeCache = floorActors.find(actor => actor.id === activeCacheId && actor.kind === 'cache' && 'requiresClear' in actor &&
@@ -129,6 +139,10 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   function updateProgress(nextProgress: FloorProgress) {
     progressRef.current = nextProgress;
     setProgress(nextProgress);
+  }
+  function updateHeroProgress(nextProgress: HeroProgress) {
+    heroProgressRef.current = nextProgress;
+    setHeroProgress(nextProgress);
   }
   function changePhase(nextPhase: Phase) {
     if (phaseRef.current !== nextPhase) setCompactView('world');
@@ -328,7 +342,11 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     if (phaseRef.current !== 'hero-select') return;
     const hero = expeditionHeroes.find(candidate => candidate.id === id);
     if (!hero) return;
+    const initialHeroProgress = createHeroProgress(id);
     setHeroId(id);
+    updateHeroProgress(initialHeroProgress);
+    setHp(expeditionMaxHpMilli(initialHeroProgress));
+    setXpFeedback(undefined);
     setStartKitId(id);
     if (id === 'hoplite') {
       boardRef.current = initialFloorBoard;
@@ -396,10 +414,11 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     clearSettledCombatCue();
     battleSettled.current = false;
     updateProgress({ ...progressRef.current, checkpoint: positionRef.current });
-    preBattleHp.current = Math.max(1,Math.min(64_000,hp));
+    preBattleHp.current = Math.max(1,Math.min(expeditionMaxHpMilli(heroProgressRef.current),hp));
+    currentBattleId.current = `${enemyId}:${++battleSequence.current}`;
     setCurrentEnemyId(enemyId);
     try {
-      const result = simulateFloorEncounter(boardRef.current,preBattleHp.current,enemyId,attempt,heroId);
+      const result = simulateFloorEncounter(boardRef.current,preBattleHp.current,enemyId,attempt,heroId,heroProgressRef.current);
       setBattle(result); setElapsed(0); select(''); changePhase('battle');
     } catch (error) {
       setHp(preBattleHp.current); setBattle(undefined); setElapsed(0); select(''); changePhase('battle-problem');
@@ -519,6 +538,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     stopHold();
     if (defeatTimer.current !== undefined) window.clearTimeout(defeatTimer.current);
     if (settledCueTimer.current !== undefined) window.clearTimeout(settledCueTimer.current);
+    if (xpFeedbackTimer.current !== undefined) window.clearTimeout(xpFeedbackTimer.current);
   },[]);
   useEffect(() => {
     if (!message) return;
@@ -559,39 +579,55 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             : ''
         : '';
       if (battle.outcome.type === 'simulationError' || battle.outcome.type === 'draw' || battle.outcome.type === 'timeout') {
-        setHp(Math.max(1,Math.min(64_000,preBattleHp.current))); changePhase('battle-problem');
+        setHp(Math.max(1,Math.min(expeditionMaxHpMilli(heroProgressRef.current),preBattleHp.current))); changePhase('battle-problem');
         tell(battle.outcome.type === 'simulationError' ? `Simulator stopped: ${battle.outcome.diagnostic}` : 'The battle ended without a winner; no Thread node was spent.');
         return;
       }
+      const xpAward = awardResolvedBattleXp(heroProgressRef.current,currentBattleId.current,battle.outcome);
+      if (xpAward.status === 'awarded') {
+        updateHeroProgress(xpAward.progress);
+        setXpFeedback({battleId:currentBattleId.current,xp:xpAward.awardedXp,levelsGained:xpAward.levelsGained});
+        if (xpFeedbackTimer.current !== undefined) window.clearTimeout(xpFeedbackTimer.current);
+        const awardedBattleId = currentBattleId.current;
+        xpFeedbackTimer.current = window.setTimeout(() => {
+          setXpFeedback(current => current?.battleId === awardedBattleId ? undefined : current);
+          xpFeedbackTimer.current = undefined;
+        },5_000);
+      }
+      const resolvedHeroProgress = xpAward.progress;
+      const resolvedMaxHp = expeditionMaxHpMilli(resolvedHeroProgress);
+      const xpSummary = xpAward.status === 'awarded'
+        ? ` · +${xpAward.awardedXp} XP${xpAward.levelsGained ? ` · Level ${resolvedHeroProgress.level}!` : ''}`
+        : '';
       if (winner === heroId && enemyId) {
-        setHp(64_000);
+        setHp(resolvedMaxHp);
         const defeated = floorEncounters.find(candidate => candidate.id === enemyId);
         if (defeated) updateProgress(recordEncounterVictory(progressRef.current,defeated));
         const lootOptions = defeated ? enemyLootOptions(defeated) : [];
         if (defeated && lootOptions.length > 0) {
           setPendingLootId(enemyId); setLootSelection(undefined); setRearrangingLootPack(false); setLootRotation(0); select(''); changePhase('loot');
-          tell(`Victory · +${defeated.rewardDrachmas} guaranteed Drachmas. Choose one item from the enemy pack.${adjudication ? ` ${adjudication}` : ''}`);
+          tell(`Victory${xpSummary} · +${defeated.rewardDrachmas} guaranteed Drachmas. Choose one item from the enemy pack.${adjudication ? ` ${adjudication}` : ''}`);
         } else {
           if (defeated) updateProgress(resolveEncounterLoot(progressRef.current,defeated.id));
           setCurrentEnemyId(undefined); setBattle(undefined); changePhase('explore');
-          tell(`${enemyId === 'floor-guardian' ? 'The Bronze Gatekeeper falls. The floor exit is open.' : `Victory · +${defeated?.rewardDrachmas ?? 0} Drachmas. Full HP restored.`}${adjudication ? ` ${adjudication}` : ''}`);
+          tell(`${enemyId === 'floor-guardian' ? `The Bronze Gatekeeper falls${xpSummary}. The floor exit is open.` : `Victory${xpSummary} · +${defeated?.rewardDrachmas ?? 0} Drachmas. Full HP restored.`}${adjudication ? ` ${adjudication}` : ''}`);
         }
       } else if (winner && enemyId) {
-        setHp(Math.max(0,combatHp));
+        setHp(Math.max(0,Math.min(resolvedMaxHp,combatHp)));
         const loss = loseOneThread(progressRef.current);
         updateProgress(loss.progress);
         setBattle(undefined); setCurrentEnemyId(undefined);
         if (loss.ended) {
           changePhase('gameover');
-          tell(`Ariadne’s Thread is gone. This run has ended.${adjudication ? ` ${adjudication}` : ''}`);
+          tell(`Ariadne’s Thread is gone. This run has ended${xpSummary}.${adjudication ? ` ${adjudication}` : ''}`);
         } else {
           changePhase('defeat');
-          tell(`Defeat · one Thread node lost. Returning to the last safe point with ${loss.progress.threads} left.${adjudication ? ` ${adjudication}` : ''}`);
+          tell(`Defeat${xpSummary} · one Thread node lost. Returning to the last safe point with ${loss.progress.threads} left.${adjudication ? ` ${adjudication}` : ''}`);
           defeatTimer.current = window.setTimeout(() => {
             positionRef.current = progressRef.current.checkpoint;
             setPosition(progressRef.current.checkpoint);
             setTeleportToken(token => token + 1);
-            setHp(64_000); setBattle(undefined); setCurrentEnemyId(undefined); setActiveCacheId(undefined);
+            setHp(expeditionMaxHpMilli(heroProgressRef.current)); setBattle(undefined); setCurrentEnemyId(undefined); setActiveCacheId(undefined);
             changePhase('explore');
             tell(`Returned to the safe point at ${progressRef.current.checkpoint.x},${progressRef.current.checkpoint.y} · full HP.`);
           },1000);
@@ -599,11 +635,11 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       }
       if (winner !== heroId && battle.outcome.type === 'victory') {
         const targetHp = battle.finalStates.find(actor => actor.combatantId === heroId)?.hpMilli ?? 0;
-        setHp(Math.max(0,targetHp));
+        setHp(Math.max(0,Math.min(resolvedMaxHp,targetHp)));
       }
       if (winner === heroId && currentEnemyId) {
         const endedEncounter = floorEncounters.find(candidate => candidate.id === currentEnemyId);
-        if (endedEncounter?.id === 'floor-guardian') setHp(64_000);
+        if (endedEncounter?.id === 'floor-guardian') setHp(resolvedMaxHp);
       }
       if (winner && enemyHp > 0 && winner === heroId) {
         // R2B may report a terminal batch before a display projection reaches zero; the board state remains authoritative.
@@ -638,7 +674,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   }).slice(-3);
   const selectedPlacement = board.placements.find(placement => placement.instanceId === selected);
   const heroHp = formatMilli(phase === 'battle' ? Math.max(0,liveHp(heroId,hp)) : hp);
-  const hpTooltip = `${selectedHero.name} · ${heroHp} / 64 HP · items activate automatically in combat.`;
+  const hpTooltip = `${selectedHero.name} · ${heroHp} / ${formatMilli(heroMaxHp)} HP\nLevel ${heroProgress.level} · ${heroProgress.xpIntoLevel}/${nextLevelXp} XP to next\nSTR ${heroProgress.attributes.strength} · +${formatMilli(heroDerivedStats.physicalDamageBonusMilli)} direct physical item damage\nDEX ${heroProgress.attributes.dexterity} · ranged / critical mappings are not in this simulator yet\nINT ${heroProgress.attributes.intelligence} · +${formatMilli(heroDerivedStats.magicDamageBonusMilli)} direct magic item damage\nVIT ${heroProgress.attributes.vitality} · ${formatMilli(heroDerivedStats.maxHpMilli)} max HP / ${formatMilli(heroDerivedStats.maxStaminaMilli)} max energy`;
   const dropEncounter = pendingLootId ? floorEncounters.find(candidate => candidate.id === pendingLootId) : undefined;
   const lootOptions = dropEncounter ? enemyLootOptions(dropEncounter) : [];
   const chosenLoot = lootOptions.find(option => option.sourceInstanceId === lootSelection);
@@ -696,7 +732,13 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     }
   }} data-floor-phase={phase} data-route-choice={routeVisible && !progress.firstRoute ? "pending" : undefined} data-start-gear={startKitId}
     data-loot-placement={phase === 'loot' && Boolean(lootSelection) ? 'true' : undefined} data-teleport-token={teleportToken} data-combat-time={phase === 'battle' ? elapsed : undefined}
-    data-hero-id={heroId} data-hero-activation={heroActivation && 'definitionId' in heroActivation ? heroActivation.definitionId : undefined} data-checkpoint={`${progress.checkpoint.x},${progress.checkpoint.y}`} data-drachmas={progress.drachmas} data-threads={progress.threads}
+    data-hero-id={heroId} data-hero-level={heroProgress.level} data-hero-xp={heroProgress.xpIntoLevel} data-hero-xp-next={nextLevelXp}
+    data-hero-attributes={`${heroProgress.attributes.strength},${heroProgress.attributes.dexterity},${heroProgress.attributes.intelligence},${heroProgress.attributes.vitality}`}
+    data-hero-current-hp={phase === 'battle' ? Math.max(0,liveHp(heroId,hp)) : hp}
+    data-hero-max-hp={heroMaxHp} data-hero-max-stamina={heroDerivedStats.maxStaminaMilli}
+    data-hero-physical-bonus={heroDerivedStats.physicalDamageBonusMilli} data-hero-magic-bonus={heroDerivedStats.magicDamageBonusMilli}
+    data-last-xp-award={xpFeedback?.xp} data-last-level-gain={xpFeedback?.levelsGained || undefined}
+    data-hero-activation={heroActivation && 'definitionId' in heroActivation ? heroActivation.definitionId : undefined} data-checkpoint={`${progress.checkpoint.x},${progress.checkpoint.y}`} data-drachmas={progress.drachmas} data-threads={progress.threads}
     data-cleared={progress.cleared.join(',')} data-claimed={progress.claimedLoot.join(',')} data-collected={progress.collected.join(',')} data-purchases={progress.purchases.join(',')}>
     <header className="play04-header">
       <div><small>FLOOR 1 / PALACE FOUNDATIONS</small><h1>The Gatekeeper’s Floor</h1><p>Ariadne’s Thread · reach Charon, then break the seal.</p></div>
@@ -729,7 +771,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         <h2>{selectedHero.name}</h2>
         <button className={`play-hero-stats${heroDetails ? ' details-open' : ''}`} type="button" aria-label={hpTooltip}
           aria-pressed={heroDetails} data-tooltip={hpTooltip} data-tooltip-align="left" title={hpTooltip} onClick={() => setHeroDetails(open => !open)}>
-          <span aria-hidden="true">♥</span> {heroHp} / 64 HP
+          <span aria-hidden="true">♥</span> {heroHp} / {formatMilli(heroMaxHp)} HP <span className="play-progression-readout">· LV {heroProgress.level} · XP {heroProgress.xpIntoLevel}/{nextLevelXp}</span>
         </button>
         <hr/><h3>Your pack</h3>
         <Board state={board} selected={selected} combatCues={heroCombatCues} preview={activePreview} onCell={editable ? useFightCell : undefined} onDragItem={editable ? beginPackDrag : undefined} onDragItemEnd={editable ? endPackDrag : undefined} onLootDragHover={hoverLootDrop} onDropPackItem={editable ? dropPackItem : undefined} onDropLoot={editable ? dropLootItem : undefined} onRotate={editable && !placingLoot ? rotateItem : undefined} onRotatePreview={placingLoot ? rotateLootItem : undefined} onItemHover={setHoveredItem} onCellHover={placingLoot ? setLootHoverCell : draggingPackId ? setPackHoverCell : undefined}/>

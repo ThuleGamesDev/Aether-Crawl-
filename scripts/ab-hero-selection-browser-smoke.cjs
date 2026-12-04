@@ -77,6 +77,13 @@ async function choose(page,id,expectedItems){
   }
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
   assert.equal(await page.locator('.play04').getAttribute('data-hero-id'),id,`${id} remains the run combatant`);
+  const starts={hoplite:{attributes:'10,5,5,10',hp:'64000',stamina:'60000'},stormcaller:{attributes:'5,10,8,7',hp:'61000',stamina:'57000'},pyromancer:{attributes:'4,5,13,8',hp:'62000',stamina:'58000'}}[id];
+  assert.equal(await page.locator('.play04').getAttribute('data-hero-level'),'1',`${id} starts at level one.`);
+  assert.equal(await page.locator('.play04').getAttribute('data-hero-xp'),'0',`${id} starts with no carried-over XP.`);
+  assert.equal(await page.locator('.play04').getAttribute('data-hero-xp-next'),'40');
+  assert.equal(await page.locator('.play04').getAttribute('data-hero-attributes'),starts.attributes,`${id} uses its actual GDD start attributes.`);
+  assert.equal(await page.locator('.play04').getAttribute('data-hero-max-hp'),starts.hp,`${id} VIT maps to its real maximum HP.`);
+  assert.equal(await page.locator('.play04').getAttribute('data-hero-max-stamina'),starts.stamina,`${id} VIT maps to its real maximum stamina.`);
   const portrait=page.locator('.play-pack img[data-hero-portrait]');
   assert.equal(await portrait.getAttribute('data-hero-portrait'),id);
   assert.ok((await portrait.getAttribute('src')).endsWith(`/classes/${id}.png`),`${id} portrait is rendered in the run`);
@@ -102,6 +109,30 @@ async function safeFirstFight(page,id,activationItems){
   assert.equal(await run.getAttribute('data-hero-id'),id);
   assert.ok((await run.getAttribute('data-cleared')).includes('north-raider'),`${id} must win the safe first fight`);
   assert.ok(await page.locator('.play-loot-tray').isVisible(),`${id} victory proceeds to real enemy loot`);
+  assert.equal(await run.getAttribute('data-last-xp-award'),'40',`${id} receives XP for the resolved North victory exactly once.`);
+  assert.equal(await run.getAttribute('data-last-level-gain'),'1',`${id} levels once without grinding.`);
+  assert.equal(await run.getAttribute('data-hero-level'),'2',`${id} reaches Level 2 on the first safe-route victory.`);
+  assert.equal(await run.getAttribute('data-hero-xp'),'0');
+  assert.equal(await run.getAttribute('data-hero-xp-next'),'70');
+  const startAttributes={hoplite:[10,5,5,10],stormcaller:[5,10,8,7],pyromancer:[4,5,13,8]}[id];
+  assert.equal(await run.getAttribute('data-hero-attributes'),startAttributes.map(value=>value+1).join(','),`${id} gains one of every attribute on level-up.`);
+  const hp={hoplite:'65000',stormcaller:'62000',pyromancer:'63000'}[id];
+  const stamina={hoplite:'61000',stormcaller:'58000',pyromancer:'59000'}[id];
+  assert.equal(await run.getAttribute('data-hero-max-hp'),hp,`${id} level-up VIT increases the next combat's maximum HP.`);
+  assert.equal(await run.getAttribute('data-hero-max-stamina'),stamina,`${id} level-up VIT increases maximum stamina.`);
+  assert.equal(await run.getAttribute('data-hero-current-hp'),hp,`${id} victory restores actual, attribute-derived maximum HP.`);
+  const stats=page.locator('.play-hero-stats');
+  await stats.tap();
+  assert.ok(await stats.evaluate(button=>button.classList.contains('details-open')),'Touch opens the compact attribute explanation without committing a game action.');
+  const statDetails=await stats.evaluate(button=>{const pseudo=getComputedStyle(button,'::after');return {label:button.getAttribute('aria-label'),content:pseudo.content,position:pseudo.position,top:pseudo.top,maxHeight:pseudo.maxHeight,overflow:pseudo.overflow}});
+  assert.match(statDetails.label||'',/STR \d+[\s\S]*direct physical item damage/);
+  assert.match(statDetails.label||'',/DEX \d+[\s\S]*not in this simulator yet/);
+  assert.match(statDetails.label||'',/INT \d+[\s\S]*direct magic item damage/);
+  assert.match(statDetails.label||'',/VIT \d+[\s\S]*max HP \/ [\s\S]*max energy/);
+  assert.notEqual(statDetails.content,'none','Touch-visible tooltip explains effective bonuses.');
+  assert.equal(statDetails.position,'fixed','Attribute detail tooltip is positioned against the viewport, not clipped above a compact panel.');
+  assert.ok(parseFloat(statDetails.top)>=0&&statDetails.maxHeight!=='none'&&statDetails.overflow==='auto',`Compact attribute details must fit within the viewport: ${JSON.stringify(statDetails)}.`);
+  await stats.tap();
   await noScroll(page,`${id} first-fight loot`);
 }
 
