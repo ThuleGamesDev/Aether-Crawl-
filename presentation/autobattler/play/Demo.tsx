@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ahead, charonOffers, chooseFirstRoute, firstRouteStep, collectFloorCache, createFloorProgress, createFloorStartBoard, enemyLootOptions, finishFloor, floorActors,
-  floorContent, floorEncounters, floorMap, floorStart, floorStartKits, initialFloorBoard, loseOneThread, markCheckpoint,
-  placeEnemyLoot, purchaseCharonOffer, recordEncounterVictory, resolveEncounterLoot, simulateFloorEncounter, tierLabel, type FloorProgress,
+  createHeroStartBoard, expeditionHeroes, floorContent, floorEncounters, floorMap, floorStart, floorStartKits, initialFloorBoard, loseOneThread, markCheckpoint,
+  placeEnemyLoot, purchaseCharonOffer, recordEncounterVictory, resolveEncounterLoot, simulateFloorEncounter, tierLabel, type ExpeditionHeroId, type FloorProgress,
 } from '../../../autobattler/run/play04';
 import { applyCommand, type Cell, type InventoryCommand, type Rotation } from '../../../autobattler/inventory';
 import type { BattleEvent, BattleResult } from '../../../autobattler/combat';
@@ -18,7 +18,7 @@ import { ItemInfoPeek } from './ItemInfo';
 import { World, asset } from './World';
 import './play.css';
 
-type Phase = 'start-kit' | 'explore' | 'battle' | 'loot' | 'shop' | 'defeat' | 'gameover' | 'complete' | 'battle-problem';
+type Phase = 'hero-select' | 'start-kit' | 'explore' | 'battle' | 'loot' | 'shop' | 'defeat' | 'gameover' | 'complete' | 'battle-problem';
 type Motion = 'Forward' | 'Back' | 'Turn left' | 'Turn right';
 const motions: Motion[] = ['Turn left','Forward','Turn right','Back'];
 const keys: Record<string,Motion> = { w:'Forward', ArrowUp:'Forward', s:'Back', ArrowDown:'Back',
@@ -67,10 +67,11 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const [board,setBoard] = useState(initialFloorBoard);
   const [progress,setProgress] = useState<FloorProgress>(createFloorProgress);
   const [hp,setHp] = useState(64_000);
-  const [phase,setPhase] = useState<Phase>('start-kit');
+  const [phase,setPhase] = useState<Phase>('hero-select');
   const [shopPage,setShopPage] = useState(0);
   const [compactView,setCompactView] = useState<'world'|'pack'|'enemy'|'enemy-build'>('world');
   const [startKitId,setStartKitId] = useState('');
+  const [heroId,setHeroId] = useState<ExpeditionHeroId>('hoplite');
   const [selected,select] = useState('');
   const [message,tell] = useState('');
   const [battle,setBattle] = useState<BattleResult>();
@@ -113,6 +114,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const next = ahead(position,facing);
   const nextEnemy = floorEncounters.find(enemy => enemy.x === next.x && enemy.y === next.y && !progress.cleared.includes(enemy.id));
   const currentEnemy = currentEnemyId ? floorEncounters.find(candidate => candidate.id === currentEnemyId) : undefined;
+  const selectedHero = expeditionHeroes.find(candidate => candidate.id === heroId) ?? expeditionHeroes[0];
   const panelEnemy = phase === 'explore' ? nextEnemy :
     (phase === 'battle' || phase === 'battle-problem' || phase === 'loot') ? currentEnemy : undefined;
   const activeCache = floorActors.find(actor => actor.id === activeCacheId && actor.kind === 'cache' && 'requiresClear' in actor &&
@@ -322,6 +324,25 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     const itemName = kit.item ? floorContent.inventoryRegistry.get(kit.item.definitionId)?.name : undefined;
     announce(itemName ? `${itemName} ready. Choose your passage.` : 'Challenge start chosen. Choose your passage.');
   }
+  function chooseHero(id: ExpeditionHeroId) {
+    if (phaseRef.current !== 'hero-select') return;
+    const hero = expeditionHeroes.find(candidate => candidate.id === id);
+    if (!hero) return;
+    setHeroId(id);
+    setStartKitId(id);
+    if (id === 'hoplite') {
+      boardRef.current = initialFloorBoard;
+      setBoard(initialFloorBoard);
+      changePhase('start-kit');
+      announce('Hoplite selected. Choose an optional floor kit.');
+      return;
+    }
+    const startBoard = createHeroStartBoard(id);
+    boardRef.current = startBoard;
+    setBoard(startBoard);
+    changePhase('explore');
+    announce(`${hero.name} selected. ${hero.starterItems.length} registered starter items are ready.`);
+  }
   function choose(cell: Cell,id?: string) {
     const currentPhase = phaseRef.current;
     if (!['explore','loot','shop'].includes(currentPhase)) return;
@@ -378,7 +399,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     preBattleHp.current = Math.max(1,Math.min(64_000,hp));
     setCurrentEnemyId(enemyId);
     try {
-      const result = simulateFloorEncounter(boardRef.current,preBattleHp.current,enemyId,attempt);
+      const result = simulateFloorEncounter(boardRef.current,preBattleHp.current,enemyId,attempt,heroId);
       setBattle(result); setElapsed(0); select(''); changePhase('battle');
     } catch (error) {
       setHp(preBattleHp.current); setBattle(undefined); setElapsed(0); select(''); changePhase('battle-problem');
@@ -516,7 +537,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       battleSettled.current = true;
       const winner = battle.outcome.type === 'victory' ? battle.outcome.winnerId : undefined;
       const enemyId = currentEnemyId;
-      const loserId = winner === 'hoplite' ? enemyId : winner ? 'hoplite' : undefined;
+      const loserId = winner === heroId ? enemyId : winner ? heroId : undefined;
       const loserHp = loserId ? battle.finalStates.find(actor => actor.combatantId === loserId)?.hpMilli : undefined;
       const finalCue = deriveTerminalCombatVfx(battle.events,winner,loserId,loserHp);
       if (winner && enemyId && finalCue) {
@@ -528,7 +549,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           settledCueTimer.current = undefined;
         },900);
       }
-      const combatHp = battle.finalStates.find(actor => actor.combatantId === 'hoplite')?.hpMilli ?? 0;
+      const combatHp = battle.finalStates.find(actor => actor.combatantId === heroId)?.hpMilli ?? 0;
       const enemyHp = enemyId ? battle.finalStates.find(actor => actor.combatantId === enemyId)?.hpMilli ?? 0 : 0;
       const adjudication = battle.outcome.type === 'victory'
         ? battle.outcome.reason === 'minotaur-relative-hp'
@@ -542,7 +563,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         tell(battle.outcome.type === 'simulationError' ? `Simulator stopped: ${battle.outcome.diagnostic}` : 'The battle ended without a winner; no Thread node was spent.');
         return;
       }
-      if (winner === 'hoplite' && enemyId) {
+      if (winner === heroId && enemyId) {
         setHp(64_000);
         const defeated = floorEncounters.find(candidate => candidate.id === enemyId);
         if (defeated) updateProgress(recordEncounterVictory(progressRef.current,defeated));
@@ -576,20 +597,20 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           },1000);
         }
       }
-      if (winner !== 'hoplite' && battle.outcome.type === 'victory') {
-        const targetHp = battle.finalStates.find(actor => actor.combatantId === 'hoplite')?.hpMilli ?? 0;
+      if (winner !== heroId && battle.outcome.type === 'victory') {
+        const targetHp = battle.finalStates.find(actor => actor.combatantId === heroId)?.hpMilli ?? 0;
         setHp(Math.max(0,targetHp));
       }
-      if (winner === 'hoplite' && currentEnemyId) {
+      if (winner === heroId && currentEnemyId) {
         const endedEncounter = floorEncounters.find(candidate => candidate.id === currentEnemyId);
         if (endedEncounter?.id === 'floor-guardian') setHp(64_000);
       }
-      if (winner && enemyHp > 0 && winner === 'hoplite') {
+      if (winner && enemyHp > 0 && winner === heroId) {
         // R2B may report a terminal batch before a display projection reaches zero; the board state remains authoritative.
       }
     },60);
     return () => window.clearInterval(timer);
-  },[phase,battle,currentEnemyId]);
+  },[phase,battle,currentEnemyId,heroId]);
   function useFightCell(cell: Cell,id?: string) {
     choose(cell,id);
   }
@@ -603,7 +624,8 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     return phase === 'battle' && hits.length ? Number(hits[hits.length - 1].data.hpAfterBatchMilli) : start;
   }
   const acts = events.filter(event => event.type === 'activation').slice(-3);
-  const heroCombatCues = phase === 'battle' && battle ? deriveItemCombatCues(events,'hoplite',elapsed) : new Map();
+  const heroActivation = [...events].reverse().find(event => event.type === 'activation' && event.source && 'combatantId' in event.source && event.source.combatantId === heroId)?.source;
+  const heroCombatCues = phase === 'battle' && battle ? deriveItemCombatCues(events,heroId,elapsed) : new Map();
   const enemyCombatCues = phase === 'battle' && battle && currentEnemyId ? deriveItemCombatCues(events,currentEnemyId,elapsed) : new Map();
   const liveVfx = phase === 'battle'
     ? latestCombatVfxPerTarget(deriveCombatVfx(events).filter(cue => elapsed - cue.event.timeMs <= 2_250))
@@ -615,8 +637,8 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     return text ? [{event,text}] : [];
   }).slice(-3);
   const selectedPlacement = board.placements.find(placement => placement.instanceId === selected);
-  const heroHp = formatMilli(phase === 'battle' ? Math.max(0,liveHp('hoplite',hp)) : hp);
-  const hpTooltip = `Hoplite · ${heroHp} / 64 HP · items activate automatically in combat.`;
+  const heroHp = formatMilli(phase === 'battle' ? Math.max(0,liveHp(heroId,hp)) : hp);
+  const hpTooltip = `${selectedHero.name} · ${heroHp} / 64 HP · items activate automatically in combat.`;
   const dropEncounter = pendingLootId ? floorEncounters.find(candidate => candidate.id === pendingLootId) : undefined;
   const lootOptions = dropEncounter ? enemyLootOptions(dropEncounter) : [];
   const chosenLoot = lootOptions.find(option => option.sourceInstanceId === lootSelection);
@@ -674,7 +696,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     }
   }} data-floor-phase={phase} data-route-choice={routeVisible && !progress.firstRoute ? "pending" : undefined} data-start-gear={startKitId}
     data-loot-placement={phase === 'loot' && Boolean(lootSelection) ? 'true' : undefined} data-teleport-token={teleportToken} data-combat-time={phase === 'battle' ? elapsed : undefined}
-    data-checkpoint={`${progress.checkpoint.x},${progress.checkpoint.y}`} data-drachmas={progress.drachmas} data-threads={progress.threads}
+    data-hero-id={heroId} data-hero-activation={heroActivation && 'definitionId' in heroActivation ? heroActivation.definitionId : undefined} data-checkpoint={`${progress.checkpoint.x},${progress.checkpoint.y}`} data-drachmas={progress.drachmas} data-threads={progress.threads}
     data-cleared={progress.cleared.join(',')} data-claimed={progress.claimedLoot.join(',')} data-collected={progress.collected.join(',')} data-purchases={progress.purchases.join(',')}>
     <header className="play04-header">
       <div><small>FLOOR 1 / PALACE FOUNDATIONS</small><h1>The Gatekeeper’s Floor</h1><p>Ariadne’s Thread · reach Charon, then break the seal.</p></div>
@@ -688,10 +710,23 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       </div>
     </header>
     <nav className="play-compact-nav" aria-label="Expedition views">{(phase === 'battle' ? (['world','pack','enemy-build','enemy'] as const) : (['world','pack','enemy'] as const)).map(view => <button type="button" key={view} aria-pressed={compactView === view} onClick={() => setCompactView(view)}>{view === 'world' ? 'World' : view === 'pack' ? 'Pack' : view === 'enemy-build' ? 'Enemy build' : 'Enemy & map'}</button>)}</nav>
+    {phase === 'hero-select' && <section className="play-hero-select" aria-labelledby="play-hero-select-title">
+      <div className="play-hero-select-heading"><small>CHOOSE YOUR HERO</small><h2 id="play-hero-select-title">Choose a starting build</h2></div>
+      <div className="play-hero-choice-grid">{expeditionHeroes.map(hero => <article className="play-hero-choice" key={hero.id} data-hero-choice-card={hero.id}>
+        <div className="play-hero-choice-main"><img className="play-hero-choice-portrait" src={asset(hero.portrait)} alt={`${hero.name} portrait`} draggable={false}/>
+          <div><h3>{hero.name}</h3><p>{hero.role}</p></div></div>
+        <div className="play-hero-starter-items" aria-label={`${hero.name} starting equipment`}>
+          {hero.starterItems.map((item,index) => { const definition=floorContent.inventoryRegistry.get(item.definitionId); if(!definition)return null; const instance={instanceId:`preview-${hero.id}-${index+1}`,definitionId:item.definitionId,tier:item.tier}; const art=itemBoardArtworkPath(definition.iconAssetId??definition.id); return <ItemInfoPeek key={instance.instanceId} definition={definition} instance={instance} className="play-hero-starter-peek"><div className="play-hero-starter-item" data-start-hero-item={definition.id}>
+            {art?<img src={asset(art)} alt="" draggable={false}/>:<span aria-hidden="true">◇</span>}<span>{definition.name} · T{item.tier}</span>
+          </div></ItemInfoPeek>; })}
+        </div>
+        <button type="button" className="play-hero-choice-button" data-hero-choice={hero.id} onClick={() => chooseHero(hero.id)}>Choose {hero.name}</button>
+      </article>)}</div>
+    </section>}
     <div className="play-layout" data-compact-view={compactView}>
       <aside className="play-pack">
-        <img className="play-portrait" src={asset('assets/maze/characters/classes/hoplite.png')} alt="Hoplite portrait"/>
-        <h2>Hoplite</h2>
+        <img className="play-portrait" data-hero-portrait={heroId} src={asset(selectedHero.portrait)} alt={`${selectedHero.name} portrait`}/>
+        <h2>{selectedHero.name}</h2>
         <button className={`play-hero-stats${heroDetails ? ' details-open' : ''}`} type="button" aria-label={hpTooltip}
           aria-pressed={heroDetails} data-tooltip={hpTooltip} data-tooltip-align="left" title={hpTooltip} onClick={() => setHeroDetails(open => !open)}>
           <span aria-hidden="true">♥</span> {heroHp} / 64 HP
@@ -736,7 +771,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           </div>}
           {worldVfx.length > 0 && <div className="play-world-vfx" aria-hidden="true" data-vfx-count={worldVfx.length}>
             {worldVfx.map(({event,kind,asset:assetName,label}) => <div key={event.eventId}
-              className={`play-world-vfx-cue ${kind}${event.targetCombatantId === 'hoplite' ? ' to-hero' : ' to-enemy'}${settledCombatCue?.cue.event.eventId === event.eventId ? ' is-final' : ''}`}
+              className={`play-world-vfx-cue ${kind}${event.targetCombatantId === heroId ? ' to-hero' : ' to-enemy'}${settledCombatCue?.cue.event.eventId === event.eventId ? ' is-final' : ''}`}
               data-event-id={event.eventId} data-vfx-kind={kind} data-source-id={event.source && 'definitionId' in event.source ? event.source.definitionId : event.source && 'systemId' in event.source ? event.source.systemId : ''}
               data-target-id={event.targetCombatantId} data-time-ms={event.timeMs} data-final={settledCombatCue?.cue.event.eventId === event.eventId || undefined} title={label}>
               <img src={asset(`/assets/maze/vfx/${assetName}`)} alt="" draggable={false}/><span>{label}</span>
@@ -746,8 +781,8 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             <span aria-hidden="true">{facingGlyph[facing]}</span> {facingName[facing]} · {position.x},{position.y}
           </span>
           {phase === 'battle' && cues.length > 0 && <div className="play-cues" aria-label="Battle events" aria-live="off">
-            {cues.map(({event,text}) => <div key={event.eventId} className={`${event.targetCombatantId === 'hoplite' ? 'to-hero' : 'to-enemy'}${event.type === 'damage' ? ' text-damage-cue' : ''}`} data-event-id={event.eventId}>
-              <span>{event.targetCombatantId === 'hoplite' ? '←' : '→'}</span> {text}
+            {cues.map(({event,text}) => <div key={event.eventId} className={`${event.targetCombatantId === heroId ? 'to-hero' : 'to-enemy'}${event.type === 'damage' ? ' text-damage-cue' : ''}`} data-event-id={event.eventId}>
+              <span>{event.targetCombatantId === heroId ? '←' : '→'}</span> {text}
             </div>)}
           </div>}
         </div>
@@ -780,7 +815,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           {phase === 'explore' && routeVisible && <><small>THE FORK</small><h2>Choose a passage</h2><p><strong>North · safer passage</strong> — a raider carrying {northLootLabel} and a small purse.</p><p><strong>South · riskier treasury</strong> — a tougher Gateward carrying {southLootLabel} and more Drachmas.</p>{progress.firstRoute ? <span className="route-hint">{progress.firstRoute === 'north' ? 'North' : 'South'} chosen · continue onward. Both paths rejoin at Charon.</span> : <div className="play-actions"><button type="button" onClick={() => { updateProgress(chooseFirstRoute(progressRef.current,'north')); announce('North passage chosen.'); }}>North · safer</button><button type="button" onClick={() => { updateProgress(chooseFirstRoute(progressRef.current,'south')); announce('South passage chosen.'); }}>South · riskier</button></div>}</>}
           {phase === 'battle' && <><small>R2B SIMULATION</small><h2>{currentEnemy?.name} · {(elapsed / 1000).toFixed(1)}s</h2>{acts.map(event => {
             const src = event.source && 'combatantId' in event.source ? event.source : undefined;
-            return <div key={event.eventId}>{src?.combatantId === 'hoplite' ? 'Hoplite' : currentEnemy?.name} · {floorContent.inventoryRegistry.get(src?.definitionId ?? '')?.name ?? 'An item'}</div>;
+            return <div key={event.eventId} data-activation-source={src?.definitionId}>{src?.combatantId === heroId ? selectedHero.name : currentEnemy?.name} · {floorContent.inventoryRegistry.get(src?.definitionId ?? '')?.name ?? 'An item'}</div>;
           })}</>}
           {phase === 'shop' && <><small>CHARON’S MARKET</small><h2>Charon · {progress.drachmas} ◈</h2>
             <div className="play-charon-offers">{charonOffers.map((offer,index)=>{const definition=floorContent.inventoryRegistry.get(offer.item.definitionId);if(!definition)return null;const art=itemBoardArtworkPath(definition.iconAssetId ?? definition.id);const sold=progress.purchases.includes(offer.id);return <div key={offer.id} className="play-charon-offer-page" data-offer-id={offer.id} data-active={index===shopPage}><ItemInfoPeek definition={definition} instance={offer.item} className="play-charon-peek"><button type="button" disabled={sold||progress.drachmas<offer.cost} onClick={()=>buyCharon(offer.id)}>{art&&<img src={asset(art)} alt=""/>}<span>{offer.name} · {sold?'Sold':`Buy · ${offer.cost} ◈`}</span></button></ItemInfoPeek></div>})}</div>

@@ -61,6 +61,9 @@ async function enterDemo(page,kit='kopis',choiceScreenshot) {
   await page.getByRole('button',{name:'Play Autobattler Demo'}).click();
   await page.locator('.play04').waitFor({state:'visible',timeout:10_000});
   await page.getByRole('heading',{name:'The Gatekeeper’s Floor'}).waitFor({state:'visible'});
+  await page.locator('.play04[data-floor-phase="hero-select"]').waitFor({state:'visible'});
+  assert.equal(await page.locator('.play-hero-choice button[data-hero-choice]').count(),3,'The run must offer all three real heroes from the normal entry.');
+  await page.locator('.play-hero-choice button[data-hero-choice="hoplite"]').click();
   await page.locator('.play04[data-floor-phase="start-kit"]').waitFor({state:'visible'});
   assert.equal(await page.locator('.play-start-kits button[data-start-kit]').count(),3,'The run must present the three explicit starting loadouts before movement.');
   if(choiceScreenshot){
@@ -1009,6 +1012,8 @@ async function riskThreadRun(page) {
   await checkCompactAction(page,'Restart Floor 1');
   await page.getByRole('button',{name:'Restart Floor 1'}).click();
   await page.setViewportSize({width:1560,height:980});
+  await page.locator('.play04[data-floor-phase="hero-select"]').waitFor({state:'visible'});
+  await page.locator('.play-hero-choice button[data-hero-choice="hoplite"]').click();
   await page.locator('.play04[data-floor-phase="start-kit"]').waitFor({state:'visible'});
   await page.locator('.play-start-kits button[data-start-kit="kopis"]').click();
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});

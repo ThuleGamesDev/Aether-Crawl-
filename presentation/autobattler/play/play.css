@@ -478,6 +478,57 @@
  .play04[data-floor-phase="shop"] .play-charon-peek>button:first-child{min-width:0;padding:4px;font-size:11px}
  .play04[data-floor-phase="shop"] .play-overlay{padding:5px}
 }
+
+/* Hero selection is the actual expedition entry state, sized independently from the world HUD. */
+.play04[data-floor-phase="hero-select"]{box-sizing:border-box;height:100dvh;overflow:hidden;display:flex;flex-direction:column;gap:8px;padding:clamp(6px,1.4vw,18px)}
+.play04[data-floor-phase="hero-select"] .play04-header{width:100%;max-width:none;flex:none;padding-bottom:7px}
+.play04[data-floor-phase="hero-select"] .play-compact-nav,.play04[data-floor-phase="hero-select"] .play-layout,.play04[data-floor-phase="hero-select"] .play-status{display:none}
+.play-hero-select{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:7px}
+.play-hero-select-heading h2{margin:2px 0;font-size:clamp(17px,2.3vw,24px)}
+.play-hero-choice-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(6px,1vw,14px);width:100%;max-width:1320px;margin:0 auto}
+.play-hero-choice{min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:6px;padding:clamp(6px,1vw,12px);border:1px solid #786846;background:#1b241e}
+.play-hero-choice-main{display:grid;grid-template-columns:clamp(44px,6vw,76px) minmax(0,1fr);gap:clamp(5px,.8vw,10px);align-items:start}
+.play-hero-choice-portrait{width:100%;height:clamp(54px,10vh,96px);object-fit:contain;image-rendering:pixelated;align-self:start}
+.play-hero-choice h3{margin:0;font-size:clamp(14px,1.6vw,20px)}
+.play-hero-choice p{margin:2px 0 5px;color:#d6c79f;font-size:clamp(10px,1vw,13px);line-height:1.2}
+.play-hero-starter-items{display:grid;grid-template-columns:minmax(0,1fr);gap:3px}
+.play-hero-starter-peek{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:2px;align-items:center;min-width:0}
+.play-hero-starter-peek>.play-item-info-trigger{box-sizing:border-box;width:44px}
+.play-hero-starter-item{min-width:0;display:flex;align-items:center;gap:4px;color:#f1dfb7;font-size:clamp(9px,.95vw,12px);line-height:1.1}
+.play-hero-starter-item img{width:24px;height:30px;object-fit:contain;image-rendering:pixelated;flex:none}
+.play-hero-starter-peek .play-item-info-trigger{min-width:36px;min-height:40px}
+.play-hero-choice-button{width:100%;min-height:44px;font-weight:bold}
+@media (orientation:landscape) and (max-height:520px){
+ .play04[data-floor-phase="hero-select"]{gap:1px;padding:4px}
+ .play04[data-floor-phase="hero-select"] .play04-header{padding-bottom:4px}
+ .play04[data-floor-phase="hero-select"] .play04-header h1{font-size:16px;margin:2px 0}
+ .play04[data-floor-phase="hero-select"] .play04-header>div:first-child>small{display:none}
+ .play-hero-select{gap:1px}
+ .play-hero-select-heading h2{font-size:16px;margin:0}
+ .play-hero-choice-grid{gap:4px}
+ .play-hero-choice{padding:2px;gap:2px}
+ .play-hero-choice-main{grid-template-columns:34px minmax(0,1fr);gap:4px}
+ .play-hero-choice-portrait{height:32px}
+ .play-hero-choice h3{font-size:13px}
+ .play-hero-choice p{font-size:9px;margin:0 0 2px}
+ .play-hero-starter-item{font-size:9px}
+ .play-hero-starter-items{gap:2px}
+ .play-hero-starter-item img{width:19px;height:24px}
+ .play-hero-starter-peek .play-item-info-trigger{min-width:44px;min-height:44px}
+ .play-hero-choice-button{min-height:44px;padding:3px;font-size:11px}
+}
+@media (max-width:520px) and (orientation:portrait){
+ .play04[data-floor-phase="hero-select"]{gap:6px;padding:8px}
+ .play04[data-floor-phase="hero-select"] .play04-header{align-items:center}
+ .play-hero-choice-grid{grid-template-columns:repeat(2,minmax(0,1fr));max-width:460px;gap:6px}
+ .play-hero-choice{padding:5px;gap:4px}
+ .play-hero-choice-main{grid-template-columns:40px minmax(0,1fr);gap:4px}
+ .play-hero-choice-portrait{height:50px}
+ .play-hero-choice h3{font-size:14px}
+ .play-hero-choice p{font-size:9px}
+ .play-hero-starter-item{font-size:9px}
+ .play-hero-choice-button{min-height:44px}
+}
 @media (orientation:landscape) and (min-height:521px){
  .play04[data-floor-phase="shop"] .play-controls{display:none}
  .play04[data-floor-phase="shop"] .play-scene canvas{max-height:25dvh;object-fit:contain}
