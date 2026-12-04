@@ -114,7 +114,7 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
       const spriteHeight = size * (1 + breath - recoil);
       const isTorch = actor.kind === 'torch';
       const flicker = Number.isFinite(now) ? Math.sin(now/103 + actor.x*3) : 0;
-      const flameSize = size * (0.32 + flicker*0.055);
+      const flameSize = size * (0.26 + flicker*0.045);
       const flameLeft = left + (size - flameSize)/2;
       for (let x = Math.max(0,Math.ceil(left)); x < Math.min(width,left + size); x++) {
         if (depth >= wallDepth[x] || depth >= spriteDepth[x]) continue;
@@ -124,7 +124,7 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
         ctx.drawImage(image,sourceX,0,1,image.height,x,top,1,spriteHeight);
         if (isTorch && x >= flameLeft && x < flameLeft + flameSize) {
           const flameX = Math.min(flameImage.width-1,Math.floor((x-flameLeft)/flameSize * flameImage.width));
-          ctx.drawImage(flameImage,flameX,0,1,flameImage.height,x,top-flameSize*0.60,1,flameSize);
+          ctx.drawImage(flameImage,flameX,0,1,flameImage.height,x,top+spriteHeight*0.025-flicker*size*0.025,1,flameSize);
         }
         if (!isTorch) spriteDepth[x] = depth;
       }
