@@ -272,8 +272,8 @@ async function runBasePath() {
   const fpsSentinels = await readFPSKeys(page);
   assert.equal(fpsSentinels.maze_of_the_minotaur_fps_r2a_save_v2, 'fps-save-sentinel-ab-r2b');
   assert.equal(fpsSentinels.aether_save, 'legacy-fps-save-sentinel-ab-r2b');
-  assert.equal(await page.getByRole('button', { name: 'New Run' }).isVisible(), true, 'The normal FPS main menu remains the root experience.');
-  await capture(page, 'fps-main-menu-1366x768.png');
+  assert.equal(await page.getByRole('button', { name: 'New Expedition', exact: true }).isVisible(), true, 'The Expedition menu is the production root experience.');
+  await capture(page, 'expedition-main-menu-1366x768.png');
 
   await page.goto(`${menuUrl}?mode=ab-studio`, { waitUntil: 'networkidle' });
   await page.locator('[data-ab-studio]').waitFor({ state: 'visible', timeout: 10_000 });
@@ -385,7 +385,7 @@ async function runBasePath() {
   assert.equal(await page.locator('.ab-board-cell').count(), 30, 'The fixed R1C0 preview remains routable from the Studio.');
   assert.deepEqual(await readFPSKeys(page), fpsSentinels, 'The legacy R1C0 preview must leave FPS sentinels untouched.');
   await page.goto(menuUrl, { waitUntil: 'networkidle' });
-  await page.locator('.fps-menu-screen .fps-menu-frame').waitFor({ state: 'visible', timeout: 10_000 });
+  await page.locator('.expedition-menu').waitFor({ state: 'visible', timeout: 10_000 });
   assert.deepEqual(await readFPSKeys(page), fpsSentinels);
   await context.close();
 

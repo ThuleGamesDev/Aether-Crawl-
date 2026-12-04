@@ -335,10 +335,10 @@ async function runBasePath() {
   assert.equal(await page.locator('.ab-board-cell').count(), 30, 'R1C0 fixed preview remains directly routable.');
   assert.deepEqual(await readFPSKeys(page), fpsSentinels);
   await page.goto(menuUrl, { waitUntil: 'networkidle' });
-  await page.locator('.fps-menu-screen .fps-menu-frame').waitFor({ state: 'visible', timeout: 10_000 });
-  assert.equal(await page.getByRole('button', { name: 'New Run' }).isVisible(), true, 'The FPS main menu remains the root experience.');
+  await page.locator('.expedition-menu').waitFor({ state: 'visible', timeout: 10_000 });
+  assert.equal(await page.getByRole('button', { name: 'New Expedition', exact: true }).isVisible(), true, 'The Expedition menu is the production root experience.');
   assert.deepEqual(await readFPSKeys(page), fpsSentinels, 'Root route must preserve the test FPS save sentinels.');
-  await capture(page, 'fps-main-menu-1366x768.png');
+  await capture(page, 'expedition-main-menu-1366x768.png');
 
   if (badResponses.length || errors.length) console.log(JSON.stringify({ badResponses, errors }, null, 2));
   assert.deepEqual(badResponses, [], `Production routes returned HTTP errors: ${badResponses.join('; ')}`);
