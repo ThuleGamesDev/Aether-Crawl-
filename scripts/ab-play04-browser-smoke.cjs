@@ -843,7 +843,10 @@ async function minotaurStalemateRun(page) {
   assert.ok(realInterval>=3_400&&realInterval<=5_500,`Four seconds of simulated combat should play at real-time speed; got ${Math.round(realInterval)} ms.`);
   assert.notEqual(minotaurTrace[0].eventId,minotaurTrace[1].eventId,'The warning and pulse are distinct recorded events.');
   const stopped=page.locator('.play04');
-  const resultPhase=await page.waitForFunction(()=>['loot','explore','defeat','gameover','battle-problem'].includes(document.querySelector('.play04')?.getAttribute('data-floor-phase')||''),null,{timeout:10_000}).then(handle=>handle.jsonValue());
+  const resultPhase=await page.waitForFunction(()=>{
+    const phase=document.querySelector('.play04')?.getAttribute('data-floor-phase')||'';
+    return ['loot','explore','defeat','gameover','battle-problem'].includes(phase) ? phase : false;
+  },null,{timeout:10_000}).then(handle=>handle.jsonValue());
   assert.ok(['loot','defeat','explore'].includes(resultPhase),`The normal pressure fight must settle in a gameplay state, got ${resultPhase}.`);
   const won = resultPhase === 'loot';
   assert.equal(await page.locator('.play-minotaur-cue').count(),0,'The environmental presence is gone once the encounter resolves.');
