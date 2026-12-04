@@ -92,6 +92,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const [heroDetails,setHeroDetails] = useState(false);
   const [hoveredItem,setHoveredItem] = useState<string>();
   const hold = useRef<Hold>();
+  const motionPointer = useRef<number>();
   const suppressLootDragClick = useRef(false);
   const cancelledLootDrag = useRef(false);
   const activeLootDragId = useRef<string>();
@@ -665,7 +666,13 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const southLoot = southEncounter ? enemyLootOptions(southEncounter) : [];
   const southLootLabel = southLoot.map(option => option.definition.name).join(' or ') || 'enemy gear';
 
-  return <main className="play01 play04" ref={root} tabIndex={-1} data-floor-phase={phase} data-route-choice={routeVisible && !progress.firstRoute ? "pending" : undefined} data-start-gear={startKitId}
+  return <main className="play01 play04" ref={root} tabIndex={-1} onClickCapture={event => {
+    const pointerId = (event.nativeEvent as PointerEvent).pointerId;
+    if (motionPointer.current !== undefined && pointerId === motionPointer.current) {
+      motionPointer.current = undefined;
+      if (!(event.target instanceof Element) || !event.target.closest('[data-motion]')) { event.preventDefault(); event.stopPropagation(); }
+    }
+  }} data-floor-phase={phase} data-route-choice={routeVisible && !progress.firstRoute ? "pending" : undefined} data-start-gear={startKitId}
     data-loot-placement={phase === 'loot' && Boolean(lootSelection) ? 'true' : undefined} data-teleport-token={teleportToken} data-combat-time={phase === 'battle' ? elapsed : undefined}
     data-checkpoint={`${progress.checkpoint.x},${progress.checkpoint.y}`} data-drachmas={progress.drachmas} data-threads={progress.threads}
     data-cleared={progress.cleared.join(',')} data-claimed={progress.claimedLoot.join(',')} data-collected={progress.collected.join(',')} data-purchases={progress.purchases.join(',')}>
@@ -749,9 +756,9 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             disabled={phase !== 'explore'} aria-label={motion} title={motion}
             onPointerDown={event => {
               if (phase !== 'explore') return;
-              event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); beginHold(motion);
+              event.preventDefault(); motionPointer.current = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); beginHold(motion);
             }}
-            onPointerUp={() => stopHold()} onPointerCancel={() => stopHold()} onLostPointerCapture={() => stopHold()}
+            onPointerUp={() => stopHold()} onPointerCancel={() => { motionPointer.current = undefined; stopHold(); }} onLostPointerCapture={() => stopHold()}
             onClick={event => { if (event.detail === 0) move(motion); }}><span aria-hidden="true">{motionGlyph[motion]}</span></button>)}
           {merchantVisible && <button type="button" className="play-interact" onClick={openCharon}>Talk · E</button>}
           {exitVisible && progress.cleared.includes('floor-guardian') && <button type="button" className="play-interact" onClick={finishAtExit}>Exit · E</button>}
