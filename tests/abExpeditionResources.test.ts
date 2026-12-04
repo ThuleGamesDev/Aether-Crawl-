@@ -171,6 +171,10 @@ describe('AB-RES expedition-only Stamina and Mana', () => {
     const old=must(resolveCombatantSnapshot({combatantId:'old',inventory:createHeroStartBoard('hoplite'),baseStats:createDefaultBaseCombatantStats(R2B_FIXTURE_CONTENT.value.ruleset)},R2B_FIXTURE_CONTENT.value));
     expect(old.resolvedStats).not.toHaveProperty('maxManaMilli');
     expect(old.activeItems.find(item=>item.definitionId==='ember_wand')?.manaCostMilli).toBeUndefined();
+    const oldRejected=simulate(R2B_FIXTURE_CONTENT.value,[{definitionId:'bronze_kopis',instanceId:'legacy-blade',x:0}],{startingStaminaMilli:0})
+      .events.find(event=>event.type==='activationRejected'&&event.data.activationKind==='regular');
+    expect(oldRejected?.data.reason).toBe('insufficientStamina');
+    expect(oldRejected?.data).not.toHaveProperty('resource');
     const result=simulateFloorEncounter(createHeroStartBoard('pyromancer'),64_000,'north-raider',0,'pyromancer');
     const heroStart=result.events.find(event=>event.type==='combatantStart'&&event.source&&'combatantId'in event.source&&event.source.combatantId==='pyromancer');
     expect(heroStart?.data).toMatchObject({manaMilli:23_000,maxManaMilli:23_000,staminaMilli:58_000,maxStaminaMilli:58_000});

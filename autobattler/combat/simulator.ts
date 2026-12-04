@@ -637,7 +637,8 @@ class BattleEngine {
           phase: 'activation', type: 'activationRejected', source: itemSource,
           targetCombatantId: timer.actorId, tags: ['regular-activation'],
           data: { activationKind: 'regular', reason: resourceType === 'mana' ? 'insufficientMana' : 'insufficientStamina',
-            resource: resourceType, requiredMilli: cost, availableMilli: available, retryAtMs },
+            ...(resourceType === 'mana' && { resource: 'mana' }),
+            requiredMilli: cost, availableMilli: available, retryAtMs },
         });
         if (failed) {
           const stats = actor.itemStats.get(timer.item.instanceId)!;
