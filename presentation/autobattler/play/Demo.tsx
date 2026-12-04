@@ -837,7 +837,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           {worldVfx.length > 0 && <div className="play-world-vfx" aria-hidden="true" data-vfx-count={worldVfx.length}>
             {worldVfx.map(({event,kind,asset:assetName,label,projectile}) => <div key={event.eventId}
               className={`play-world-vfx-cue ${kind}${event.data.criticalHit===true?' critical':''}${event.targetCombatantId === heroId ? ' to-hero' : ' to-enemy'}${settledCombatCue?.cue.event.eventId === event.eventId ? ' is-final' : ''}`}
-              data-event-id={event.eventId} data-vfx-kind={kind} data-critical={event.data.criticalHit===true||undefined} data-source-id={event.source && 'definitionId' in event.source ? event.source.definitionId : event.source && 'systemId' in event.source ? event.source.systemId : ''}
+              data-event-id={event.eventId} data-vfx-kind={kind} data-vfx-asset={assetName} data-critical={event.data.criticalHit===true||undefined} data-source-id={event.source && 'definitionId' in event.source ? event.source.definitionId : event.source && 'systemId' in event.source ? event.source.systemId : ''}
               data-target-id={event.targetCombatantId} data-time-ms={event.timeMs} data-final={settledCombatCue?.cue.event.eventId === event.eventId || undefined} title={label}>
               {projectile && <span className="play-arrow-projectile" data-projectile-source={event.source && 'definitionId' in event.source ? event.source.definitionId : ''}
                 style={{backgroundImage:`url("${asset('assets/maze/hands/offhand_bow_draw.png')}")`}}/>}

@@ -127,7 +127,8 @@ async function safeFirstFight(page,id,activationItems,{atFork=false,routeChosen=
     const sample=()=>{
       const run=document.querySelector('.play04[data-floor-phase="battle"]');if(!run)return;
       const rows=[...document.querySelectorAll('.play-combat-resources')].map(row=>({id:row.getAttribute('data-combatant-id'),resources:[...row.querySelectorAll('[data-resource]')].map(item=>({type:item.getAttribute('data-resource'),current:Number(item.getAttribute('data-current')),max:Number(item.getAttribute('data-max'))}))}));
-      window.__abResourceSamples.push({phase:run.dataset.floorPhase,combatTime:Number(run.dataset.combatTime),rows,scroll:[document.documentElement.scrollHeight,document.documentElement.clientHeight,run.scrollHeight,run.clientHeight]});
+      const vfx=[...run.querySelectorAll('.play-scene [data-vfx-asset] > img')].filter(img=>img.complete&&img.naturalWidth===80&&img.naturalHeight===80).map(img=>img.parentElement.dataset.vfxAsset);
+      window.__abResourceSamples.push({phase:run.dataset.floorPhase,combatTime:Number(run.dataset.combatTime),rows,vfx,scroll:[document.documentElement.scrollHeight,document.documentElement.clientHeight,run.scrollHeight,run.clientHeight]});
     };
     window.__abResourceObserver=new MutationObserver(sample);window.__abResourceObserver.observe(document.body,{subtree:true,childList:true,attributes:true});
     window.__abResourceTimer=window.setInterval(sample,15);sample();
@@ -155,6 +156,10 @@ async function safeFirstFight(page,id,activationItems,{atFork=false,routeChosen=
   await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:25_000});
   const resourceSamples=await page.evaluate(()=>{window.clearInterval(window.__abResourceTimer);window.__abResourceObserver?.disconnect();return window.__abResourceSamples;});
   assert.ok(resourceSamples.length>0,`${id} resource HUD was sampled during real combat.`);
+  const expectedVfx={hoplite:'bronze-slash',stormcaller:'storm-arc',pyromancer:'ember-impact'}[id];
+  assert.ok(resourceSamples.some(sample=>sample.vfx.includes(`expedition/${expectedVfx}.png`)),
+    `${id} rendered its actual decoded ${expectedVfx} PNG during combat.`);
+
   assert.ok(resourceSamples.every(sample=>sample.scroll[0]<=sample.scroll[1]+1&&sample.scroll[2]<=sample.scroll[3]+1),`${id} resource HUD never caused page/expedition scroll during the battle.`);
   const samplesForHero=resourceSamples.flatMap(sample=>sample.rows.filter(row=>row.id===id).map(row=>({time:sample.combatTime,resources:row.resources})));
   // A time-zero activation can spend before the first painted frame; verify

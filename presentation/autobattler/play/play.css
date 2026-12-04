@@ -66,7 +66,17 @@ body:has(.play-board-wrap.play-pack-drag-active)>.play-item-info-portal.hover-ca
 .play-world-vfx-cue{position:absolute;left:50%;top:50%;display:grid;justify-items:center;gap:2px;min-width:54px;transform:translate(-50%,-50%);animation:play-vfx-hit 900ms ease-out both;filter:drop-shadow(0 2px 2px #000b)}
 .play-world-vfx-cue.to-hero{top:74%}.play-world-vfx-cue.to-enemy{top:50%}
 .play-world-vfx-cue img{display:block;width:clamp(40px,6.5vw,76px);height:clamp(40px,6.5vw,76px);object-fit:contain;image-rendering:pixelated}
-.play-world-vfx-cue.slash img{transform:rotate(-24deg)}
+.play-world-vfx-cue[data-vfx-asset^="expedition/"] img{width:clamp(48px,8vw,105px);height:clamp(48px,8vw,105px)}
+.play-world-vfx-cue.lightning .play-vfx-label{border-color:#82bdfa;color:#d9edff}
+.play-world-vfx-cue[data-vfx-asset="expedition/ember-impact.png"] .play-vfx-label{border-color:#da8552;color:#ffe1a5}
+@media(prefers-reduced-motion:no-preference){
+  .play-world-vfx-cue:not(.is-final)[data-vfx-asset="expedition/bronze-slash.png"] img{animation:play-vfx-sweep 380ms ease-out both}
+  .play-world-vfx-cue:not(.is-final)[data-vfx-asset="expedition/ember-impact.png"] img{animation:play-vfx-ember 460ms ease-out both}
+  .play-world-vfx-cue:not(.is-final)[data-vfx-asset="expedition/storm-arc.png"] img{animation:play-vfx-storm 320ms ease-out both}
+}
+@keyframes play-vfx-sweep{from{transform:translate(-12%,8%) rotate(-32deg) scale(.72)}to{transform:translate(5%,-3%) rotate(12deg) scale(1)}}
+@keyframes play-vfx-ember{from{transform:scale(.56)}45%{transform:scale(1.11)}to{transform:scale(1)}}
+@keyframes play-vfx-storm{from{transform:scaleY(.57) scaleX(.86)}48%{transform:scaleY(1.1)}to{transform:scale(1)}}
 .play-world-vfx-cue.block img{padding:3px;border:2px solid #f2d38c;border-radius:50%;background:#151a1699}
 .play-world-vfx-cue .play-vfx-label{max-width:min(240px,70vw);padding:3px 6px;background:#111913e8;border:1px solid #c4a266;color:#ffe5ae;font:bold 10px/1.1 ui-monospace,monospace;text-align:center;white-space:nowrap;text-shadow:0 1px 2px #000}
 .play-world-vfx-cue .play-arrow-projectile{position:absolute;z-index:3;left:50%;top:40%;display:block;width:44px;height:28px;padding:0;border:0;background-repeat:no-repeat;background-size:256px 320px;background-position:-156px -108px;image-rendering:pixelated;filter:drop-shadow(0 0 4px #ffdc7d) drop-shadow(0 1px 2px #111);pointer-events:none}

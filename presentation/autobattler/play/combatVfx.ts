@@ -1,6 +1,6 @@
 import type { BattleEvent } from '../../../autobattler/combat';
 
-export type CombatVfxKind = 'slash' | 'ranged' | 'spell' | 'poison' | 'block' | 'hit';
+export type CombatVfxKind = 'slash' | 'ranged' | 'spell' | 'lightning' | 'poison' | 'block' | 'hit';
 
 export interface CombatVfxCue {
   readonly event: BattleEvent;
@@ -42,20 +42,29 @@ export function deriveCombatVfx(events: readonly BattleEvent[]): CombatVfxCue[] 
     const attackStyle = typeof event.data.attackStyle === 'string' ? event.data.attackStyle : undefined;
     const projectile = attackStyle === 'ranged' && (effective > 0 || absorbed > 0);
     const critical = event.data.criticalHit === true;
-    let kind: CombatVfxKind | undefined;
-    let asset: string | undefined;
+    const source = event.source && 'definitionId' in event.source ? event.source : undefined;
+    const fireStrike = attackStyle === 'spell' && source?.effectId === 'ember' &&
+      (source.definitionId === 'ember_wand' || source.definitionId === 'hephaestus_ember');
+    const stormStrike = (source?.definitionId === 'zeus_conduit' && source.effectId === 'conduit-spark') ||
+      (attackStyle === 'melee' && source?.definitionId === 'thunderstone' && source.effectId === 'strike');
+    let kind: CombatVfxKind;
+    let asset: string;
     if (status === 'poison' && effective > 0) {
       kind = 'poison'; asset = 'serpent_venom.png';
     } else if (status === 'burn' && effective > 0) {
-      kind = 'spell'; asset = 'promethean_flame.png';
+      kind = 'spell'; asset = 'expedition/ember-impact.png';
     } else if (absorbed > 0) {
       kind = 'block'; asset = 'bronze_impact.png';
     } else if (attackStyle === 'ranged') {
       kind = 'ranged'; asset = 'bronze_impact.png';
+    } else if (fireStrike) {
+      kind = 'spell'; asset = 'expedition/ember-impact.png';
+    } else if (stormStrike) {
+      kind = 'lightning'; asset = 'expedition/storm-arc.png';
     } else if (attackStyle === 'spell') {
       kind = 'spell'; asset = 'oracle_spark.png';
     } else if (attackStyle === 'melee') {
-      kind = 'slash'; asset = 'bronze_impact.png';
+      kind = 'slash'; asset = 'expedition/bronze-slash.png';
     } else {
       kind = 'hit'; asset = 'bronze_impact.png';
     }
@@ -64,7 +73,7 @@ export function deriveCombatVfx(events: readonly BattleEvent[]): CombatVfxCue[] 
     const blockedLabel = absorbed > 0 ? `${(absorbed / 1000).toLocaleString('en-US',{maximumFractionDigits:3})} blocked` : '';
     const detail = kind === 'block'
       ? `BLOCK${hpLabel ? ` · ${hpLabel}` : ''}${blockedLabel ? ` · ${blockedLabel}` : ''}`
-      : `${kind === 'slash' ? 'SLASH' : kind === 'ranged' ? 'ARROW' : kind === 'poison' ? 'POISON' : kind === 'spell' ? 'SPELL' : 'HIT'}${hpLabel ? ` · ${hpLabel}` : ''}${blockedLabel ? ` · ${blockedLabel}` : ''}`;
+      : `${kind === 'slash' ? 'SLASH' : kind === 'ranged' ? 'ARROW' : kind === 'poison' ? 'POISON' : kind === 'spell' ? (fireStrike ? 'FIRE' : status === 'burn' ? 'BURN' : 'SPELL') : kind === 'lightning' ? 'SHOCK' : 'HIT'}${hpLabel ? ` · ${hpLabel}` : ''}${blockedLabel ? ` · ${blockedLabel}` : ''}`;
     const label = `${critical ? 'CRIT · ' : ''}${detail}`;
     cues.push({ event, kind, asset, label, ...(projectile && { projectile }) });
   }
