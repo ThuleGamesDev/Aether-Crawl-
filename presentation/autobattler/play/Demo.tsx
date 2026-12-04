@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ahead, charonOffers, collectFloorCache, createFloorProgress, createFloorStartBoard, enemyLootOptions, finishFloor, floorActors,
+  ahead, charonOffers, chooseFirstRoute, firstRouteStep, collectFloorCache, createFloorProgress, createFloorStartBoard, enemyLootOptions, finishFloor, floorActors,
   floorContent, floorEncounters, floorMap, floorStart, floorStartKits, initialFloorBoard, loseOneThread, markCheckpoint,
   placeEnemyLoot, purchaseCharonOffer, recordEncounterVictory, resolveEncounterLoot, simulateFloorEncounter, tierLabel, type FloorProgress,
 } from '../../../autobattler/run/play04';
@@ -156,6 +156,8 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       else announce('Stone blocks the way.');
       return false;
     }
+    const routeStep = firstRouteStep(progressRef.current,positionRef.current,tile);
+    if (routeStep !== 'allowed') { announce(routeStep === 'choose' ? 'Choose a passage at the fork first.' : 'Your chosen passage leads onward.'); return false; }
     const blockingEnemy = floorEncounters.find(candidate => candidate.x === tile.x && candidate.y === tile.y && !progressRef.current.cleared.includes(candidate.id));
     if (blockingEnemy) { announce(`${blockingEnemy.name} blocks the passage. Face it and choose Fight.`); return false; }
     const blockingCharon = tile.x === 9 && tile.y === 4;
@@ -371,6 +373,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     stopHold();
     clearSettledCombatCue();
     battleSettled.current = false;
+    updateProgress({ ...progressRef.current, checkpoint: positionRef.current });
     preBattleHp.current = Math.max(1,Math.min(64_000,hp));
     setCurrentEnemyId(enemyId);
     try {
@@ -767,7 +770,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           {phase === 'explore' && merchantVisible && <><small>CHARON’S CROSSING</small><h2>Charon the Ferryman</h2><p>One fixed offer · Drachmas only · no rerolls.</p><button onClick={openCharon}>Talk to Charon</button></>}
           {phase === 'explore' && cacheVisible && <><small>FLOOR CACHE</small><h2>{(activeCache ?? standingCache)?.id === 'south-cache' ? 'Risk-route Drachmas' : 'Safe-route Drachmas'}</h2><p>A one-time floor cache. Backtracking cannot claim it twice.</p><button onClick={collectCache}>Collect Drachmas</button></>}
           {phase === 'explore' && exitVisible && <><small>FLOOR EXIT</small><h2>{progress.cleared.includes('floor-guardian') ? 'The sealed descent' : 'Bronze seal intact'}</h2><p>{progress.cleared.includes('floor-guardian') ? 'The Gatekeeper is defeated. Finish Floor 1.' : 'Defeat the Bronze Gatekeeper to open this exit.'}</p>{progress.cleared.includes('floor-guardian') && <button onClick={finishAtExit}>Finish Floor</button>}</>}
-          {phase === 'explore' && routeVisible && <><small>THE FORK</small><h2>Choose a passage</h2><p><strong>North · safer passage</strong> — a raider carrying {northLootLabel} and a small purse.</p><p><strong>South · riskier treasury</strong> — a tougher Gateward carrying {southLootLabel} and more Drachmas.</p><span className="route-hint">Turn toward a branch and walk it. Both paths rejoin at Charon.</span></>}
+          {phase === 'explore' && routeVisible && <><small>THE FORK</small><h2>Choose a passage</h2><p><strong>North · safer passage</strong> — a raider carrying {northLootLabel} and a small purse.</p><p><strong>South · riskier treasury</strong> — a tougher Gateward carrying {southLootLabel} and more Drachmas.</p>{progress.firstRoute ? <span className="route-hint">{progress.firstRoute === 'north' ? 'North' : 'South'} chosen · continue onward. Both paths rejoin at Charon.</span> : <div className="play-actions"><button type="button" onClick={() => { updateProgress(chooseFirstRoute(progressRef.current,'north')); announce('North passage chosen.'); }}>Choose North</button><button type="button" onClick={() => { updateProgress(chooseFirstRoute(progressRef.current,'south')); announce('South passage chosen.'); }}>Choose South</button></div>}</>}
           {phase === 'battle' && <><small>R2B SIMULATION</small><h2>{currentEnemy?.name} · {(elapsed / 1000).toFixed(1)}s</h2>{acts.map(event => {
             const src = event.source && 'combatantId' in event.source ? event.source : undefined;
             return <div key={event.eventId}>{src?.combatantId === 'hoplite' ? 'Hoplite' : currentEnemy?.name} · {floorContent.inventoryRegistry.get(src?.definitionId ?? '')?.name ?? 'An item'}</div>;
