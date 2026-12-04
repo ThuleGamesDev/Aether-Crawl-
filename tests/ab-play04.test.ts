@@ -7,6 +7,7 @@ import {
 } from '../autobattler/run/play04';
 import { maxHp, starter } from '../autobattler/run/play01';
 import { floorContent } from '../autobattler/run/play04';
+import { createHeroProgress } from '../autobattler/run/heroProgression';
 
 function place(board: typeof starter, definitionId: string, instanceId: string, x: number, y: number, tier = 2) {
   const result = applyCommand(board, { type: 'Place', instance: { instanceId, definitionId, tier }, anchor: { x, y }, rotation: 0 }, floorContent.inventoryRegistry, floorContent.inventoryRules);
@@ -192,9 +193,15 @@ describe('AB-PLAY04 floor', () => {
     expect(tierLabel(xiphosReward.instance.tier)).toBe('Tier III');
     expect(north.outcome).toEqual({type:'victory',winnerId:'hoplite'});
     expect(south.outcome).toEqual({type:'victory',winnerId:'hoplite'});
-    expect(south.finalStates.find(state => state.combatantId === 'hoplite')?.hpMilli).toBe(843);
+    expect(south.finalStates.find(state => state.combatantId === 'hoplite')?.hpMilli).toBe(6_443);
     expect(south.events.some(event => event.type === 'minotaurWarning')).toBe(true);
     expect(south.events.some(event => event.type === 'minotaurPulse')).toBe(true);
+    expect(south.durationMs).toBe(8_000);
+    const southEnd = [...south.events].reverse().find(event => event.type === 'battleEnd');
+    const terminalLethalDamage = south.events.filter(event => event.type === 'damage' && event.timeMs === southEnd?.timeMs &&
+      Number(event.data.hpAfterBatchMilli) === 0 && Number(event.data.effectiveHpDamageMilli) > 0);
+    expect(terminalLethalDamage.length).toBeGreaterThan(0);
+    expect(terminalLethalDamage.every(event => event.source && 'systemId' in event.source && event.source.systemId === 'minotaur-intervention')).toBe(true);
     expect(nakedSouth.outcome).toEqual({type:'victory',winnerId:'south-gateward'});
   });
 
@@ -208,8 +215,9 @@ describe('AB-PLAY04 floor', () => {
     const vaultResult = simulateFloorEncounter(xiphosAtTwoZero,maxHp,vault.id);
     expect(northResult).toMatchObject({durationMs:2_300,outcome:{type:'victory',winnerId:'hoplite'}});
     expect(vaultResult).toMatchObject({durationMs:4_600,outcome:{type:'victory',winnerId:'hoplite'}});
+    const noPhysicalBonus = { ...createHeroProgress('hoplite'), attributes: { ...createHeroProgress('hoplite').attributes, strength: 5 } };
     for (const attempt of [0, 1, 2]) {
-      const result = simulateFloorEncounter(xiphosAtTwoZero,maxHp,guardian.id,attempt);
+      const result = simulateFloorEncounter(xiphosAtTwoZero,maxHp,guardian.id,attempt,'hoplite',noPhysicalBonus);
       expect(result).toMatchObject({durationMs:8_400,outcome:{type:'victory',winnerId:'hoplite',reason:'minotaur-relative-hp'}});
       expect(result.finalStates.map(state => state.hpMilli)).toEqual([0, 0]);
       expect(result.events.filter(event => event.type === 'minotaurPulse').map(event => event.timeMs)).toEqual([8_000]);

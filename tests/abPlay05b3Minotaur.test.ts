@@ -53,7 +53,7 @@ function makeContent(
 function snapshot(
   content: ReturnType<typeof makeContent> | typeof floorContent,
   combatantId: string,
-  options: { hp?: number; maxHp?: number; armor?: number; inventory?: InventoryState } = {},
+  options: { hp?: number; maxHp?: number; armor?: number; inventory?: InventoryState; physicalDamageBonusMilli?: number } = {},
 ): CombatantSnapshot {
   const stats = createDefaultBaseCombatantStats(content.ruleset);
   return must(resolveCombatantSnapshot({
@@ -64,6 +64,7 @@ function snapshot(
       maxHpMilli: options.maxHp ?? stats.maxHpMilli,
       startingHpMilli: options.hp ?? options.maxHp ?? stats.maxHpMilli,
       startingArmorMilli: options.armor ?? 0,
+      ...(options.physicalDamageBonusMilli !== undefined && { physicalDamageBonusMilli: options.physicalDamageBonusMilli }),
     },
   }, content));
 }
@@ -107,7 +108,7 @@ describe('AB-PLAY05B3 Minotaur intervention', () => {
     };
     const baselineContent = must(ContentRegistry.create(baselineInput));
     const buildSpec = must(createBattleSpec(seed,
-      snapshot(baselineContent, 'hoplite', { hp: 64_000, maxHp: 64_000, inventory: initialFloorBoard }),
+      snapshot(baselineContent, 'hoplite', { hp: 64_000, maxHp: 64_000, inventory: initialFloorBoard, physicalDamageBonusMilli: 1_000 }),
       snapshot(baselineContent, north.id, { hp: north.hp, maxHp: north.hp, inventory: north.inventory }), baselineContent));
     const baseline = must(simulateBattle(buildSpec, baselineContent));
 

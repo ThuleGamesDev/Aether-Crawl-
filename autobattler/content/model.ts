@@ -217,6 +217,9 @@ export interface BaseCombatantStats {
   readonly staminaRegenerationPerSecondMilli: number;
   readonly startingArmorMilli: number;
   readonly activationRateBps: number;
+  /** Optional Expedition-only flat hit bonuses; omitted callers retain existing snapshots and behavior. */
+  readonly physicalDamageBonusMilli?: number;
+  readonly magicDamageBonusMilli?: number;
 }
 
 export interface CombatantBuildInput {

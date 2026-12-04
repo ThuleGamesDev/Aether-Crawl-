@@ -3,7 +3,8 @@ import { applyCommand, createInventoryState, type Cell, type InventoryItemDefini
 import { ContentRegistry, R2B_FIXTURE_CONTENT_INPUT } from '../content';
 import { createBattleSpec, createDefaultBaseCombatantStats, resolveCombatantSnapshot } from '../build';
 import { simulateBattle, type BattleResult } from '../combat';
-import { maxHp, starter } from './play01';
+import { starter } from './play01';
+import { createHeroProgress, expeditionBaseStats, type HeroProgress } from './heroProgression';
 
 function value<T>(result: { ok: true; value: T } | { ok: false; diagnostic: string }): T {
   if (!result.ok) throw new Error(result.diagnostic);
@@ -377,16 +378,28 @@ export function ahead(position: Cell, facing: number, step = 1): Cell {
   return { x: position.x + dx * step, y: position.y + dy * step };
 }
 
-export function simulateFloorEncounter(inventory: InventoryState, hp: number, enemyId: string, attempt = 0, heroId: ExpeditionHeroId = 'hoplite'): BattleResult {
+export function simulateFloorEncounter(
+  inventory: InventoryState,
+  hp: number,
+  enemyId: string,
+  attempt = 0,
+  heroId: ExpeditionHeroId = 'hoplite',
+  progression: HeroProgress = createHeroProgress(heroId),
+): BattleResult {
   const enemy = floorEncounters.find(candidate => candidate.id === enemyId);
   if (!enemy) throw new Error(`Unknown floor encounter: ${enemyId}`);
   const seed = 0x504c0000 + floorEncounters.indexOf(enemy) * 101 + attempt * 1009;
-  function snapshot(combatantId: string, board: InventoryState, max: number, start: number) {
+  function enemySnapshot(combatantId: string, board: InventoryState, max: number, start: number) {
     return value(resolveCombatantSnapshot({ combatantId, inventory: board, baseStats: {
       ...createDefaultBaseCombatantStats(floorContent.ruleset), maxHpMilli: max, startingHpMilli: start,
     } }, floorContent));
   }
-  const spec = value(createBattleSpec(seed, snapshot(heroId, inventory, maxHp, hp), snapshot(enemy.id, enemy.inventory, enemy.hp, enemy.hp), floorContent));
+  const heroSnapshot = value(resolveCombatantSnapshot({
+    combatantId: heroId,
+    inventory,
+    baseStats: expeditionBaseStats(progression, floorContent.ruleset, hp),
+  }, floorContent));
+  const spec = value(createBattleSpec(seed, heroSnapshot, enemySnapshot(enemy.id, enemy.inventory, enemy.hp, enemy.hp), floorContent));
   return value(simulateBattle(spec, floorContent));
 }
 

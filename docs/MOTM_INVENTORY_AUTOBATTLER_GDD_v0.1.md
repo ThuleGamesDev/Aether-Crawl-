@@ -24,7 +24,8 @@
 ### Erfahrung und Attribute
 
 - Ein erledigter Kampf vergibt XP genau einmal je Kampf-ID. Siege und tatsächliche Niederlagen zählen; Niederlagen können niedriger belohnt werden. Abbruch, Fehler und Replay zählen nicht. XP/Level/Attribute bleiben bei Checkpoint-Rückkehr im selben Run und werden erst bei einem neuen Run zurückgesetzt.
-- Jedes Level erhöht automatisch STR, INT, DEX und VIT. Erstes Tuning-Beispiel: je 5 STR +1 Nahkampfschaden und mehr kritischer Schaden. INT: Zauberschaden und Max-Mana. DEX: Fernkampfschaden und Krit-Chance. VIT: Max-HP und Max-Stamina. Startwert, Wachstum, Schwellen und Krit-Multiplikator zentral einstellen. Das Heldenpanel zeigt XP, Level und Werte; Tests prüfen Mehrfachlevel, keine Doppelbuchung und korrekte Kampfwerte.
+- Jedes Level erhöht automatisch STR, INT, DEX und VIT. Richtwerte pro Klasse: Hoplit 10/5/5/10, Sturmrufer 5/10/8/7, Pyromant 4/5/13/8 (STR/DEX/INT/VIT). Der erste Expedition-Pass vergibt 40 XP pro Sieg, 12 XP pro tatsächlicher Niederlage; die erste Schwelle beträgt 40 XP und jede folgende erhöht sich um 30. So erreicht ein sicherer erster Sieg bereits Level 2.
+- Der aktuelle R2B-Vertrag bildet direkte physische/magische Itemschäden und maximale HP/Ausdauer ab; dieses Expedition-Paket nutzt STR für +1.0 direkten physischen Itemschaden je 5 Punkte über STR 5, INT entsprechend für magische Items und VIT für +1 HP sowie +1 maximale Ausdauer je Punkt über VIT 10. Keine der vorhandenen Kampfdefinitionen klassifiziert Reichweite, Krit-Chance/-Schaden oder Mana. DEX wird deshalb mitgeführt und angezeigt, aber diese Mappings bleiben bis zu einem echten Engine-Vertrag ausdrücklich ohne Kampfseffekt. Das Heldenpanel erklärt dies sichtbar, statt einen Bonus vorzutäuschen. Startwerte, Wachstum und Schwellen liegen zentral; Tests prüfen Mehrfachlevel, keine Doppelbuchung und die tatsächlich verdrahteten Snapshot-Werte.
 
 ### Raritäten und Affixe
 

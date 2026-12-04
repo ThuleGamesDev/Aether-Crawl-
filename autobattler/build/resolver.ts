@@ -11,7 +11,9 @@ import { resolveSynergyLayout } from '../synergy';
 const BASE_STAT_KEYS = [
   'maxHpMilli', 'startingHpMilli', 'maxStaminaMilli', 'startingStaminaMilli',
   'staminaRegenerationPerSecondMilli', 'startingArmorMilli', 'activationRateBps',
+  'physicalDamageBonusMilli', 'magicDamageBonusMilli',
 ] as const;
+const REQUIRED_BASE_STAT_KEYS = BASE_STAT_KEYS.filter(key => key !== 'physicalDamageBonusMilli' && key !== 'magicDamageBonusMilli');
 
 function safeSum(values: readonly number[]): number | undefined {
   let total = 0n;
@@ -25,18 +27,40 @@ function scaleActionAmount(amountMilli: number, bonusBps: number): number | unde
   return scaled > BigInt(Number.MAX_SAFE_INTEGER) ? undefined : Number(scaled);
 }
 
-function scaleAction(action: CombatAction, bonuses: NonNullable<CombatantSnapshot['activeItems'][number]['synergyBonuses']>): CombatAction | undefined {
+function addFlatHitBonus(action: CombatAction, physicalBonusMilli: number, magicBonusMilli: number): CombatAction | undefined {
+  if (action.type !== 'damage') return action;
+  const bonus = action.damageType === 'physical' ? physicalBonusMilli : action.damageType === 'magic' ? magicBonusMilli : 0;
+  if (!bonus) return action;
+  if ('amountMilli' in action) {
+    const amountMilli = safeSum([action.amountMilli, bonus]);
+    return amountMilli === undefined ? undefined : { ...action, amountMilli };
+  }
+  const minAmountMilli = safeSum([action.minAmountMilli, bonus]);
+  const maxAmountMilli = safeSum([action.maxAmountMilli, bonus]);
+  return minAmountMilli === undefined || maxAmountMilli === undefined
+    ? undefined
+    : { ...action, minAmountMilli, maxAmountMilli };
+}
+
+function scaleAction(
+  action: CombatAction,
+  bonuses: NonNullable<CombatantSnapshot['activeItems'][number]['synergyBonuses']>,
+  physicalDamageBonusMilli: number,
+  magicDamageBonusMilli: number,
+): CombatAction | undefined {
   if (action.type === 'damage') {
     const bonus = bonuses.damageBonusBps;
     if ('amountMilli' in action) {
       const amountMilli = scaleActionAmount(action.amountMilli, bonus);
-      return amountMilli === undefined ? undefined : { ...action, amountMilli };
+      return amountMilli === undefined
+        ? undefined
+        : addFlatHitBonus({ ...action, amountMilli }, physicalDamageBonusMilli, magicDamageBonusMilli);
     }
     const minAmountMilli = scaleActionAmount(action.minAmountMilli, bonus);
     const maxAmountMilli = scaleActionAmount(action.maxAmountMilli, bonus);
     return minAmountMilli === undefined || maxAmountMilli === undefined
       ? undefined
-      : { ...action, minAmountMilli, maxAmountMilli };
+      : addFlatHitBonus({ ...action, minAmountMilli, maxAmountMilli }, physicalDamageBonusMilli, magicDamageBonusMilli);
   }
   if (action.type === 'grantArmor') {
     const amountMilli = scaleActionAmount(action.amountMilli, bonuses.armorBonusBps);
@@ -52,10 +76,12 @@ function scaleAction(action: CombatAction, bonuses: NonNullable<CombatantSnapsho
 function scaleEffects(
   effects: readonly BattleEffect[],
   bonuses: NonNullable<CombatantSnapshot['activeItems'][number]['synergyBonuses']>,
+  physicalDamageBonusMilli: number,
+  magicDamageBonusMilli: number,
 ): ValidationResult<readonly BattleEffect[]> {
   const resolved: BattleEffect[] = [];
   for (const effect of effects) {
-    const action = scaleAction(effect.action, bonuses);
+    const action = scaleAction(effect.action, bonuses, physicalDamageBonusMilli, magicDamageBonusMilli);
     if (!action) return validationFailure('INVALID_SNAPSHOT', 'A synergy-scaled action exceeds the safe integer range.');
     resolved.push({
       id: effect.id, trigger: effect.trigger, action,
@@ -68,13 +94,16 @@ function scaleEffects(
 }
 
 function validateBaseStats(value: unknown): ValidationResult<BaseCombatantStats> {
-  if (!isRecord(value) || !hasOnly(value, BASE_STAT_KEYS) || BASE_STAT_KEYS.some(key => !isSafeInteger(value[key]))) {
+  if (!isRecord(value) || !hasOnly(value, BASE_STAT_KEYS) || REQUIRED_BASE_STAT_KEYS.some(key => !isSafeInteger(value[key])) ||
+      (value.physicalDamageBonusMilli !== undefined && !isSafeInteger(value.physicalDamageBonusMilli)) ||
+      (value.magicDamageBonusMilli !== undefined && !isSafeInteger(value.magicDamageBonusMilli))) {
     return validationFailure('INVALID_SNAPSHOT', 'Base stats must contain safe integer fixed-point values only.');
   }
   const stats = value as unknown as BaseCombatantStats;
   if (stats.maxHpMilli <= 0 || stats.startingHpMilli <= 0 || stats.startingHpMilli > stats.maxHpMilli ||
       stats.maxStaminaMilli <= 0 || stats.startingStaminaMilli < 0 || stats.startingStaminaMilli > stats.maxStaminaMilli ||
-      stats.staminaRegenerationPerSecondMilli < 0 || stats.startingArmorMilli < 0 || stats.activationRateBps <= -BASIS_POINT_SCALE) {
+      stats.staminaRegenerationPerSecondMilli < 0 || stats.startingArmorMilli < 0 || stats.activationRateBps <= -BASIS_POINT_SCALE ||
+      (stats.physicalDamageBonusMilli ?? 0) < 0 || (stats.magicDamageBonusMilli ?? 0) < 0) {
     return validationFailure('INVALID_SNAPSHOT', 'Starting health, stamina, armor and activation rate are outside valid ranges.');
   }
   return validationSuccess({
@@ -85,6 +114,8 @@ function validateBaseStats(value: unknown): ValidationResult<BaseCombatantStats>
     staminaRegenerationPerSecondMilli: stats.staminaRegenerationPerSecondMilli,
     startingArmorMilli: stats.startingArmorMilli,
     activationRateBps: stats.activationRateBps,
+    ...(stats.physicalDamageBonusMilli !== undefined && { physicalDamageBonusMilli: stats.physicalDamageBonusMilli }),
+    ...(stats.magicDamageBonusMilli !== undefined && { magicDamageBonusMilli: stats.magicDamageBonusMilli }),
   });
 }
 
@@ -145,14 +176,8 @@ function resolve(input: unknown, content: ContentRegistry): ValidationResult<Com
       armorBonusBps: 0,
       healingBonusBps: 0,
     };
-    const effects = usesSpatialSynergies
-      ? scaleEffects(tier.effects, synergyBonuses)
-      : validationSuccess(tier.effects.map(effect => ({
-        id: effect.id, trigger: effect.trigger, action: { ...effect.action },
-        ...(effect.conditions && { conditions: effect.conditions }),
-        ...(effect.chanceBps !== undefined && { chanceBps: effect.chanceBps }),
-        ...(effect.internalCooldownMs !== undefined && { internalCooldownMs: effect.internalCooldownMs }),
-      })));
+    const effects = scaleEffects(tier.effects, synergyBonuses,
+      baseStats.value.physicalDamageBonusMilli ?? 0, baseStats.value.magicDamageBonusMilli ?? 0);
     if (!effects.ok) return effects;
     activeItems.push({
       instanceId: instance.instanceId,
