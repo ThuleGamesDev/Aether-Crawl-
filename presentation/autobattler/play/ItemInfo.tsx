@@ -43,6 +43,7 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
         else if(above>=margin)top=above;
         else top=(height-cardHeight)/2;
       }
+      if(className === 'charon-info') top=margin;
       top=Math.min(Math.max(top,margin),height-cardHeight-margin);
       setPosition({position:'fixed',left,top,maxHeight:`${height-margin*2}px`,visibility:'visible'});
     };
@@ -152,6 +153,6 @@ export function ItemInfoPeek({definition, instance, rotation = 0, children, clas
     onBlur={event=>{const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(target?.closest('.play-item-info'))return;if(!event.currentTarget.contains(event.relatedTarget as Node|null))setOpen(false);}}>
     {children}
     <button ref={triggerRef} className="play-item-info-trigger" type="button" aria-label={`Item details: ${definition.name}`} aria-expanded={open} onFocus={event=>{if(suppressNextFocusRef.current){suppressNextFocusRef.current=false;event.stopPropagation();return;}show(event.currentTarget);}} onClick={event=>{event.preventDefault();event.stopPropagation();show(event.currentTarget);}}>ⓘ</button>
-    {open && <CompactItemInfo definition={definition} instance={instance} rotation={rotation} anchor={wrapperRef.current} onPointerLeave={event=>{const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(!target||!wrapperRef.current?.contains(target))dismiss();}} onClose={()=>dismiss(true)}/>}
+    {open && <CompactItemInfo definition={definition} instance={instance} rotation={rotation} className={className === 'play-charon-peek' ? 'charon-info' : undefined} anchor={className === 'play-charon-peek' ? wrapperRef.current?.closest<HTMLElement>('.play-overlay') : wrapperRef.current} onPointerLeave={event=>{const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(!target||!wrapperRef.current?.contains(target))dismiss();}} onClose={()=>dismiss(true)}/>}
   </div>;
 }

@@ -68,6 +68,17 @@ describe('AB-PLAY04 floor', () => {
     expect(markCheckpoint(progress, charonCheckpoint).checkpoint).toEqual(charonCheckpoint);
   });
 
+  it('keeps each Charon offer atomic on insufficient funds and a full pack', () => {
+    const progress = {...recordEncounterVictory(createFloorProgress(),floorEncounters[0]),drachmas:99};
+    let full = createInventoryState();
+    for(let i=0;i<30;i++) full=place(full,'ambrosia_flask',`filled-${i}`,i%6,Math.floor(i/6),1);
+    for(const id of ['charon-bronze-aspis','charon-venom-fang','charon-ambrosia']) {
+      expect(purchaseCharonOffer({...progress,drachmas:0},starter,id)).toEqual({ok:false,reason:'insufficient-drachmas'});
+      expect(purchaseCharonOffer(progress,full,id)).toEqual({ok:false,reason:'no-room'});
+    }
+    expect(progress.drachmas).toBe(99);expect(progress.purchases).toEqual([]);expect(full.instances).toHaveLength(30);
+  });
+
   it('derives loot choices only from explicitly marked equipped or carried enemy instances', () => {
     for (const encounter of floorEncounters) {
       const options = enemyLootOptions(encounter);
