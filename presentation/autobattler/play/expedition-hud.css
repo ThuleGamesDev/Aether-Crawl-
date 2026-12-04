@@ -173,6 +173,7 @@
  .play04[data-floor-phase="loot"] .play-pack>h2{align-self:center}
  .play04[data-floor-phase="loot"] .play-pack>h3{display:none}
  .play04[data-floor-phase="loot"] .play-pack>:is(.play-hero-attributes,.play-board-wrap,.play-staging,.play-selected-actions){grid-column:1/-1}
- .play04[data-floor-phase="loot"] .play-pack .play-board-wrap{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:start;gap:0 6px}
+ .play04[data-floor-phase="loot"] .play-pack .play-board-wrap{display:grid;grid-template-columns:clamp(174px,calc(.9 * 100dvh - 114px),216px) minmax(0,1fr);align-items:start;gap:0 6px}
+ .play04[data-floor-phase="loot"] .play-pack .play-board-wrap>.play-board{width:100%;max-width:none}
  .play04[data-floor-phase="loot"] .play-pack .play-board-info-trigger{margin:0;justify-self:start}
 }
