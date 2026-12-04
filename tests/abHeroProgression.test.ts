@@ -69,7 +69,7 @@ describe('AB-PLAY hero XP and attribute progression', () => {
     expect(kopisAction).toMatchObject({type:'damage',damageType:'physical',amountMilli:9_000});
     const pyro=snapshot('pyromancer');
     const emberAction=pyro.activeItems.find(item=>item.definitionId==='ember_wand')?.effects.find(effect=>effect.id==='ember')?.action;
-    expect(emberAction).toMatchObject({type:'damage',damageType:'magic',amountMilli:8_000});
+    expect(emberAction).toMatchObject({type:'damage',damageType:'magic',amountMilli:10_000});
     const boosted= snapshot('hoplite',leveled);
     expect(boosted.activeItems.find(item=>item.definitionId==='bronze_kopis')?.effects[0]?.action).toMatchObject({amountMilli:10_000});
     const legacy=resolveCombatantSnapshot({combatantId:'legacy',inventory:createHeroStartBoard('hoplite'),baseStats:createDefaultBaseCombatantStats(floorContent.ruleset)},floorContent);

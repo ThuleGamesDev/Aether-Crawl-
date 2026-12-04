@@ -30,6 +30,13 @@ const expeditionBattleItems = R2B_FIXTURE_CONTENT_INPUT.battleItems.map(item => 
   return {
     ...item,
     tiers: item.tiers.map(tier => {
+      if (definition.id === 'cinder_charm' && tier.cooldownMs !== undefined) {
+        return { ...tier, initialDelayMs: 1_000, cooldownMs: tier.cooldownMs - 800 };
+      }
+      if (definition.id === 'ember_wand' && tier.cooldownMs !== undefined) {
+        return {...tier, initialDelayMs: 650, cooldownMs: tier.cooldownMs - 500, staminaCostMilli: 0, manaCostMilli: tier.staminaCostMilli || 5_000,
+          effects: tier.effects.map(effect => effect.action.type === 'damage' && 'amountMilli' in effect.action ? {...effect, action: {...effect.action, amountMilli: effect.action.amountMilli + 2_000}} : effect)};
+      }
       if (definition.kind === 'spell' && tier.cooldownMs !== undefined) {
         return { ...tier, staminaCostMilli: 0, manaCostMilli: tier.staminaCostMilli || 5_000 };
       }
@@ -44,7 +51,7 @@ const expeditionBattleItems = R2B_FIXTURE_CONTENT_INPUT.battleItems.map(item => 
 export const floorContent = value(ContentRegistry.create({
   ...R2B_FIXTURE_CONTENT_INPUT,
   battleItems: expeditionBattleItems,
-  contentVersion: `${R2B_FIXTURE_CONTENT_INPUT.contentVersion}-play04-resources-v1`,
+  contentVersion: `${R2B_FIXTURE_CONTENT_INPUT.contentVersion}-play04-starter-balance-v2`,
   ruleset: { ...R2B_FIXTURE_CONTENT_INPUT.ruleset, ...EXPEDITION_RESOURCE_RULES, minotaurIntervention: MINOTAUR_EXPEDITION_RULES },
 }));
 export const FLOOR_WIDTH = 15;
@@ -195,7 +202,7 @@ export function placeEnemyLoot(
 }
 
 export interface FloorStartKit {
-  readonly id: 'xiphos' | 'aspis' | 'kopis';
+  readonly id: string;
   readonly item?: ItemInstance;
   readonly anchor?: Cell;
   readonly description: string;
@@ -263,11 +270,33 @@ export const floorStartKits: readonly FloorStartKit[] = [
   { id: 'kopis', description: 'Keep the starter Kopis only · challenge start.' },
 ];
 
-export function createFloorStartBoard(kitId: string): InventoryState {
-  const kit = floorStartKits.find(candidate => candidate.id === kitId);
-  if (!kit) throw new Error(`Unknown floor start kit: ${kitId}`);
-  if (!kit.item || !kit.anchor) return starter;
-  const placed = applyCommand(starter,{type:'Place',instance:kit.item,anchor:kit.anchor,rotation:0},floorContent.inventoryRegistry,floorContent.inventoryRules);
+const casterStartKits = {
+  stormcaller: [
+    { id: 'storm-wind-bell', item: { instanceId: 'start-storm-wind-bell', definitionId: 'wind_bell', tier: 1 }, anchor: { x: 0, y: 3 },
+      description: 'Tempo · speed up your linked attacks.' },
+    { id: 'storm-xiphos', item: { instanceId: 'start-storm-xiphos', definitionId: 'bronze_xiphos', tier: 1 }, anchor: { x: 5, y: 0 },
+      description: 'Extra blade · hits harder, spends more Stamina.' },
+    { id: 'storm-base', description: 'Keep your linked starter gear only.' },
+  ],
+  pyromancer: [
+    { id: 'fire-kopis', item: { instanceId: 'start-fire-kopis', definitionId: 'bronze_kopis', tier: 1 }, anchor: { x: 3, y: 0 },
+      description: 'Fast blade · attack with Stamina between spells.' },
+    { id: 'fire-aspis', item: { instanceId: 'start-fire-aspis', definitionId: 'bronze_aspis', tier: 2 }, anchor: { x: 3, y: 0 },
+      description: 'Shield · stay alive while Burn ticks.' },
+    { id: 'fire-base', description: 'Keep your fire gear only.' },
+  ],
+} satisfies Readonly<Record<Exclude<ExpeditionHeroId, 'hoplite'>, readonly FloorStartKit[]>>;
+
+export function getHeroStartKits(heroId: ExpeditionHeroId): readonly FloorStartKit[] {
+  return heroId === 'hoplite' ? floorStartKits : casterStartKits[heroId];
+}
+
+export function createFloorStartBoard(kitId: string, heroId: ExpeditionHeroId = 'hoplite'): InventoryState {
+  const kit = getHeroStartKits(heroId).find(candidate => candidate.id === kitId);
+  if (!kit) throw new Error(`Unknown floor start kit for ${heroId}: ${kitId}`);
+  const base = heroId === 'hoplite' ? starter : createHeroStartBoard(heroId);
+  if (!kit.item || !kit.anchor) return base;
+  const placed = applyCommand(base,{type:'Place',instance:kit.item,anchor:kit.anchor,rotation:0},floorContent.inventoryRegistry,floorContent.inventoryRules);
   if (!placed.ok) throw new Error(placed.diagnostic);
   return placed.state;
 }

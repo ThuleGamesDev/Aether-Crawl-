@@ -1,0 +1,6 @@
+# Expedition opening kits
+The Hoplite keeps the original options. Now both the Stormcaller and Pyromancer choose one supplemental Tier I/II item or keep their base kit. A choice adds exactly one item to the existing inventory, does not cost drachmas and is made only once per run.
+- Stormcaller: Wind Bell for faster linked attacks, Bronze Xiphos to add a damaging Stamina spender, or base gear.
+- Pyromancer: Bronze Kopis adds Stamina-funded early pressure, Bronze Aspis buys time for Burn, or base gear.
+- In the v22 benchmark both base builds win the North Raider, but the Pyromancer took 7.0 s and finished with 14 HP compared with the Stormcaller’s 2.4 s and 37 HP. The Pyromancer lost the South Gateward with 45 enemy HP left, without running out of Mana. The wand activates at 650 ms instead of 1 s, gives 2 more direct damage and has a 500 ms shorter cooldown. Cinder starts after 1 s and cycles 800 ms faster. Costs, INT/Mana and global Burn timing are unchanged. These changes apply only to Expedition; the legacy Item Studio and replay fixtures keep their original definitions.
+- The safer North branch is still the onboarding path. South is explicitly riskier; choices that trade instantaneous pressure for durability are not required to win the first South match by themselves.
