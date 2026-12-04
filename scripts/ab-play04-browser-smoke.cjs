@@ -622,6 +622,7 @@ async function southFirstRun(page) {
   await move(page,'forward','→ East · 3,5');
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'The fork shows route information without an unrelated opponent.');
   await page.getByText(/Tier III Bronze Xiphos/).waitFor({state:'visible'});
+  await page.getByRole('button',{name:'South · riskier'}).click();
   await move(page,'turn-right','↓ South · 3,5');
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'Turning onto the empty South branch clears the opponent panel.');
   await move(page,'forward','↓ South · 3,6');
@@ -640,6 +641,23 @@ async function southFirstRun(page) {
   assert.equal(await run.getAttribute('data-drachmas'),'30','South awards 20 Drachmas without first clearing North.');
   assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP');
   await capture(page,'18-fresh-run-south-victory-and-loot.png');
+  await move(page,'forward','→ East · 5,7');
+  await move(page,'forward','→ East · 6,7');
+  await page.getByRole('button',{name:'Collect Drachmas'}).click();
+  assert.equal(await run.getAttribute('data-drachmas'),'46');
+  await blockedMove(page,'back','Your chosen passage leads onward.','→ East · 6,7');
+  assert.equal(await page.getByRole('button',{name:'Collect Drachmas'}).count(),0);
+  assert.equal(await run.getAttribute('data-drachmas'),'46');
+  await move(page,'forward','→ East · 7,7');
+  await move(page,'turn-left','↑ North · 7,7');
+  await move(page,'forward','↑ North · 7,6');
+  await move(page,'forward','↑ North · 7,5');
+  await move(page,'turn-right','→ East · 7,5');
+  await move(page,'forward','→ East · 8,5');
+  await blockedMove(page,'back','Your chosen passage leads onward.','→ East · 8,5');
+  await move(page,'forward','→ East · 9,5');
+  await fightAndLoot(page,'Ambrosia Flask');
+
 }
 
 async function observeMinotaurCue(page) {
@@ -666,6 +684,7 @@ async function minotaurStalemateRun(page) {
   await enterDemo(page,'kopis');
   await move(page,'forward','→ East · 2,5');
   await move(page,'forward','→ East · 3,5');
+  await page.getByRole('button',{name:'North · safer'}).click();
   await move(page,'turn-left','↑ North · 3,5');
   await move(page,'forward','↑ North · 3,4');
   await move(page,'forward','↑ North · 3,3');
@@ -753,6 +772,7 @@ async function makeSafeRoute(page,photos=true) {
   await page.getByText('South · riskier treasury',{exact:false}).waitFor({state:'visible'});
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'The fork has no actionable opponent while facing the open passage.');
   await capture(page,'01-route-fork.png');
+  await page.getByRole('button',{name:'North · safer'}).click();
   await move(page,'turn-left','↑ North · 3,5');
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'Looking North from the fork does not show a distant encounter.');
   await capture(page,'01-route-fork-north-view.png');
@@ -771,8 +791,7 @@ async function makeSafeRoute(page,photos=true) {
   await move(page,'forward','→ East · 6,3');
   await page.getByRole('button',{name:'Collect Drachmas'}).click();
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'26','One safe cache and the fight award should total 26 Drachmas.');
-  await move(page,'back','→ East · 5,3');
-  await move(page,'forward','→ East · 6,3');
+  await blockedMove(page,'back','Your chosen passage leads onward.','→ East · 6,3');
   assert.equal(await page.getByRole('button',{name:'Collect Drachmas'}).count(),0,'Walking back over a collected cache cannot award it twice.');
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'26');
   await move(page,'forward','→ East · 7,3');
@@ -783,44 +802,7 @@ async function makeSafeRoute(page,photos=true) {
   await move(page,'forward','→ East · 8,5');
   assert.equal(await page.locator('.play04').getAttribute('data-checkpoint'),'8,5','The route merge is the next safe point.');
 
-  // Return along the clear north route, then test the riskier treasury with the Tier III route reward.
-  await move(page,'turn-left','↑ North · 8,5');
-  await move(page,'turn-left','← West · 8,5');
-  await move(page,'forward','← West · 7,5');
-  await move(page,'turn-right','↑ North · 7,5');
-  await move(page,'forward','↑ North · 7,4');
-  await move(page,'forward','↑ North · 7,3');
-  await move(page,'turn-right','→ East · 7,3');
-  await move(page,'back','→ East · 6,3');
-  await move(page,'back','→ East · 5,3');
-  await move(page,'back','→ East · 4,3');
-  await move(page,'back','→ East · 3,3');
-  await move(page,'turn-right','↓ South · 3,3');
-  await move(page,'forward','↓ South · 3,4');
-  await move(page,'forward','↓ South · 3,5');
-  await move(page,'forward','↓ South · 3,6');
-  await move(page,'forward','↓ South · 3,7');
-  await move(page,'turn-left','→ East · 3,7');
-  await move(page,'forward','→ East · 4,7');
-  await blockedMove(page,'forward','blocks the passage','→ East · 4,7');
-  await fightAndLoot(page,'Venom Fang',photos?'03-risk-route-gateward-and-fang.png':undefined);
-  assert.ok((await page.locator('.play04').getAttribute('data-cleared')).includes('south-gateward'));
-  assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'46');
-  await move(page,'forward','→ East · 5,7');
-  await move(page,'forward','→ East · 6,7');
-  await page.getByRole('button',{name:'Collect Drachmas'}).click();
-  assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'62');
-  await move(page,'back','→ East · 5,7');
-  await move(page,'forward','→ East · 6,7');
-  assert.equal(await page.getByRole('button',{name:'Collect Drachmas'}).count(),0,'Risk cache backtracking cannot award twice.');
-  assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'62');
-  await move(page,'forward','→ East · 7,7');
-  await move(page,'turn-left','↑ North · 7,7');
-  await move(page,'forward','↑ North · 7,6');
-  await move(page,'forward','↑ North · 7,5');
-  await move(page,'turn-right','→ East · 7,5');
-  await move(page,'forward','→ East · 8,5');
-
+  await blockedMove(page,'back','Your chosen passage leads onward.','→ East · 8,5');
   await move(page,'forward','→ East · 9,5');
   await move(page,'turn-left','↑ North · 9,5');
   await page.getByRole('button',{name:'Talk to Charon'}).click();
@@ -842,14 +824,14 @@ async function makeSafeRoute(page,photos=true) {
   }
   await page.setViewportSize({width:1560,height:980});
   assert.equal(await page.locator('.play-charon-offer-page:visible').count(),3,'Desktop shows all three offers together.');
-  assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'62');
+  assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'26');
   await page.getByRole('button',{name:'Item details: Bronze Aspis'}).click();
   await page.locator('body > .play-item-info-portal').filter({hasText:'Bronze Aspis'}).waitFor({state:'visible'});
   assert.ok(await page.locator('body > .play-item-info-portal').getByText('Cooldown',{exact:true}).count(),'Charon offer details show the registered cooldown.');
   assert.match(await page.locator('body > .play-item-info-portal').innerText(),/Grant 10(?:\.0)? armor/,'Aspis effects show the actual Tier II guard value.');
   const charonCardBounds=await page.locator('body > .play-item-info-portal').boundingBox();
   assert.ok(charonCardBounds&&charonCardBounds.y>=0&&charonCardBounds.y+charonCardBounds.height<=980,'Charon item details fit within the desktop viewport.');
-  assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'62','Opening offer details does not purchase or debit currency.');
+  assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'26','Opening offer details does not purchase or debit currency.');
   await capture(page,'07-charon-aspis-tooltip.png');
   await page.keyboard.press('Escape');
   await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});
@@ -860,7 +842,7 @@ async function makeSafeRoute(page,photos=true) {
   await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});
   await capture(page,'03-charon-fixed-offer.png');
   await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] button').first().click();
-  assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'38','The fixed offer must debit its cost exactly once.');
+  assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'2','The fixed offer must debit its cost exactly once.');
   assert.equal(await page.locator('.play-pack .play-board button[data-item-id="charon-aspis"]').count(),4,'The purchased Aspis uses the existing 2×2 board geometry.');
   await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] button').first().getByText(/Sold/).waitFor({state:'visible'});
   assert.ok(await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] button').first().isDisabled(),'Charon has no free reroll or second purchase.');
@@ -908,6 +890,7 @@ async function fightAndFinishGuardian(page,photos) {
 async function reachRiskEncounter(page) {
   await move(page,'forward','→ East · 2,5');
   await move(page,'forward','→ East · 3,5');
+  await page.getByRole('button',{name:'South · riskier'}).click();
   await move(page,'turn-right','↓ South · 3,5');
   await move(page,'forward','↓ South · 3,6');
   await move(page,'forward','↓ South · 3,7');
@@ -919,6 +902,7 @@ async function checkpointPersistenceRun(page) {
   await enterDemo(page);
   await move(page,'forward','→ East · 2,5');
   await move(page,'forward','→ East · 3,5');
+  await page.getByRole('button',{name:'North · safer'}).click();
   await move(page,'turn-left','↑ North · 3,5');
   await move(page,'forward','↑ North · 3,4');
   await move(page,'forward','↑ North · 3,3');
@@ -953,7 +937,7 @@ async function checkpointPersistenceRun(page) {
   await page.locator('.play04[data-floor-phase="defeat"]').waitFor({state:'visible',timeout:20_000});
   assert.equal(await page.locator('.play04').getAttribute('data-threads'),'4');
   await capture(page,'14-defeat-after-charon-purchase.png');
-  await page.waitForFunction(()=>document.querySelector('.play04')?.getAttribute('data-floor-phase')==='explore' && document.querySelector('.play-compass')?.innerText.trim()==='→ East · 8,5',null,{timeout:5_000});
+  await page.waitForFunction(()=>document.querySelector('.play04')?.getAttribute('data-floor-phase')==='explore' && document.querySelector('.play-compass')?.innerText.trim()==='→ East · 9,5',null,{timeout:5_000});
   assert.equal((await page.locator('.play-hero-stats').innerText()).replace(/\s+/g,' ').trim(),'♥ 64 / 64 HP');
   const run=page.locator('.play04');
   assert.ok((await run.getAttribute('data-cleared')).includes('north-raider'),'The earlier victory remains cleared after return.');
@@ -963,7 +947,6 @@ async function checkpointPersistenceRun(page) {
   assert.equal(await run.getAttribute('data-drachmas'),'2','Only the paid offer is debited; defeat cannot award Drachmas.');
   assert.equal(await page.locator('.play-pack .play-board button[data-item-id="charon-aspis"]').count(),4,'The purchased item remains in the pack after return.');
   await capture(page,'15-checkpoint-retained-progress.png');
-  await move(page,'forward','→ East · 9,5');
   await move(page,'turn-left','↑ North · 9,5');
   await page.getByRole('button',{name:'Talk to Charon'}).click();
   await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] button').first().getByText(/Sold/).waitFor({state:'visible'});
@@ -976,11 +959,9 @@ async function riskThreadRun(page) {
   await enterDemo(page,'kopis');
   await capture(page,'08-risk-route-start.png');
   for(let loss=1;loss<=5;loss++) {
-    await reachRiskEncounter(page);
-    let beforeTeleport;
+    if(loss===1) await reachRiskEncounter(page);
     if(loss===1){
       await page.waitForFunction(()=>document.querySelector('.play-scene canvas')?.dataset.cameraTile==='4,7');
-      beforeTeleport=await canvasHash(page);
       await page.evaluate(()=>{
         const canvas=document.querySelector('.play-scene canvas');
         window.__abPlay04CameraTiles=[];
@@ -996,14 +977,13 @@ async function riskThreadRun(page) {
       await page.locator('.play04[data-floor-phase="defeat"]').waitFor({state:'visible',timeout:15_000});
       assert.equal(await page.locator('.play04').getAttribute('data-threads'),String(5-loss),`Defeat ${loss} must spend exactly one Thread node.`);
       if(loss===1)await capture(page,'09-first-thread-loss.png');
-      await page.waitForFunction(expected=>document.querySelector('.play04')?.getAttribute('data-floor-phase')==='explore' && document.querySelector('.play-compass')?.innerText.trim()==='→ East · 1,5' && document.querySelector('.play04')?.getAttribute('data-teleport-token')===String(expected) && document.querySelector('.play-scene canvas')?.dataset.cameraTile==='1,5',loss,{timeout:5_000});
+      await page.waitForFunction(expected=>document.querySelector('.play04')?.getAttribute('data-floor-phase')==='explore' && document.querySelector('.play-compass')?.innerText.trim()==='→ East · 4,7' && document.querySelector('.play04')?.getAttribute('data-teleport-token')===String(expected) && document.querySelector('.play-scene canvas')?.dataset.cameraTile==='4,7',loss,{timeout:5_000});
       const firstReturnFrame=await canvasHash(page);
       await wait(220);
       if(loss===1){
         const settledReturn=await canvasHash(page);
         const cameraTiles=await page.evaluate(()=>{window.__abPlay04CameraObserver.disconnect();return window.__abPlay04CameraTiles;});
-        assert.deepEqual(cameraTiles,['1,5'],'Checkpoint camera goes directly from tile 4,7 to 1,5 without crossing wall tile 2,6.');
-        assert.notEqual(firstReturnFrame,beforeTeleport,'Checkpoint return must redraw from its previous position.');
+        assert.deepEqual(cameraTiles,[],'The encounter checkpoint does not interpolate through a wall.');
         assert.equal(firstReturnFrame,settledReturn,'The first rendered checkpoint frame is already settled; it does not interpolate through the intervening wall.');
         await capture(page,'21-checkpoint-return-snap.png');
       }
@@ -1161,6 +1141,7 @@ async function run() {
   assert.ok(Math.abs(afterFork-beforeFork)<1.1,`The route panel does not move touch navigation relative to the scene (${beforeFork}px before, ${afterFork}px after).`);
   assert.equal((await mobile.locator('.play-compass').innerText()).trim(),'→ East · 3,5','Touch movement reaches the floor fork in discrete tiles.');
   assert.ok(await mobile.getByText('North · safer passage',{exact:false}).isVisible());
+  await mobile.getByRole('button',{name:'North · safer'}).tap();
   await mobile.locator('.play-controls [data-motion="turn-left"]').tap();
   await mobile.locator('.play-controls [data-motion="forward"]').tap();
   assert.equal((await mobile.locator('.play-compass').innerText()).trim(),'↑ North · 3,4');

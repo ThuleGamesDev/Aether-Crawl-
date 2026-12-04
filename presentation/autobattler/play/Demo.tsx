@@ -483,7 +483,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     return () => { window.removeEventListener('keydown',listener); window.removeEventListener('keyup',release); window.removeEventListener('blur',releaseAll); };
   });
   useEffect(() => { if (phase !== 'explore') stopHold(); },[phase]);
-  useEffect(() => { window.dispatchEvent(new Event('motm:item-info-close-all')); },[phase]);
+  useEffect(() => { window.dispatchEvent(new Event('motm:item-info-close-all')); },[phase,compactView]);
   useEffect(() => {
     if (phase !== 'loot') return;
     const focusAtSchedule = document.activeElement;

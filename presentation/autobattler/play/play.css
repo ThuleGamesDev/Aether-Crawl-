@@ -517,3 +517,10 @@
   .play04[data-floor-phase="loot"] .play-loot-selected img{width:38px;height:44px;object-fit:contain}
   .play04[data-floor-phase="loot"] .play-loot-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+/* Passive battle details must not intercept compact navigation. */
+@media (orientation:landscape) and (max-height:520px){
+  body:has(.play04[data-floor-phase="battle"]) > .play-item-info-portal.hover-card{pointer-events:none}
+}
+@media (orientation:landscape) and (max-height:360px) and (min-width:700px) and (max-width:1000px){
+  .play04[data-floor-phase="battle"] .play-scene canvas{max-height:30dvh}
+}
