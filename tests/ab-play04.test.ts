@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { applyCommand, createInventoryState } from '../autobattler/inventory';
 import {
-  ahead, chooseFirstRoute, firstRouteStep, charonOffer, charonCheckpoint, collectFloorCache, createFloorProgress, enemyLootOptions, floorEncounters, floorMap, floorStart,
+  ahead, bypassEncounter, canBypassEncounter, chooseFirstRoute, encounterResolved, encounterStartingHp, firstRouteStep, charonOffer, charonCheckpoint, collectFloorCache, createFloorProgress, enemyLootOptions, floorEncounters, floorMap, floorStart,
   createFloorStartBoard, finishFloor, floorStartKits, loseOneThread, markCheckpoint, placeEnemyLoot, resolveEncounterLoot,
-  purchaseCharonOffer, recordEncounterVictory, simulateFloorEncounter, tierLabel,
+  purchaseCharonOffer, recordEncounterDefeat, recordEncounterVictory, sealedForkCells, simulateFloorEncounter, tierLabel,
 } from '../autobattler/run/play04';
 import { maxHp, starter } from '../autobattler/run/play01';
 import { floorContent } from '../autobattler/run/play04';
 import { createHeroProgress } from '../autobattler/run/heroProgression';
+import { makeItemTooltipData } from '../presentation/autobattler/itemTooltipData';
+import { compactItemEffects } from '../presentation/autobattler/play/ItemInfo';
 
 function place(board: typeof starter, definitionId: string, instanceId: string, x: number, y: number, tier = 2) {
   const result = applyCommand(board, { type: 'Place', instance: { instanceId, definitionId, tier }, anchor: { x, y }, rotation: 0 }, floorContent.inventoryRegistry, floorContent.inventoryRules);
@@ -167,6 +169,68 @@ describe('AB-PLAY04 floor', () => {
     expect(finishFloor(progress).complete).toBe(false);
     const guardian = floorEncounters.find(enemy => enemy.id === 'floor-guardian')!;
     expect(finishFloor(recordEncounterVictory(progress, guardian)).complete).toBe(true);
+  });
+
+  it('seals only unused branch entries on the map, never changing collision tiles', () => {
+    expect(sealedForkCells()).toEqual([]);
+    for (const [chosen,closedY] of [['south',4],['north',6]] as const) {
+      expect(sealedForkCells(chosen)).toEqual([{x:3,y:closedY},{x:7,y:closedY}]);
+      const progress = chooseFirstRoute(createFloorProgress(),chosen);
+      for (const x of [3,7]) {
+        expect(floorMap[closedY][x]).toBe(0);
+        expect(firstRouteStep(progress,{x,y:5},{x,y:closedY})).toBe('blocked');
+      }
+    }
+  });
+
+  it('allows a lost ordinary encounter to be bypassed without another Thread, rewards or cache', () => {
+    const south = floorEncounters.find(enemy=>enemy.id==='south-gateward')!;
+    const start = {...chooseFirstRoute(createFloorProgress(),'south'),drachmas:24};
+    const board = createFloorStartBoard('kopis');
+    const battle = simulateFloorEncounter(board,maxHp,south.id);
+    expect(battle.outcome).toMatchObject({type:'victory',winnerId:south.id});
+    expect(bypassEncounter(start,south.id)).toBe(start);
+    expect(recordEncounterDefeat(start,south,{...battle,outcome:{type:'draw'}}).progress).toBe(start);
+    const lost = recordEncounterDefeat(start,south,battle).progress;
+    expect(lost.threads).toBe(4);
+    expect(canBypassEncounter(lost,south.id)).toBe(true);
+    expect(bypassEncounter({...lost,threads:0},south.id).bypassedEncounters).toEqual([]);
+    const passed = bypassEncounter(lost,south.id);
+    expect(passed).toMatchObject({threads:4,drachmas:24,cleared:[],claimedLoot:[],bypassedEncounters:[south.id]});
+    expect(encounterResolved(passed,south.id)).toBe(true);
+    expect(bypassEncounter(passed,south.id)).toBe(passed);
+    expect(recordEncounterVictory(passed,south)).toBe(passed);
+    expect(collectFloorCache(passed,'south-cache')).toBe(passed);
+    expect(resolveEncounterLoot(passed,south.id)).toBe(passed);
+    expect(purchaseCharonOffer(passed,board).ok).toBe(true);
+    expect(finishFloor(passed)).toBe(passed);
+  });
+
+  it('keeps the guardian mandatory and carries wounds into its actual simulation', () => {
+    const guardian = floorEncounters.find(enemy=>enemy.id==='floor-guardian')!;
+    const start = createFloorProgress();
+    const board = createInventoryState();
+    const first = simulateFloorEncounter(board,maxHp,guardian.id);
+    expect(first.outcome).toMatchObject({type:'victory',winnerId:guardian.id});
+    const hp = first.finalStates.find(actor=>actor.combatantId===guardian.id)!.hpMilli;
+    expect(hp).toBeLessThan(guardian.hp);
+    const lost = recordEncounterDefeat(start,guardian,first).progress;
+    expect(encounterStartingHp(guardian,lost)).toBe(Math.max(1000,hp));
+    expect(bypassEncounter(lost,guardian.id)).toBe(lost);
+    expect(finishFloor(lost)).toBe(lost);
+    const rematch = simulateFloorEncounter(board,maxHp,guardian.id,0,'hoplite',createHeroProgress('hoplite'),lost);
+    const guardianHp = (result: typeof first) => result.finalStates.find(actor=>actor.combatantId===guardian.id)!.hpMilli;
+    expect(guardianHp(rematch)).toBeLessThan(guardianHp(first));
+    const weakenedAgain = recordEncounterDefeat(lost,guardian,rematch).progress;
+    expect(encounterStartingHp(guardian,weakenedAgain)).toBeLessThan(encounterStartingHp(guardian,lost));
+  });
+
+  it('shows Thunderstone damage once while preserving its distinct Shock effect', () => {
+    const definition = floorContent.inventoryRegistry.get('thunderstone')!;
+    const tier = floorContent.getBattleItem('thunderstone')!.tiers[0];
+    const tooltip = makeItemTooltipData(definition,tier,0);
+    expect(tooltip.damage).toBe('5');
+    expect(compactItemEffects(tier,tooltip.effects)).toEqual(['+1 shock']);
   });
 
   it('resolves floor battles through the deterministic R2B fixture simulator', () => {

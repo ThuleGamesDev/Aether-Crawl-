@@ -1,0 +1,132 @@
+/* AB-LAPTOP-STAGE · keep the first-person view full-frame beneath the game HUD. */
+@media (min-width:920px) and (min-height:540px) and (pointer:fine){
+  .play04:not([data-floor-phase="hero-select"]){
+    position:relative;display:block;box-sizing:border-box;width:100%;height:100dvh;min-height:0;max-height:100dvh;
+    padding:0;overflow:hidden;isolation:isolate;background:#101511
+  }
+  .play04:not([data-floor-phase="hero-select"]) .play04-header{
+    position:absolute;z-index:20;inset:0 0 auto;box-sizing:border-box;width:100%;max-width:none;min-height:52px;
+    padding:5px clamp(10px,1.3vw,20px);border:0;border-bottom:1px solid #d5b87452;
+    background:linear-gradient(90deg,#0b100de8,#0b100dbc 64%,#0b100d83);backdrop-filter:blur(8px);
+    text-shadow:0 2px 3px #000
+  }
+  .play04:not([data-floor-phase="hero-select"]) .play04-header>div:first-child{min-width:0}
+  .play04:not([data-floor-phase="hero-select"]) .play04-header>div:first-child>small{font-size:9px;letter-spacing:.13em}
+  .play04:not([data-floor-phase="hero-select"]) .play04-header h1{margin:0;font-size:clamp(16px,1.45vw,22px);line-height:1.1}
+  .play04:not([data-floor-phase="hero-select"]) .play04-header>div:first-child p{display:none}
+  .play04:not([data-floor-phase="hero-select"]) .play04-header-actions{gap:8px;flex-wrap:nowrap}
+  .play04:not([data-floor-phase="hero-select"]) .play04-header-actions>button{min-height:38px;padding:5px 10px;white-space:nowrap}
+  .play04:not([data-floor-phase="hero-select"]) .thread-track{gap:3px;padding:5px 8px;background:#111713b8}
+  .play04:not([data-floor-phase="hero-select"]) .play-layout{
+    position:absolute;z-index:1;inset:0;display:block;box-sizing:border-box;width:100%;height:100%;max-width:none;
+    margin:0;padding:0;pointer-events:none
+  }
+  .play04:not([data-floor-phase="hero-select"]) .play-center{position:absolute;inset:0;width:100%;height:100%;min-width:0;pointer-events:none}
+  .play04:not([data-floor-phase="hero-select"]) .play-scene{
+    position:absolute;display:block;inset:0;width:100%;height:100%;box-sizing:border-box;overflow:hidden;border:0;border-radius:0;
+    background:#171914;box-shadow:none
+  }
+  .play04:not([data-floor-phase="hero-select"]) .play-scene canvas{display:block;width:100%;height:100%;max-width:none;max-height:none;margin:0;object-fit:cover;--maze-full-view:1;image-rendering:pixelated;pointer-events:auto}
+  .play04:not([data-floor-phase="hero-select"]) .play-compass{top:64px;left:50%;transform:translateX(-50%);padding:4px 8px;background:#0a100dc9;border:1px solid #d5b87442;font-size:10px;white-space:nowrap}
+  .play04:not([data-floor-phase="hero-select"]) .play-pack,
+  .play04:not([data-floor-phase="hero-select"]) .play-enemy{
+    position:absolute;z-index:14;display:block;box-sizing:border-box;min-width:0;max-height:calc(100dvh - 72px);
+    overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;pointer-events:auto;
+    border:1px solid #bba06a99;border-radius:8px;background:linear-gradient(150deg,#111913e8,#101511d6);
+    box-shadow:0 8px 26px #0009,inset 0 1px #fff1;backdrop-filter:blur(7px)
+  }
+  .play04:not([data-floor-phase="hero-select"]) .play-pack{top:62px;bottom:auto;left:12px;width:min(26vw,320px);padding:clamp(7px,.8vw,11px)}
+  .play04:not([data-floor-phase="hero-select"]) .play-pack .play-portrait{display:inline-block;width:42px;height:42px;vertical-align:middle}
+  .play04:not([data-floor-phase="hero-select"]) .play-pack>h2{display:inline-block;margin:0 0 0 6px;vertical-align:middle;font-size:clamp(15px,1.2vw,18px)}
+  .play04:not([data-floor-phase="hero-select"]) .play-pack .play-hero-stats{display:flex;width:100%;min-height:34px;margin-top:5px;padding:5px 7px;background:#101510d9;border:1px solid #74633f;font-size:12px}
+  .play04:not([data-floor-phase="hero-select"]) .play-pack .play-combat-resources{font-size:10px;margin:5px 0}
+  .play04:not([data-floor-phase="hero-select"]) .play-pack>hr{margin:7px 0;border-color:#93805455}
+  .play04:not([data-floor-phase="hero-select"]) .play-pack>h3{margin:4px 0;font-size:14px}
+  .play04:not([data-floor-phase="hero-select"]) .play-pack .play-board-wrap{width:100%;max-width:none;margin-inline:auto}
+  .play04:not([data-floor-phase="hero-select"]) .play-pack .play-board{width:100%;max-width:none}
+  .play04:not([data-floor-phase="hero-select"]) .play-pack .play-lock{margin:5px 0 0;font-size:10px}
+  .play04:not([data-floor-phase="hero-select"]) .play-enemy{top:62px;right:12px;bottom:auto;width:min(25vw,310px);padding:9px}
+  .play04:not([data-floor-phase="hero-select"]) .play-enemy>.play-resources{display:flex}
+  .play04:not([data-floor-phase="hero-select"]) .play-enemy>.play-resources>span:first-child{display:none}
+  .play04[data-floor-phase="explore"] .play-enemy .play-opponent>:is(.play-board-wrap,h3,.play-enemy-reserve),
+  .play04[data-floor-phase="start-kit"] .play-enemy .play-opponent,
+  .play04[data-floor-phase="shop"] .play-enemy .play-opponent{display:none}
+  .play04:is([data-floor-phase="battle"],[data-floor-phase="battle-problem"]) .play-enemy>:not(.play-opponent){display:none}
+  .play04:is([data-floor-phase="battle"],[data-floor-phase="battle-problem"]) .play-enemy .play-opponent{display:block}
+  .play04:not([data-floor-phase="hero-select"]) .play-enemy .play-opponent>h2{display:flex;align-items:center;gap:6px;margin:2px 0;font-size:clamp(14px,1.15vw,18px)}
+  .play04:not([data-floor-phase="hero-select"]) .play-enemy .play-opponent-art{width:38px;height:38px;object-fit:contain;image-rendering:pixelated}
+  .play04:not([data-floor-phase="hero-select"]) .play-enemy .play-opponent>strong{font-size:12px}
+  .play04:not([data-floor-phase="hero-select"]) .play-enemy .play-opponent>h3{margin:5px 0;font-size:13px}
+  .play04:not([data-floor-phase="hero-select"]) .play-enemy .play-opponent .play-board-wrap{width:100%;max-width:none}
+  .play04:not([data-floor-phase="hero-select"]) .play-enemy .play-opponent .play-board{width:100%;max-width:none}
+  .play04:not([data-floor-phase="hero-select"]) .play-enemy .play-enemy-reserve{margin:5px 0;padding:4px}
+  .play04:not([data-floor-phase="hero-select"]) .play-enemy .play-enemy-reserve>div>div{padding:2px 3px}
+  .play04:not([data-floor-phase="hero-select"]) .play-enemy>hr{margin:8px 0 5px;border-color:#93805455}
+  .play04:not([data-floor-phase="hero-select"]) .play-enemy>h3{margin:3px 0;font-size:14px}
+  .play04:not([data-floor-phase="hero-select"]) .play-map{width:100%;max-width:none;grid-template-columns:repeat(15,minmax(0,1fr));gap:2px}
+  .play04:not([data-floor-phase="hero-select"]) .play-map span{min-width:0;font-size:clamp(7px,.62vw,10px)}
+  .play04:not([data-floor-phase="hero-select"]) .play-map-legend{display:flex;flex-direction:row;flex-wrap:wrap;gap:3px 9px;margin-top:5px;font-size:10px}
+  .play04:not([data-floor-phase="hero-select"]) .play-route-note{margin:5px 0 0!important;padding-top:5px;font-size:10px}
+  .play04:not([data-floor-phase="hero-select"]) .play-controls{position:absolute;z-index:12;left:50%;bottom:9px;display:flex;flex-wrap:nowrap;justify-content:center;gap:5px;width:max-content;max-width:calc(100% - 32px);margin:0;transform:translateX(-50%);pointer-events:auto}
+  .play04:not([data-floor-phase="hero-select"]) .play-controls button{width:44px;height:44px;min-height:44px;border-radius:6px;background:#101713d9;backdrop-filter:blur(5px);font-size:21px}
+  .play04:not([data-floor-phase="hero-select"]) .play-controls .play-interact{width:auto;min-width:112px;padding:5px 10px;font-size:12px}
+  .play04:not([data-floor-phase="hero-select"]) .play-overlay{
+    position:absolute;z-index:13;left:50%;right:auto;bottom:65px;box-sizing:border-box;width:min(560px,46vw);max-width:calc(100% - 40px);
+    max-height:38dvh;overflow:auto;margin:0;padding:10px 12px;transform:translateX(-50%);border:1px solid #c4a668;
+    border-radius:8px;background:linear-gradient(155deg,#151b16ed,#111713e6);box-shadow:0 8px 28px #0009;
+    text-align:center;pointer-events:auto;backdrop-filter:blur(8px)
+  }
+  .play04:not([data-floor-phase="hero-select"]) .play-overlay h2{margin:2px 0 5px;font-size:clamp(16px,1.35vw,20px)}
+  .play04:not([data-floor-phase="hero-select"]) .play-overlay>small{display:block;font-size:9px}
+  .play04:not([data-floor-phase="hero-select"]) .play-overlay p{margin:4px 0;font-size:12px;line-height:1.3}
+  .play04:not([data-floor-phase="hero-select"]) .play-overlay button{min-height:40px;margin:3px;padding:6px 10px}
+  .play04:not([data-floor-phase="hero-select"]) .play-start-kits{gap:5px;margin:5px 0 0}
+  .play04:not([data-floor-phase="hero-select"]) .play-start-kits button{min-width:0;padding:6px;text-align:left}
+  .play04:not([data-floor-phase="hero-select"]) .play-start-kits button strong{font-size:11px}
+  .play04:not([data-floor-phase="hero-select"]) .play-start-kits button span{font-size:10px;line-height:1.25}
+  .play04:not([data-floor-phase="hero-select"]) .play-overlay .play-actions{display:flex;justify-content:center;gap:6px}
+  .play04:not([data-floor-phase="hero-select"]) .play-overlay .play-actions button{flex:1;min-width:0}
+  .play04:not([data-floor-phase="hero-select"]) .play-loot-tray{position:absolute;z-index:15;left:50%;bottom:9px;box-sizing:border-box;width:min(610px,50vw);max-width:calc(100% - 40px);max-height:52dvh;overflow:auto;margin:0;transform:translateX(-50%);pointer-events:auto;background:#111914ed;backdrop-filter:blur(8px)}
+  .play04[data-floor-phase="loot"] .play-controls{display:none}
+  .play04:not([data-floor-phase="hero-select"]) .play-status{position:absolute;z-index:11;left:50%;bottom:65px;max-width:min(520px,46vw);margin:0;transform:translateX(-50%);padding:4px 7px;border:1px solid #b3996755;background:#101713d9;text-align:center;pointer-events:none}
+  .play04:not([data-floor-phase="hero-select"]):has(.play-overlay) .play-status{top:100px;bottom:auto}
+  .play04:not([data-floor-phase="hero-select"]) .play-status:empty{display:none}
+  .play04:not([data-floor-phase="hero-select"]) .play-cues{top:64px;right:auto;left:50%;max-width:42%;transform:translateX(-50%)}
+  .play04[data-floor-phase="battle"] .play-controls{display:none}
+  .play04[data-floor-phase="start-kit"] .play-overlay{bottom:12px;max-height:44dvh}
+  .play04[data-floor-phase="battle"] .play-overlay{bottom:12px;max-height:30dvh;width:min(430px,38vw)}
+  .play04[data-floor-phase="loot"] .play-layout{display:block}
+  .play04[data-floor-phase="loot"] .play-center{display:block}
+  .play04[data-floor-phase="loot"] .play-pack{display:block;top:62px;bottom:auto}
+  .play04[data-floor-phase="loot"] .play-enemy{display:none}
+  .play04[data-floor-phase="loot"] .play-pack .play-board{width:100%;max-width:none}
+  .play04[data-floor-phase="loot"] .play-pack .play-board-wrap{width:100%;max-width:none}
+  .play04[data-floor-phase="loot"] .play-pack .play-portrait{display:inline-block;width:36px;height:36px}
+  .play04[data-floor-phase="loot"] .play-pack hr{display:block}
+  .play04[data-floor-phase="loot"] .play-loot-options{max-height:26dvh;overflow:auto}
+  .play04[data-floor-phase="loot"] .play-loot-tray .play-item-info-trigger{display:none}
+  .play04[data-floor-phase="hero-select"]{overflow:hidden}
+}
+
+/* On laptops, the visible action and hover/focus tooltip is enough; keep touch-only inspection controls. */
+@media (hover:hover) and (pointer:fine){
+  .play-item-info-trigger,.play-board-info-trigger,.play-board-touch-info-list{display:none!important}
+  .play-item-peek{display:inline-grid;grid-template-columns:minmax(0,1fr);align-items:stretch;gap:0}
+  .play-loot-options .play-item-peek,.play-staging-peek,.play-charon-peek{display:inline-grid;grid-template-columns:minmax(0,1fr);gap:0}
+  .play-item-info{width:min(285px,calc(100vw - 24px));grid-template-columns:48px minmax(0,1fr);gap:7px;padding:8px 9px;border-radius:7px;border-top:3px solid #c1a568;background:linear-gradient(145deg,#182019fa,#0e130ffa);box-shadow:0 10px 32px #000d;font:12px/1.3 ui-sans-serif,system-ui,sans-serif}
+  .play-item-info>img,.play-item-info-sigil{width:46px;height:54px;padding:3px;box-sizing:border-box;border:1px solid #82724c66;border-radius:4px;background:#0b100dbb}
+  .play-item-info header strong{font-size:14px;letter-spacing:.01em}
+  .play-item-info header button{min-width:26px;min-height:26px;border-radius:50%;background:#242b24;border-color:#756644;font-size:16px}
+  .play-item-info-meta{gap:4px;margin:3px 0 5px;font-size:9px}
+  .play-item-info-meta span{padding:2px 5px;border-radius:3px;background:#0c120ed9}
+  .play-item-info-meta span:first-child{border-color:#b99a5c;color:#f1d591}
+  .play-item-info dl{gap:4px;margin:0 0 4px}
+  .play-item-info dl div{min-width:42px;padding:3px 5px;border-radius:3px;background:#222a22;border-color:#554d38}
+  .play-item-info dt{font-size:8px;letter-spacing:.05em;text-transform:uppercase}
+  .play-item-info dd{font-size:11px}
+  .play-item-info ul{margin:3px 0 0;padding-left:13px;font-size:10px;color:#eddfbc}
+  .play-item-info li+li{margin-top:2px}
+  .play-item-info-trigger{display:none!important}
+}
+
+.play04 .play-map .map-portcullis {background:#30261b;color:#ffd378;box-shadow:inset 0 0 0 1px #b2834b}

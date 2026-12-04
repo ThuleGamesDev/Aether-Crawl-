@@ -83,6 +83,10 @@ async function enterDemo(page,kit='kopis',choiceScreenshot) {
   if(choiceScreenshot){
     await page.locator('.play-scene canvas').waitFor({state:'visible'});
     await page.waitForFunction(()=>Object.values(window.__abPlay04DrawSources??{}).some(entry=>entry.calls>0),null,{timeout:10_000});
+    const stage=await page.evaluate(()=>{const rect=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height}};const root=document.querySelector('.play04');return {viewport:{width:innerWidth,height:innerHeight},root:rect('.play04'),scene:rect('.play-scene'),canvas:rect('.play-scene canvas'),pack:rect('.play-pack'),map:rect('.play-map'),scroll:[root.scrollWidth,root.scrollHeight,document.documentElement.scrollWidth,document.documentElement.scrollHeight]}});
+    assert.deepEqual(stage.scroll,[stage.viewport.width,stage.viewport.height,stage.viewport.width,stage.viewport.height],`The selected-kit screen fits the laptop viewport without scrolling: ${JSON.stringify(stage)}`);
+    assert.deepEqual(stage.canvas,stage.scene,'The first-person canvas fills the entire scene instead of shrinking into an aspect-ratio letterbox.');
+    assert.ok(stage.pack.left<stage.scene.left+stage.scene.width*.3&&stage.map.left>stage.scene.left+stage.scene.width*.7,'The kit screen keeps the pack on the left and the map on the right, over the world image.');
     await capture(page,choiceScreenshot);
   }
   await page.locator(`.play-start-kits button[data-start-kit="${kit}"]`).click();
@@ -98,9 +102,16 @@ async function verifyWorldTexturesAndItem(page) {
     const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
     const colors=new Set(); let nonBlack=0;
     for(let i=0;i<pixels.length;i+=28){colors.add(`${pixels[i]}:${pixels[i+1]}:${pixels[i+2]}`);if(pixels[i]+pixels[i+1]+pixels[i+2]>12)nonBlack++;}
-    return {width:canvas.width,height:canvas.height,colors:colors.size,nonBlack,drawSources:window.__abPlay04DrawSources};
+    const box=canvas.getBoundingClientRect();
+    const fullStage=getComputedStyle(canvas).getPropertyValue('--maze-full-view').trim()==='1';
+    return {width:canvas.width,height:canvas.height,viewAspect:box.width/box.height,fullStage,colors:colors.size,nonBlack,drawSources:window.__abPlay04DrawSources};
   });
-  assert.deepEqual([render.width,render.height],[560,360],'The world canvas is at the expected production dimensions.');
+  assert.equal(render.height,360,'Production keeps the pixel-rendering height.');
+  if(render.fullStage){
+    assert.ok(Math.abs(render.width/render.height-render.viewAspect)<0.004,'The full stage renders at viewport aspect without stretching its source.');
+  }else{
+    assert.equal(render.width,560,'Compact rendering keeps its intrinsic 560px width.');
+  }
   assert.ok(render.colors>100 && render.nonBlack>1000,'The world canvas must contain visible rendered texture detail.');
   for(const [filename,target] of [['minoan_wall_a.png','world'],['minoan_wall_b.png','world'],['minoan_floor.png','offscreen'],['minoan_ceiling.png','offscreen']]){
     const entry=Object.entries(render.drawSources).find(([source])=>new URL(source).pathname.endsWith(filename));
@@ -253,9 +264,11 @@ async function collectLoot(page,itemName,rotation=0) {
   await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:30_000});
   const tray=page.locator('.play-loot-tray');
   await tray.waitFor({state:'visible'});
-  assert.equal(await page.locator('.play-scene .play-overlay').count(),0,'Loot must stay outside the dungeon image instead of covering it.');
-  const layout=await page.evaluate(()=>({trayTop:document.querySelector('.play-loot-tray').getBoundingClientRect().top,sceneBottom:document.querySelector('.play-scene').getBoundingClientRect().bottom}));
-  assert.ok(layout.trayTop>=layout.sceneBottom-1,'The loot tray sits below the world canvas.');
+  assert.equal(await page.locator('.play-scene .play-overlay').count(),0,'Loot is its own tray, not a blocking encounter modal.');
+  const layout=await page.evaluate(()=>{const t=document.querySelector('.play-loot-tray').getBoundingClientRect(),s=document.querySelector('.play-scene').getBoundingClientRect();return {trayTop:t.top,trayBottom:t.bottom,sceneBottom:s.bottom,sceneHeight:s.height,height:innerHeight,fullStage:getComputedStyle(document.querySelector('canvas')).getPropertyValue('--maze-full-view').trim()==='1'};});
+  assert.ok(layout.trayTop>=0&&layout.trayBottom<=layout.height+1,'The loot tray fits in the viewport.');
+  if(layout.fullStage)assert.ok(layout.trayTop>layout.sceneHeight/2&&layout.trayBottom<=layout.sceneBottom,'Desktop loot sits over the lower half of the full world view.');
+  else assert.ok(layout.trayTop>=layout.sceneBottom-1,'Compact loot keeps its separate pane.');
   await assertHeroFullHp(page,'A floor victory immediately restores full HP.');
   const specs={
     'Bronze Xiphos':{source:'north-raider-reserve-1',id:'north-xiphos',encounter:'north-raider',cell:'2,0',cells:3},
@@ -370,19 +383,21 @@ async function collectLoot(page,itemName,rotation=0) {
     assert.equal(await page.locator(`.play-pack .play-board button[data-item-id="${spec.id}"]`).count(),0,'Escape inserts no loot instance.');
     await option.click();
     await tray.getByRole('heading',{name:'Place item'}).waitFor({state:'visible'});
-    const lootInfoTrigger=tray.getByRole('button',{name:'Item details: Bronze Xiphos'});
+    const lootInfoTrigger=tray.locator('.play-loot-selected-peek');
+    assert.equal(await tray.locator('.play-item-info-trigger:visible').count(),0,'Laptop loot uses a focusable item card instead of an i button.');
     await lootInfoTrigger.focus();
-    assert.deepEqual(await lootInfoTrigger.evaluate(trigger=>({focused:document.activeElement===trigger,expanded:trigger.getAttribute('aria-expanded')})),{focused:true,expanded:'true'},'Keyboard focus on the selected loot info control opens its card without selecting or committing loot.');
+    assert.ok(await lootInfoTrigger.evaluate(trigger=>document.activeElement===trigger),'Keyboard focus on the selected item opens details without committing loot.');
     const lootInfoCard=page.locator('body > .play-item-info-portal').filter({hasText:'Bronze Xiphos'});
     await lootInfoCard.waitFor({state:'visible',timeout:3_000});
     assert.ok(await lootInfoCard.getByText('Damage',{exact:true}).count(),'Keyboard focus opens loot item stats without committing the loot choice.');
+    assert.doesNotMatch(await lootInfoCard.innerText(),/cells|\d+×\d+/i,'The compact tooltip shows neither raw cell geometry nor a redundant footprint label.');
     const focusedLootBounds=await lootInfoCard.boundingBox();
     assert.ok(focusedLootBounds&&focusedLootBounds.x>=0&&focusedLootBounds.y>=0&&focusedLootBounds.x+focusedLootBounds.width<=1560&&focusedLootBounds.y+focusedLootBounds.height<=980,'Keyboard-opened loot details are positioned inside the desktop viewport.');
     await capture(page,'23b-loot-item-tooltip.png');
     await lootInfoCard.getByRole('button',{name:/Close Bronze Xiphos details/}).focus();
     await page.keyboard.press('Enter');
     await lootInfoCard.waitFor({state:'hidden'});
-    const returnedFocus=await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Item details: Bronze Xiphos',null,{timeout:3_000}).then(()=>true).catch(()=>false);
+    const returnedFocus=await page.waitForFunction(()=>document.activeElement?.matches('.play-loot-selected-peek'),null,{timeout:3_000}).then(()=>true).catch(()=>false);
     assert.ok(returnedFocus,`Closing the keyboard-opened card returns focus to its opener, got ${JSON.stringify(await page.evaluate(()=>({tag:document.activeElement?.tagName,label:document.activeElement?.getAttribute('aria-label'),text:document.activeElement?.textContent?.trim(),portal:document.querySelector('body > .play-item-info-portal')?.getAttribute('aria-label')})))}.`);
     assert.equal(await page.locator('body > .play-item-info-portal').count(),0,'Closing a keyboard-opened card returns focus without reopening or leaving a stale card.');
     await page.locator('.play-pack .play-board button[data-cell="5,4"]').click();
@@ -519,8 +534,8 @@ async function fightAndLoot(page,itemName,screenshotName,terminalResolution='com
   await page.setViewportSize({width:1920,height:1080});
   const desktopPanel=await page.evaluate(()=>{const c=document.querySelector('.play-scene canvas').getBoundingClientRect(),p=document.querySelector('.play-overlay').getBoundingClientRect(),s=document.querySelector('.play-scene').getBoundingClientRect(),l=document.querySelector('.play-layout').getBoundingClientRect();return {panelTop:p.top,canvasBottom:c.bottom,sceneWidth:s.width,layoutWidth:l.width,scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth};});
   assert.equal(desktopPanel.scrollWidth,desktopPanel.clientWidth,'Encounter layout fits 1920px without horizontal overflow.');
-  assert.ok(desktopPanel.panelTop>=desktopPanel.canvasBottom-1,'Fight panel is below the rendered world at desktop size.');
-  assert.ok(desktopPanel.sceneWidth/desktopPanel.layoutWidth>0.4,'The world keeps approximately 48% of the desktop width.');
+  assert.ok(desktopPanel.panelTop<desktopPanel.canvasBottom-1,'The encounter action is layered over the world rather than pushing or shrinking it.');
+  assert.ok(Math.abs(desktopPanel.sceneWidth/desktopPanel.layoutWidth-1)<0.01,'The first-person scene spans the full desktop width.');
   await page.setViewportSize({width:390,height:844});
   const phonePanel=await page.evaluate(()=>{const c=document.querySelector('.play-scene canvas').getBoundingClientRect(),p=document.querySelector('.play-overlay').getBoundingClientRect();return {panelTop:p.top,canvasBottom:c.bottom,scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth};});
   assert.equal(phonePanel.scrollWidth,phonePanel.clientWidth,'Encounter layout fits 390px without horizontal overflow.');
@@ -672,6 +687,7 @@ async function fightAndLoot(page,itemName,screenshotName,terminalResolution='com
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'After loot resolves, a cleared encounter is not shown as the next opponent.');
 }
 async function southFirstRun(page) {
+  await page.setViewportSize({width:1150,height:650});
   await enterDemo(page,'aspis','00-start-kit-choice.png');
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').count(),0,'The entrance has no opponent in reach.');
   assert.equal(await page.locator('.play04').getAttribute('data-cleared'),'','A fresh South run starts with no cleared North encounter.');
@@ -898,17 +914,17 @@ async function makeSafeRoute(page,photos=true) {
   await page.getByRole('heading',{name:/Charon ·/}).waitFor({state:'visible'});
   for(const [width,height] of [[1440,900],[1200,700],[1280,720],[1199,700],[1024,768],[1000,521]]) {
     await page.setViewportSize({width,height});
-    const state=await page.evaluate(()=>{const root=document.querySelector('.play04');const controls=[...document.querySelectorAll('.play-charon-offer-page button,.play-charon-nav button')];return {scroll:[root.scrollHeight,root.clientHeight,root.scrollWidth,root.clientWidth,root.scrollTop],controls:controls.map(e=>{const r=e.getBoundingClientRect();return {text:e.textContent,rect:r.toJSON(),hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}}).filter(e=>e.rect.width>0&&e.rect.height>0)}});
+    const state=await page.evaluate(()=>{const root=document.querySelector('.play04');const controls=[...document.querySelectorAll('.play-charon-offer-page button:not(.play-item-info-trigger),.play-charon-nav button')];return {scroll:[root.scrollHeight,root.clientHeight,root.scrollWidth,root.clientWidth,root.scrollTop],controls:controls.map(e=>{const r=e.getBoundingClientRect();return {text:e.textContent,rect:r.toJSON(),hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}}).filter(e=>e.rect.width>0&&e.rect.height>0)}});
     assert.deepEqual(state.scroll,[height,height,width,width,0],`Shop does not scroll at ${width}: ${JSON.stringify(state)}`);
-    assert.equal(state.controls.length,width>=1200&&height>=700?7:5);
+    assert.equal(state.controls.length,4,'The visible shop presents offers and navigation, not redundant details buttons.');
     for(const c of state.controls)assert.ok(c.rect.width>0&&c.rect.height>0&&c.rect.left>=0&&c.rect.right<=width&&c.rect.top>=0&&c.rect.bottom<=height&&c.hit,`Shop control reachable: ${JSON.stringify(c)}`);
     await page.getByRole('heading',{name:/Charon ·/}).evaluate(e=>{e.tabIndex=-1;e.focus({preventScroll:true})});
-    await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] .play-item-info-trigger').focus();
+    await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] button:not(.play-item-info-trigger)').focus();
     await page.locator('body > .play-item-info-portal').waitFor({state:'visible'});
-    const clear=await page.evaluate(()=>[...document.querySelectorAll('.play-charon-offer-page button,.play-charon-nav button')].filter(e=>e.getBoundingClientRect().width>0).every(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}));
+    const clear=await page.evaluate(()=>[...document.querySelectorAll('.play-charon-offer-page button:not(.play-item-info-trigger),.play-charon-nav button')].filter(e=>e.getBoundingClientRect().width>0).every(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}));
     assert.ok(clear,`Tooltip must not cover shop controls at ${width}`);
     await page.keyboard.press('Escape');await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});
-    const infoTrigger=page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] .play-item-info-trigger');
+    const infoTrigger=page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] button:not(.play-item-info-trigger)');
     assert.ok(await infoTrigger.evaluate(el=>document.activeElement===el),'Escape returns focus to the trigger.');
     await page.getByRole('heading',{name:/Charon ·/}).evaluate(e=>e.focus({preventScroll:true}));
     await infoTrigger.focus();
@@ -920,10 +936,12 @@ async function makeSafeRoute(page,photos=true) {
   await page.setViewportSize({width:1560,height:980});
   assert.equal(await page.locator('.play-charon-offer-page:visible').count(),3,'Desktop shows all three offers together.');
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'26');
-  await page.getByRole('button',{name:'Item details: Bronze Aspis'}).click();
+  const charonAspisAction=page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] button:not(.play-item-info-trigger)');
+  await page.getByRole('heading',{name:/Charon ·/}).evaluate(e=>e.focus({preventScroll:true}));
+  await charonAspisAction.focus();
   await page.locator('body > .play-item-info-portal').filter({hasText:'Bronze Aspis'}).waitFor({state:'visible'});
   assert.ok(await page.locator('body > .play-item-info-portal').getByText('Cooldown',{exact:true}).count(),'Charon offer details show the registered cooldown.');
-  assert.match(await page.locator('body > .play-item-info-portal').innerText(),/Grant 10(?:\.0)? armor/,'Aspis effects show the actual Tier II guard value.');
+  assert.match(await page.locator('body > .play-item-info-portal').innerText(),/\+10(?:\.0)? armor/,'Aspis effects show the actual Tier II guard value in compact form.');
   const charonCardBounds=await page.locator('body > .play-item-info-portal').boundingBox();
   assert.ok(charonCardBounds&&charonCardBounds.y>=0&&charonCardBounds.y+charonCardBounds.height<=980,'Charon item details fit within the desktop viewport.');
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'26','Opening offer details does not purchase or debit currency.');
@@ -933,6 +951,17 @@ async function makeSafeRoute(page,photos=true) {
   await page.mouse.move(4,4);
   await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] .play-charon-peek').hover();
   await page.locator('body > .play-item-info-portal').waitFor({state:'visible'});
+  const disabledOffer=page.locator('.play-charon-offer-page button:disabled:not(.play-item-info-trigger)').first();
+  if(await disabledOffer.count()){
+    await page.mouse.move(4,4);
+    await disabledOffer.hover();
+    const disabledCard=page.locator('body > .play-item-info-portal');
+    await disabledCard.waitFor({state:'visible'});
+    assert.match(await disabledCard.getAttribute('aria-label')||'',/item details$/,'Unaffordable or sold offers still reveal their item details on hover.');
+    assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'26','Inspecting a disabled offer never purchases or spends currency.');
+    await page.mouse.move(4,4);
+    await disabledCard.waitFor({state:'hidden'});
+  }
   await page.getByRole('heading',{name:/Charon ·/}).hover();
   await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});
   await capture(page,'03-charon-fixed-offer.png');
@@ -1170,11 +1199,11 @@ async function run() {
   await enterDemo(page,'kopis');
   await page.locator('.play-scene canvas').waitFor({state:'visible'});
   await page.setViewportSize({width:1920,height:1080});
-  const desktopLayout=await page.evaluate(()=>{const box=s=>{const r=document.querySelector(s).getBoundingClientRect();return {x:r.x,width:r.width,height:r.height,top:r.top,bottom:r.bottom};};const scene=box('.play-scene'),canvas=box('.play-scene canvas'),pack=box('.play-pack'),enemy=box('.play-enemy'),layout=box('.play-layout'),c=document.querySelector('.play-scene canvas');return {width:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,scene,canvas,pack,enemy,layout,naturalRatio:c.width/c.height,renderRatio:canvas.width/canvas.height};});
+  const desktopLayout=await page.evaluate(()=>{const box=s=>{const r=document.querySelector(s).getBoundingClientRect();return {x:r.x,width:r.width,height:r.height,top:r.top,bottom:r.bottom};};const scene=box('.play-scene'),canvas=box('.play-scene canvas'),pack=box('.play-pack'),enemy=box('.play-enemy'),layout=box('.play-layout');return {width:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,viewportWidth:innerWidth,viewportHeight:innerHeight,scene,canvas,pack,enemy,layout};});
   assert.equal(desktopLayout.width,desktopLayout.client,'1920px layout has no horizontal overflow.');
-  assert.ok(desktopLayout.pack.x < desktopLayout.scene.x && desktopLayout.enemy.x > desktopLayout.scene.x,'Desktop uses the three-column pack/world/enemy layout.');
-  assert.ok(desktopLayout.scene.width/desktopLayout.layout.width>0.4,'The central scene receives about half of the desktop layout width.');
-  assert.ok(Math.abs(desktopLayout.renderRatio-desktopLayout.naturalRatio)<0.01,'World canvas keeps its intrinsic aspect ratio.');
+  assert.ok(desktopLayout.scene.x===0&&desktopLayout.scene.width>=desktopLayout.viewportWidth-1&&desktopLayout.scene.height>=desktopLayout.viewportHeight-1,'Desktop world is the full-screen background layer.');
+  assert.ok(desktopLayout.pack.x>desktopLayout.scene.x&&desktopLayout.enemy.x>desktopLayout.pack.x&&desktopLayout.pack.x+desktopLayout.pack.width<desktopLayout.enemy.x,'Inventory and map sit above the scene on opposite sides.');
+  assert.ok(Math.abs(desktopLayout.canvas.width-desktopLayout.viewportWidth)<1&&Math.abs(desktopLayout.canvas.height-desktopLayout.viewportHeight)<1,'Canvas fills the viewport without centered letterboxing.');
   await page.setViewportSize({width:390,height:844});
   const phoneLayout=await page.evaluate(()=>({width:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,scene:document.querySelector('.play-scene').getBoundingClientRect().toJSON(),canvas:document.querySelector('.play-scene canvas').getBoundingClientRect().toJSON(),pack:document.querySelector('.play-pack').getBoundingClientRect().toJSON(),enemy:document.querySelector('.play-enemy').getBoundingClientRect().toJSON()}));
   assert.equal(phoneLayout.width,phoneLayout.client,'390px layout has no horizontal overflow.');

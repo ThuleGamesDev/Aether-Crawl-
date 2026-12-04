@@ -16,6 +16,8 @@ export function drawRaycastWalls(args: {
   wallImages?: readonly HTMLImageElement[];
   doorImage: HTMLImageElement;
   exitImage: HTMLImageElement;
+  lockedGateInset?: number;
+  warmLights?: readonly { x: number; y: number; radius: number; intensity: number }[];
 }): Float32Array {
   const { context, width, height, map, positionX, positionY, directionX, directionY, planeX, planeY, wallImage, doorImage, exitImage } = args;
   const wallImages = args.wallImages?.length ? args.wallImages : [wallImage];
@@ -52,6 +54,7 @@ export function drawRaycastWalls(args: {
     let hit = false;
     let side = 0;
     let tileType = TileType.EMPTY;
+    let gateDistance: number | undefined;
     for (let distance = 0; distance < VIEW_DISTANCE * 2 && !hit; distance += 1) {
       if (sideDistanceX < sideDistanceY) {
         sideDistanceX += deltaX;
@@ -65,15 +68,25 @@ export function drawRaycastWalls(args: {
       if (mapX < 0 || mapX >= (map[mapY]?.length ?? 0) || mapY < 0 || mapY >= map.length) {
         hit = true;
       } else if (map[mapY]?.[mapX] !== TileType.EMPTY) {
+        const candidate = map[mapY][mapX];
+        if (candidate === TileType.LOCKED && args.lockedGateInset !== undefined) {
+          // A portcullis is a recessed plane across the passage, not a solid block.
+          const z = (mapY + (stepY > 0 ? args.lockedGateInset : 1-args.lockedGateInset) - positionY) / rayDirectionY;
+          const gateX = positionX + z * rayDirectionX;
+          if (!(z > 0 && gateX >= mapX && gateX < mapX+1)) continue;
+          gateDistance = z;
+          side = 1;
+        }
         hit = true;
-        tileType = map[mapY][mapX];
+        tileType = candidate;
       }
     }
     if (!hit) continue;
 
-    const wallDistance = side === 0
+    const surfaceDistance = side === 0
       ? (mapX - positionX + (1 - stepX) / 2) / rayDirectionX
       : (mapY - positionY + (1 - stepY) / 2) / rayDirectionY;
+    const wallDistance = gateDistance ?? surfaceDistance;
     for (let offset = 0; offset < 2 && screenX + offset < width; offset += 1) zBuffer[screenX + offset] = wallDistance;
 
     const lineHeight = Math.floor(height / Math.max(0.05, wallDistance));
@@ -112,6 +125,24 @@ export function drawRaycastWalls(args: {
     const light = Math.max(0.12, (side === 1 ? 0.72 : 0.93) / (1 + wallDistance * 0.16));
     context.fillStyle = `rgba(0,7,6,${1 - light})`;
     context.fillRect(screenX, drawStart, 2, lineHeight);
+
+    if (args.warmLights?.length) {
+      const hitX = positionX + wallDistance * rayDirectionX;
+      const hitY = positionY + wallDistance * rayDirectionY;
+      let strength = 0;
+      for (const source of args.warmLights) {
+        const d2 = (source.x-hitX)**2 + (source.y-hitY)**2;
+        const falloff = Math.max(0,1 - d2 / (source.radius * source.radius));
+        strength = Math.max(strength,falloff * falloff * source.intensity);
+      }
+      if (strength > 0) {
+        context.save();
+        context.globalCompositeOperation = 'screen';
+        context.fillStyle = `rgba(255,142,55,${Math.min(0.55,strength).toFixed(3)})`;
+        context.fillRect(screenX,drawStart,2,lineHeight);
+        context.restore();
+      }
+    }
   }
 
   return zBuffer;

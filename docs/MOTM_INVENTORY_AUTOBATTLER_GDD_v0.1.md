@@ -176,7 +176,7 @@ Spätere Klassenkandidaten: Geomancer, Tidecaller, Druid, Shadebinder, Oracle, M
 
 ### UX acceptance
 
-Drag & drop mit Ghost Preview, gültig/ungültig eindeutig markiert; Rotate-Taste und Touch-Button; im Tooltip Shape, Rarity, Tier, Affinities, Stats, Cooldown, Conditions, Effects und passende Rezept-Hinweise. Beim Hover werden Marker, betroffene Items und konkrete aktive/inaktive Bonuswerte angezeigt. Nicht nur Farben zur Unterscheidung verwenden. Keine Auswahl mit versteckten Konsequenzen. Undo für lokale Arrange-Aktionen ist erwünscht, nicht für Käufe, Kämpfe oder verbrauchte Zutaten.
+Drag & drop mit Ghost Preview, gültig/ungültig eindeutig markiert; Rotate-Taste und Touch-Button; im Spiel-Tooltip Rarität, Tier, relevante Werte, Cooldown und entscheidende Effekte ohne Dopplung. Die Fläche sieht man im Raster, nicht als Text wie „2 cells · 1×2“. Erweiterte Affinitäts-, Regel- und Rezeptdetails gehören in die ausführliche Ansicht. Beim Hover werden Marker, betroffene Items und konkrete aktive/inaktive Bonuswerte angezeigt. Nicht nur Farben zur Unterscheidung verwenden. Keine Auswahl mit versteckten Konsequenzen. Undo für lokale Arrange-Aktionen ist erwünscht, nicht für Käufe, Kämpfe oder verbrauchte Zutaten.
 
 ## 6. Item data model
 
@@ -340,7 +340,7 @@ Das frühere Living-Labyrinth-System bleibt als thematische und technische Basis
 | Pact of Hades | Better Spirit offerings | More Echo encounters |
 | Gift of Hephaestus | Cheaper crafting | More armored enemies |
 
-Ariadne's Thread: begrenzte Charges, sichtbare vorbereitete Anchors, sichere Reveal/Seal-Operationen mit Reachability-Checks. Nicht notwendig für AB-R1. Maze Chronicle dokumentiert Wahl, entdeckte Rezepte und Synergien. Ausgewählte Einflüsse wirken nachvollziehbar auf spätere Biome und Begegnungen; kein automatischer Hard Counter gegen den besten Spielerstat.
+Ariadne's Thread: begrenzte Charges, sichtbare vorbereitete Anchors, sichere Reveal/Seal-Operationen mit Reachability-Checks. In der Expedition kostet eine echte Niederlage einen Knoten; der Rückkehrpunkt liegt vor der Begegnung. Mit Restfaden darf man einen bereits verlorenen normalen Kampf ohne zusätzlichen Knoten oder Siegprämie umgehen. Ein Wächter bleibt für den Ausgang verpflichtend und behält im Rückkampf seine niedrigsten verbliebenen Lebenspunkte, mindestens 1 LP; technische Abbrüche ändern keine Run-Daten. Nicht notwendig für AB-R1. Maze Chronicle dokumentiert Wahl, entdeckte Rezepte und Synergien. Ausgewählte Einflüsse wirken nachvollziehbar auf spätere Biome und Begegnungen; kein automatischer Hard Counter gegen den besten Spielerstat.
 
 ## 10. Asynchronous PvP — Echoes of the Fallen
 

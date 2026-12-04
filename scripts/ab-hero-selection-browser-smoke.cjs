@@ -52,11 +52,15 @@ async function viewportMatrix(browser){
     const controls=page.locator('.play-hero-choice button[data-hero-choice]');
     assert.equal(await controls.count(),3);
     for(let i=0;i<3;i++)await inViewportAndHit(page,controls.nth(i),`${width}×${height} hero ${i+1}`);
-    const infoButtons=page.locator('.play-hero-starter-peek .play-item-info-trigger');
-    for(let i=0;i<await infoButtons.count();i++)await inViewportAndHit(page,infoButtons.nth(i),`${width}×${height} starter-item info ${i+1}`);
-    const kopisInfo=page.locator('[data-hero-choice-card="hoplite"] .play-item-info-trigger');
-    await inViewportAndHit(page,kopisInfo,`${width}×${height} starter item details`);
-    if(await page.evaluate(()=>navigator.maxTouchPoints>0))await kopisInfo.tap();else await page.locator('[data-start-hero-item="bronze_kopis"]').first().hover();
+    const infoButtons=page.locator('.play-hero-starter-peek .play-item-info-trigger:visible');
+    if(await page.evaluate(()=>navigator.maxTouchPoints>0)){
+      for(let i=0;i<await infoButtons.count();i++)await inViewportAndHit(page,infoButtons.nth(i),`${width}×${height} starter-item info ${i+1}`);
+      const kopisInfo=page.locator('[data-hero-choice-card="hoplite"] .play-item-info-trigger');
+      await tap(page,kopisInfo,`${width}×${height} starter item details`);
+    }else{
+      assert.equal(await infoButtons.count(),0,'Laptop cards do not need a separate info button.');
+      await page.locator('[data-start-hero-item="bronze_kopis"]').first().hover();
+    }
     const details=page.locator('body > .play-item-info-portal');await details.waitFor({state:'visible'});
     assert.match(await details.innerText(),/Cooldown/i,'Starter details expose the registered timer data.');
     assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'hero-select','Inspecting starter gear does not select a hero.');

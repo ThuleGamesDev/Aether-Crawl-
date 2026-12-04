@@ -47,7 +47,7 @@ export function planeRow(width: number, height: number, row: number, transform: 
 }
 
 export function drawPerspectivePlanes(context: CanvasRenderingContext2D, width: number, height: number,
-  ceiling: HTMLImageElement, floor: HTMLImageElement, transform: PlayerTransform): void {
+  ceiling: HTMLImageElement, floor: HTMLImageElement, transform: PlayerTransform, fov = 0.6): void {
   const scale = Math.min(0.5, 480 / width, 360 / height);
   const w = Math.max(1, Math.round(width * scale)), h = Math.max(2, Math.round(height * scale));
   let surface = surfaces.get(context);
@@ -59,7 +59,7 @@ export function drawPerspectivePlanes(context: CanvasRenderingContext2D, width: 
   const ground = texturePixels(floor), roof = texturePixels(ceiling), pixels = surface.image.data;
   for (let row = 0; row < h; row++) {
     const ceilingRow = row < h / 2, texture = ceilingRow ? roof : ground;
-    const ray = planeRow(w, h, row, transform);
+    const ray = planeRow(w, h, row, transform, fov);
     const light = (ceilingRow ? 0.38 : 0.9) / (1 + ray.distance * 0.28);
     let x = ray.x, y = ray.y;
     for (let column = 0; column < w; column++) {

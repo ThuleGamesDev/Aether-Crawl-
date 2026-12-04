@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ahead, charonOffers, chooseFirstRoute, firstRouteStep, collectFloorCache, createFloorProgress, createFloorStartBoard, enemyLootOptions, finishFloor, floorActors,
-  createHeroStartBoard, expeditionHeroes, floorContent, floorEncounters, floorMap, floorStart, getHeroStartKits, initialFloorBoard, loseOneThread, markCheckpoint,
-  placeEnemyLoot, purchaseCharonOffer, recordEncounterVictory, resolveEncounterLoot, simulateFloorEncounter, tierLabel, type ExpeditionHeroId, type FloorProgress,
+  ahead, bypassEncounter, canBypassEncounter, charonOffers, chooseFirstRoute, encounterResolved, encounterStartingHp, firstRouteStep, collectFloorCache, createFloorProgress, createFloorStartBoard, enemyLootOptions, finishFloor, floorActors,
+  createHeroStartBoard, expeditionHeroes, floorContent, floorEncounters, floorMap, floorStart, getHeroStartKits, initialFloorBoard, markCheckpoint,
+  placeEnemyLoot, purchaseCharonOffer, recordEncounterDefeat, recordEncounterVictory, resolveEncounterLoot, sealedForkCells, simulateFloorEncounter, tierLabel, type ExpeditionHeroId, type FloorProgress,
 } from '../../../autobattler/run/play04';
 import { applyCommand, type Cell, type InventoryCommand, type Rotation } from '../../../autobattler/inventory';
 import type { BattleEvent, BattleResult } from '../../../autobattler/combat';
@@ -21,6 +21,7 @@ import { getEnemyVisualPath } from '../../../data/assetRegistry';
 import './expedition-ui-art.css';
 import { awardResolvedBattleXp, createHeroProgress, deriveExpeditionStats, expeditionMaxHpMilli, HERO_PROGRESSION_TUNING, xpRequiredForNextLevel, type HeroProgress } from '../../../autobattler/run/heroProgression';
 import './play.css';
+import './expedition-hud.css';
 
 type Phase = 'hero-select' | 'start-kit' | 'explore' | 'battle' | 'loot' | 'shop' | 'defeat' | 'gameover' | 'complete' | 'battle-problem';
 type Motion = 'Forward' | 'Back' | 'Turn left' | 'Turn right';
@@ -74,12 +75,6 @@ function cueText(event: BattleEvent): string | undefined {
     return amount > 0 ? `HEAL · +${formatMilli(amount)} HP` : undefined;
   }
   return undefined;
-}
-
-function lootShapeLabel(footprint: readonly Cell[]): string {
-  const width = Math.max(...footprint.map(cell => cell.x)) - Math.min(...footprint.map(cell => cell.x)) + 1;
-  const height = Math.max(...footprint.map(cell => cell.y)) - Math.min(...footprint.map(cell => cell.y)) + 1;
-  return `${width}×${height}`;
 }
 
 function Expedition({restart,onExit}: {restart: () => void; onExit: () => void}) {
@@ -140,7 +135,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const boardRef = useRef(board); boardRef.current = board;
   const hoveredRef = useRef(hoveredItem); hoveredRef.current = hoveredItem;
   const next = ahead(position,facing);
-  const nextEnemy = floorEncounters.find(enemy => enemy.x === next.x && enemy.y === next.y && !progress.cleared.includes(enemy.id));
+  const nextEnemy = floorEncounters.find(enemy => enemy.x === next.x && enemy.y === next.y && !encounterResolved(progress,enemy.id));
   const currentEnemy = currentEnemyId ? floorEncounters.find(candidate => candidate.id === currentEnemyId) : undefined;
   const selectedHero = expeditionHeroes.find(candidate => candidate.id === heroId) ?? expeditionHeroes[0];
   const heroDerivedStats = deriveExpeditionStats(heroProgress,floorContent.ruleset);
@@ -160,6 +155,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     'requiresClear' in actor && progress.cleared.includes(actor.requiresClear) && !progress.collected.includes(actor.id));
   const nearCharon = Math.abs(position.x - 9) + Math.abs(position.y - 4) === 1;
   const exitInReach = next.x === 14 && next.y === 5;
+  const sealedCells = sealedForkCells(progress.firstRoute);
   const atFork = position.x === 3 && position.y === 5;
   const editable = phase === 'explore' || phase === 'loot' || phase === 'shop';
 
@@ -202,7 +198,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     }
     const routeStep = firstRouteStep(progressRef.current,positionRef.current,tile);
     if (routeStep !== 'allowed') { announce(routeStep === 'choose' ? 'Choose a passage at the fork first.' : 'Your chosen passage leads onward.'); return false; }
-    const blockingEnemy = floorEncounters.find(candidate => candidate.x === tile.x && candidate.y === tile.y && !progressRef.current.cleared.includes(candidate.id));
+    const blockingEnemy = floorEncounters.find(candidate => candidate.x === tile.x && candidate.y === tile.y && !encounterResolved(progressRef.current,candidate.id));
     if (blockingEnemy) { announce(`${blockingEnemy.name} blocks the passage. Face it and choose Fight.`); return false; }
     const blockingCharon = tile.x === 9 && tile.y === 4;
     if (blockingCharon) { announce('Charon waits beside the crossing. Face him and choose Talk.'); return false; }
@@ -438,7 +434,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     currentBattleId.current = `${enemyId}:${++battleSequence.current}`;
     setCurrentEnemyId(enemyId);
     try {
-      const result = simulateFloorEncounter(boardRef.current,preBattleHp.current,enemyId,attempt,heroId,heroProgressRef.current);
+      const result = simulateFloorEncounter(boardRef.current,preBattleHp.current,enemyId,attempt,heroId,heroProgressRef.current,progressRef.current);
       setBattle(result); setElapsed(0); select(''); changePhase('battle');
     } catch (error) {
       setHp(preBattleHp.current); setBattle(undefined); setElapsed(0); select(''); changePhase('battle-problem');
@@ -448,6 +444,14 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   function fight() {
     if (phaseRef.current !== 'explore' || !nextEnemy) return;
     startBattle(nextEnemy.id,retryCounts.current.get(nextEnemy.id) ?? 0);
+  }
+  function passLostEncounter() {
+    if (phaseRef.current !== 'explore' || !nextEnemy) return;
+    const previous = progressRef.current;
+    const passed = bypassEncounter(previous,nextEnemy.id);
+    if (passed === previous) return;
+    updateProgress(passed);
+    announce("Ariadne leads you past. No spoils, no second Thread spent.");
   }
   function retryBattle() {
     if (phaseRef.current !== 'battle-problem' || !currentEnemyId) return;
@@ -634,9 +638,9 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           setCurrentEnemyId(undefined); setBattle(undefined); changePhase('explore');
           tell(`${enemyId === 'floor-guardian' ? `The Bronze Gatekeeper falls${xpSummary}. The floor exit is open.` : `Victory${xpSummary} · +${defeated?.rewardDrachmas ?? 0} Drachmas. Full HP restored.`}${adjudication ? ` ${adjudication}` : ''}`);
         }
-      } else if (winner && enemyId) {
+      } else if (winner === enemyId && currentEnemy) {
         setHp(Math.max(0,Math.min(resolvedMaxHp,combatHp)));
-        const loss = loseOneThread(progressRef.current);
+        const loss = recordEncounterDefeat(progressRef.current,currentEnemy,battle);
         updateProgress(loss.progress);
         setBattle(undefined); setCurrentEnemyId(undefined);
         if (loss.ended) {
@@ -651,7 +655,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             setTeleportToken(token => token + 1);
             setHp(expeditionMaxHpMilli(heroProgressRef.current)); setBattle(undefined); setCurrentEnemyId(undefined); setActiveCacheId(undefined);
             changePhase('explore');
-            tell(`Returned to the safe point at ${progressRef.current.checkpoint.x},${progressRef.current.checkpoint.y} · full HP.`);
+            tell(currentEnemy.route === 'guardian' ? 'Full HP restored. The Gatekeeper keeps its wounds.' : 'Full HP restored. Retry or let Ariadne guide you past.');
           },1000);
         }
       }
@@ -736,7 +740,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     return instance && definition ? [{instance,definition,lootable:panelEnemy.lootableInstanceIds.includes(instanceId)}] : [];
   }) ?? [];
   const opponentArt = panelEnemy && getEnemyVisualPath(panelEnemy.sprite);
-  const targetHp = panelEnemy ? progress.cleared.includes(panelEnemy.id) ? 0 : liveHp(panelEnemy.id,panelEnemy.hp) : undefined;
+  const targetHp = panelEnemy ? progress.cleared.includes(panelEnemy.id) ? 0 : liveHp(panelEnemy.id,encounterStartingHp(panelEnemy,progress)) : undefined;
   const fightVisible = phase === 'explore' && Boolean(nextEnemy);
   const merchantVisible = phase === 'explore' && nearCharon;
   const cacheVisible = phase === 'explore' && Boolean(activeCache || standingCache);
@@ -766,7 +770,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     data-hero-critical-chance-bps={heroDerivedStats.criticalChanceBps} data-hero-critical-damage-bonus={heroDerivedStats.criticalDamageBonusMilli}
     data-last-xp-award={xpFeedback?.xp} data-last-level-gain={xpFeedback?.levelsGained || undefined}
     data-hero-activation={heroActivation && 'definitionId' in heroActivation ? heroActivation.definitionId : undefined} data-checkpoint={`${progress.checkpoint.x},${progress.checkpoint.y}`} data-drachmas={progress.drachmas} data-threads={progress.threads}
-    data-cleared={progress.cleared.join(',')} data-claimed={progress.claimedLoot.join(',')} data-collected={progress.collected.join(',')} data-purchases={progress.purchases.join(',')}>
+    data-cleared={progress.cleared.join(',')} data-passed={progress.bypassedEncounters.join(',')} data-claimed={progress.claimedLoot.join(',')} data-collected={progress.collected.join(',')} data-purchases={progress.purchases.join(',')}>
     <header className="play04-header">
       <div><small>FLOOR 1 / PALACE FOUNDATIONS</small><h1>The Gatekeeper’s Floor</h1><p>Ariadne’s Thread · reach Charon, then break the seal.</p></div>
       <div className="play04-header-actions">
@@ -827,7 +831,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       </aside>
       <section className="play-center">
         <div className="play-scene">
-          <World position={position} facing={facing} cleared={progress.cleared} collected={progress.collected} teleportToken={teleportToken}
+          <World position={position} facing={facing} cleared={progress.cleared} bypassed={progress.bypassedEncounters} chosenRoute={progress.firstRoute} collected={progress.collected} teleportToken={teleportToken}
             animatedActorId={phase === 'battle' ? currentEnemyId : phase === 'explore' ? (nextEnemy?.id ?? (merchantVisible ? 'charon' : undefined)) : undefined}
             hitEventId={phase === 'battle' && currentEnemyId ? worldVfx.find(cue=>cue.event.targetCombatantId === currentEnemyId && Number(cue.event.data.effectiveHpDamageMilli) > 0)?.event.eventId : undefined}/>
           {minotaurCue && <div className={`play-minotaur-cue ${minotaurCue.phase}`} data-minotaur-phase={minotaurCue.phase}
@@ -883,7 +887,12 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
               </button>;
             })}</div>
           </>}
-          {phase === 'explore' && fightVisible && <><small>VISIBLE ENCOUNTER</small><h2>{nextEnemy?.name}</h2><button onClick={fight}>Fight</button></>}
+          {phase === 'explore' && fightVisible && <><small>VISIBLE ENCOUNTER</small><h2>{nextEnemy?.name}</h2>
+            {nextEnemy && encounterStartingHp(nextEnemy,progress) < nextEnemy.hp && <p>The Gatekeeper carries its wounds into the rematch.</p>}
+            {nextEnemy && canBypassEncounter(progress,nextEnemy.id) && <p>Pass without spoils. The defeat already spent a Thread.</p>}
+            <div className="play-actions"><button onClick={fight}>Fight</button>
+              {nextEnemy && canBypassEncounter(progress,nextEnemy.id) && <button className="play-overlay-secondary" onClick={passLostEncounter}>Slip past with Ariadne</button>}
+            </div></>}
           {phase === 'explore' && merchantVisible && <><small>CHARON’S CROSSING</small><h2>Charon the Ferryman</h2><p>Fixed offers · Drachmas only · no rerolls.</p><button onClick={openCharon}>Talk to Charon</button></>}
           {phase === 'explore' && cacheVisible && <><small>FLOOR CACHE</small><h2>{(activeCache ?? standingCache)?.id === 'south-cache' ? 'Risk-route Drachmas' : 'Safe-route Drachmas'}</h2><p>A one-time floor cache. Backtracking cannot claim it twice.</p><button onClick={collectCache}>Collect Drachmas</button></>}
           {phase === 'explore' && exitVisible && <><small>FLOOR EXIT</small><h2>{progress.cleared.includes('floor-guardian') ? 'The sealed descent' : 'Bronze seal intact'}</h2><p>{progress.cleared.includes('floor-guardian') ? 'The Gatekeeper is defeated. Finish Floor 1.' : 'Defeat the Bronze Gatekeeper to open this exit.'}</p>{progress.cleared.includes('floor-guardian') && <button onClick={finishAtExit}>Finish Floor</button>}</>}
@@ -923,7 +932,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
                   onDragStart={event=>{suppressLootDragClick.current=true;cancelledLootDrag.current=false;activeLootDragId.current=option.sourceInstanceId;event.dataTransfer.effectAllowed='copy';event.dataTransfer.setData('application/x-motm-loot-item',option.sourceInstanceId);setTransparentDragImage(event.dataTransfer);setDraggingLootId(option.sourceInstanceId);setDragLootHoverCell(undefined);}}
                   onDragEnd={()=>{endLootDrag(option.sourceInstanceId);window.setTimeout(()=>{suppressLootDragClick.current=false;},0);}}>
                   {art ? <img src={asset(art)} alt="" draggable/> : <span className="play-loot-sigil" aria-hidden="true">◇</span>}
-                  <span className="play-loot-item-copy"><strong>{option.definition.name}</strong><small>{tierLabel(option.instance.tier)} · {lootShapeLabel(option.definition.footprint)}</small></span>
+                  <span className="play-loot-item-copy"><strong>{option.definition.name}</strong><small>{tierLabel(option.instance.tier)}</small></span>
                   <span className="play-loot-select" aria-hidden="true">Choose</span>
                 </button></ItemInfoPeek>;
               })}
@@ -934,7 +943,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
               <ItemInfoPeek definition={chosenLoot.definition} instance={chosenLoot.instance} attackDamageBonusMilli={damageBonusForItem(chosenLoot.definition.id,chosenLoot.instance.tier)} className="play-loot-selected-peek"><div className="play-loot-selected">
                 {itemBoardArtworkPath(chosenLoot.definition.iconAssetId ?? chosenLoot.definition.id) &&
                   <img src={asset(itemBoardArtworkPath(chosenLoot.definition.iconAssetId ?? chosenLoot.definition.id)!)} alt="" draggable={false}/>}
-                <div><small>FROM {dropEncounter.name.toUpperCase()}</small><strong>{chosenLoot.definition.name}</strong><span>{tierLabel(chosenLoot.instance.tier)} · {lootShapeLabel(chosenLoot.definition.footprint)} · {chosenLoot.sourceLocation}</span></div>
+                <div><small>FROM {dropEncounter.name.toUpperCase()}</small><strong>{chosenLoot.definition.name}</strong><span>{tierLabel(chosenLoot.instance.tier)} · {chosenLoot.sourceLocation}</span></div>
               </div></ItemInfoPeek>
               <div className="play-loot-actions">
                 {placingLoot && <button type="button" className="play-loot-touch-rotate" aria-label={`Rotate ${chosenLoot.definition.name}`} onClick={rotateLootItem}>Rotate ↻</button>}
@@ -979,13 +988,14 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         <div className="play-map" role="grid" aria-label="Floor 1 map: north safe passage, south riskier treasury, Charon, guardian and exit">
           {floorMap.flatMap((row,y) => row.map((tile,x) => {
             const key = `${x},${y}`;
-            const foe = floorEncounters.find(candidate => candidate.x === x && candidate.y === y && !progress.cleared.includes(candidate.id));
+            const sealed = sealedCells.some(cell=>cell.x===x && cell.y===y);
+            const foe = floorEncounters.find(candidate => candidate.x === x && candidate.y === y && !encounterResolved(progress,candidate.id));
             const actor = floorActors.find(candidate => candidate.x === x && candidate.y === y &&
               (candidate.kind === 'charon' || (candidate.kind === 'cache' && (!('requiresClear' in candidate) || progress.cleared.includes(candidate.requiresClear)) && !progress.collected.includes(candidate.id))));
             const routeClass = safeRoute.has(key) ? 'safe-route' : riskRoute.has(key) ? 'risk-route' : '';
-            const text = position.x === x && position.y === y ? facingGlyph[facing] : foe ? foe.route === 'guardian' ? '♜' : '◆' : actor?.kind === 'charon' ? '♟' : actor?.kind === 'cache' ? '◈' : tile === 3 ? '⇩' : '';
-            const description = tile === 1 ? 'Wall' : tile === 3 ? 'Floor exit' : foe ? foe.name : actor?.name ?? (routeClass === 'safe-route' ? 'Safer route' : routeClass === 'risk-route' ? 'Riskier route' : 'Passage');
-            return <span key={key} data-map-cell={key} className={`${tile === 1 ? 'wall' : ''} ${routeClass} ${tile === 3 ? 'floor-exit' : ''} ${foe ? 'map-foe' : ''} ${actor?.kind === 'charon' ? 'map-charon' : ''} ${actor?.kind === 'cache' ? 'map-cache' : ''} ${position.x === x && position.y === y ? 'map-player' : ''}`}
+            const text = position.x === x && position.y === y ? facingGlyph[facing] : sealed ? '▥' : foe ? foe.route === 'guardian' ? '♜' : '◆' : actor?.kind === 'charon' ? '♟' : actor?.kind === 'cache' ? '◈' : tile === 3 ? '⇩' : '';
+            const description = tile === 1 ? 'Wall' : tile === 3 ? 'Floor exit' : sealed ? 'Closed portcullis' : foe ? foe.name : actor?.name ?? (routeClass === 'safe-route' ? 'Safer route' : routeClass === 'risk-route' ? 'Riskier route' : 'Passage');
+            return <span key={key} data-map-cell={key} className={`${tile === 1 ? 'wall' : ''} ${sealed ? 'map-portcullis' : ''} ${routeClass} ${tile === 3 ? 'floor-exit' : ''} ${foe ? 'map-foe' : ''} ${actor?.kind === 'charon' ? 'map-charon' : ''} ${actor?.kind === 'cache' ? 'map-cache' : ''} ${position.x === x && position.y === y ? 'map-player' : ''}`}
               title={`${description} · ${x},${y}`} aria-label={`${description} · tile ${x},${y}`}>{text}</span>;
           }))}
         </div>
