@@ -204,7 +204,15 @@ async function rangedBowFollowup(browser){
   const context=await browser.newContext({viewport:{width:740,height:360},deviceScaleFactor:1,isMobile:true,hasTouch:true});
   const page=await context.newPage();
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
-  await enter(page);await choose(page,'stormcaller',['zeus_conduit','thunderstone','bronze_kopis']);
+  await page.addInitScript(()=>{
+    const nativeSetInterval=window.setInterval.bind(window);
+    window.setInterval=((callback,delay,...args)=>{
+      const id=nativeSetInterval(callback,delay,...args);
+      if(Number(delay)===60)window.__motmBattleTimer={id,callback,delay,args,paused:false};
+      return id;
+    });
+  });
+  await enter(page);await choose(page,'stormcaller',['zeus_conduit','thunderstone','bronze_kopis'],['zeus_conduit','thunderstone','bronze_kopis'],'storm-base');
   await safeFirstFight(page,'stormcaller',['zeus_conduit','thunderstone','bronze_kopis']);
   const run=page.locator('.play04');
   const bowChoice=page.locator('.play-loot-options [data-loot-option="north-raider-reserve-2"]');
@@ -237,8 +245,11 @@ async function rangedBowFollowup(browser){
   assert.ok(placedArt.complete&&placedArt.width===128&&placedArt.height===160&&new URL(placedArt.src).pathname.endsWith('/assets/maze/hands/hunting_bow.png'),`Placed bow is the existing decoded transparent source asset: ${JSON.stringify(placedArt)}`);
   assert.match(await bow.first().getAttribute('aria-label'),/RANGED attack · Stamina 4/);
   await noScroll(page,'Hunting Bow placed in the Stormcaller build at 740×360');
+  await tap(page,page.getByRole('button',{name:'Pack',exact:true}),'Show placed Hunting Bow on the pack board');
+  await noScroll(page,'Placed Hunting Bow is visible on the pack tab at 740×360');
   fs.mkdirSync(rangedEvidence,{recursive:true});
   await page.screenshot({path:path.join(rangedEvidence,'stormcaller-bow-placed-740x360.png')});
+  await tap(page,page.getByRole('button',{name:'World',exact:true}),'Return to the world after inspecting the Bow');
 
   await move(page,'forward','→ East · 5,3');await move(page,'forward','→ East · 6,3');
   await tap(page,page.getByRole('button',{name:'Collect Drachmas'}),'Collect safe route cache');
@@ -254,38 +265,64 @@ async function rangedBowFollowup(browser){
   await noScroll(page,'Stormcaller ranged build at the second encounter');
   await tap(page,page.getByRole('button',{name:'Fight',exact:true}),'Fight with the placed Hunting Bow');
   await page.locator('.play04[data-floor-phase="battle"]').waitFor({state:'visible'});
-  const projectile=page.locator('.play-scene .play-world-vfx-cue.ranged[data-source-id="labyrinth_bow"] .play-arrow-projectile');
-  await projectile.waitFor({state:'attached',timeout:12_000});
-  const arrow=await projectile.evaluate(async element=>{
-    const background=getComputedStyle(element).backgroundImage;
-    const url=background.match(/url\(["']?(.*?)["']?\)/)?.[1];
-    if(!url)return {background,decoded:false,alphaPixels:0,animation:getComputedStyle(element).animationName};
-    const image=new Image();image.src=url;await image.decode();
-    const canvas=document.createElement('canvas');canvas.width=43;canvas.height=17;
-    const context=canvas.getContext('2d',{willReadFrequently:true});context.drawImage(image,85,52,43,17,0,0,43,17);
-    const pixels=context.getImageData(0,0,43,17).data;let alphaPixels=0;
-    for(let i=3;i<pixels.length;i+=4)if(pixels[i]>16)alphaPixels++;
-    const rect=element.getBoundingClientRect();
-    return {background,decoded:image.naturalWidth===128&&image.naturalHeight===160,alphaPixels,animation:getComputedStyle(element).animationName,bounds:rect.toJSON(),opacity:getComputedStyle(element).opacity};
+  const projectileHandle=await page.waitForFunction(()=>{
+    const run=document.querySelector('.play04');
+    const element=document.querySelector('.play-scene .play-world-vfx-cue.ranged[data-source-id="labyrinth_bow"] .play-arrow-projectile');
+    const cue=element?.closest('.play-world-vfx-cue');
+    if(run?.dataset.floorPhase!=='battle'||!element||cue?.getAttribute('data-final')==='true'||Number(getComputedStyle(element).opacity)<=.5)return false;
+    const scene=document.querySelector('.play-scene');if(!scene)return false;
+    const bounds=element.getBoundingClientRect();const sceneBounds=scene.getBoundingClientRect();
+    const visibleWidth=Math.max(0,Math.min(bounds.right,sceneBounds.right)-Math.max(bounds.left,sceneBounds.left));
+    const visibleHeight=Math.max(0,Math.min(bounds.bottom,sceneBounds.bottom)-Math.max(bounds.top,sceneBounds.top));
+    if(visibleWidth<10||visibleHeight<10)return false;
+    const worldVfx=scene.querySelector('.play-world-vfx');const hazard=scene.querySelector('.play-minotaur-cue');
+    element.style.pointerEvents='auto';if(worldVfx)worldVfx.style.pointerEvents='auto';
+    const topHit=document.elementFromPoint(bounds.left+bounds.width/2,bounds.top+bounds.height/2);
+    const unobscured=topHit===element||Boolean(topHit&&element.contains(topHit));
+    element.style.pointerEvents='none';if(worldVfx)worldVfx.style.pointerEvents='none';
+    if(!unobscured)return false;
+    const timer=window.__motmBattleTimer;if(timer&&!timer.paused){window.clearInterval(timer.id);timer.paused=true;}
+    element.style.animationPlayState='paused';
+    if(cue)cue.style.animationPlayState='paused';
+    const arrowStyle=getComputedStyle(element);
+    const background=arrowStyle.backgroundImage;const url=background.match(/url\(["']?(.*?)["']?\)/)?.[1];
+    return {background,url,animation:arrowStyle.animationName,bounds:bounds.toJSON(),sceneBounds:sceneBounds.toJSON(),visibleWidth,visibleHeight,unobscured,worldVfxZ:worldVfx&&getComputedStyle(worldVfx).zIndex,hazardZ:hazard&&getComputedStyle(hazard).zIndex,shortViewport:matchMedia('(max-height:520px)').matches,opacity:arrowStyle.opacity,phase:run.dataset.floorPhase,isSettled:cue.getAttribute('data-final')==='true',cueCount:document.querySelectorAll('.play-world-vfx-cue.ranged[data-source-id="labyrinth_bow"]').length,hasStaminaHud:Boolean(document.querySelector('.play-combat-resources[data-combatant-id="stormcaller"] [data-resource="stamina"]'))};
+  },null,{timeout:12_000});
+  const observed=await projectileHandle.jsonValue();
+  const sprite=await page.evaluate(async url=>{
+    if(!url)return {decoded:false,alphaPixels:0};const image=new Image();image.src=url;await image.decode();
+    const canvas=document.createElement('canvas');canvas.width=22;canvas.height=14;
+    const context=canvas.getContext('2d',{willReadFrequently:true});context.drawImage(image,78,54,22,14,0,0,22,14);
+    const pixels=context.getImageData(0,0,22,14).data;let alphaPixels=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>16)alphaPixels++;
+    return {decoded:image.naturalWidth===128&&image.naturalHeight===160,alphaPixels};
+  },observed.url);
+  const arrow={...observed,...sprite};
+  await page.screenshot({path:path.join(rangedEvidence,'stormcaller-ranged-projectile-740x360.png'),clip:arrow.sceneBounds});
+  await page.screenshot({path:path.join(rangedEvidence,'stormcaller-ranged-battle-740x360.png')});
+  await page.evaluate(()=>{
+    const element=document.querySelector('.play-scene .play-world-vfx-cue.ranged[data-source-id="labyrinth_bow"] .play-arrow-projectile');
+    if(element){element.style.animationPlayState='';const cue=element.closest('.play-world-vfx-cue');if(cue)cue.style.animationPlayState='';}
+    const timer=window.__motmBattleTimer;if(timer?.paused){window.setInterval(timer.callback,timer.delay,...timer.args);timer.paused=false;}
   });
-  assert.ok(arrow.decoded&&arrow.alphaPixels>8&&arrow.bounds.width>=10&&arrow.bounds.height>=10&&arrow.bounds.x>=0&&arrow.bounds.y>=0&&arrow.bounds.right<=740&&arrow.bounds.bottom<=360&&Number(arrow.opacity)>0&&arrow.animation==='play-arrow-to-enemy',`The moving projectile is a visible crop of the real arrow in the existing offhand bow PNG: ${JSON.stringify(arrow)}`);
+  assert.ok(arrow.decoded&&arrow.alphaPixels>80&&arrow.bounds.width>=18&&arrow.bounds.height>=24&&arrow.bounds.x>=0&&arrow.bounds.y>=0&&arrow.bounds.right<=740&&arrow.bounds.bottom<=360&&arrow.visibleWidth>=10&&arrow.visibleHeight>=10&&arrow.unobscured&&Number(arrow.opacity)>0&&arrow.animation==='play-arrow-to-enemy'&&arrow.phase==='battle'&&!arrow.isSettled&&arrow.shortViewport&&Number(arrow.worldVfxZ)>Number(arrow.hazardZ),`The live compact-world projectile is visibly hittable above the world layers and uses the real arrow PNG: ${JSON.stringify(arrow)}`);
   assert.match(arrow.background,/offhand_bow_draw\.png/);
-  assert.equal(await page.locator('.play-world-vfx-cue.ranged[data-source-id="labyrinth_bow"]').count(),1,'The actual ranged source yields one world cue for its hit.');
-  assert.ok(await page.locator('.play-combat-resources[data-combatant-id="stormcaller"] [data-resource="stamina"]').count(),'The Stormcaller has the live Stamina HUD while the ranged attack resolves.');
+  assert.equal(arrow.cueCount,1,'The active ranged hit renders one world cue at the same sampled frame as the arrow.');
+  assert.ok(arrow.hasStaminaHud,'The Stormcaller has the live Stamina HUD in the same sampled frame as the ranged attack.');
   assert.ok((await page.locator('.play04').getAttribute('data-cleared'))?.includes('north-raider'));
-  await page.screenshot({path:path.join(rangedEvidence,'stormcaller-ranged-projectile-740x360.png')});
   await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:25_000});
+  await page.evaluate(()=>{const timer=window.__motmBattleTimer;if(timer?.id)window.clearInterval(timer.id);});
   assert.ok((await run.getAttribute('data-cleared')).includes('vault-plunderer'),'The second encounter remains a real resolved fight after the projectile cue.');
   assert.equal((await run.getAttribute('data-claimed')).split(',').filter(id=>id==='north-raider').length,1,'Ranged combat does not duplicate the earlier loot claim.');
   assert.deepEqual(errors,[],'The real ranged loot, tooltip, projectile and fight produce no runtime errors.');
   await context.close();
+  return arrow;
 }
 
 (async()=>{
   await ready();
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),headless:true,args:['--no-sandbox']});
   await viewportMatrix(browser);
-  await rangedBowFollowup(browser);
+  const rangedProjectile=await rangedBowFollowup(browser);
   const context=await browser.newContext({viewport:{width:740,height:360},deviceScaleFactor:1,isMobile:true,hasTouch:true});
   const page=await context.newPage();
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -315,5 +352,5 @@ async function rangedBowFollowup(browser){
   await desktop.close();
   assert.deepEqual(errors,[],'No runtime errors while selecting and playing the three class builds.');
   await browser.close();server.kill('SIGTERM');
-  console.log(JSON.stringify({entry:`Main menu → New Expedition`,base,viewports:['740×320 touch','740×360 touch','390×844 touch portrait','1366×768 desktop'],heroes:heroes.map(hero=>hero.id),firstEncounter:'North Raider victory and loot',evidence,result:'passed'},null,2));
+  console.log(JSON.stringify({entry:`Main menu → New Expedition`,base,viewports:['740×320 touch','740×360 touch','390×844 touch portrait','1366×768 desktop'],heroes:heroes.map(hero=>hero.id),firstEncounter:'North Raider victory and loot',rangedProjectile,evidence,result:'passed'},null,2));
 })().catch(error=>{console.error(error);server.kill('SIGTERM');process.exit(1);});

@@ -175,8 +175,8 @@ export function Board({state, selected, lootableInstanceIds, combatCues, attackD
           style={tone ? {'--item-rarity':tone} as React.CSSProperties : undefined}
           aria-label={item ? `${item.definition.name}. ${tooltip}${combatLabel}${lootable ? ' Lootable from this enemy.' : ''}` : `Cell ${x+1},${y+1} empty`}
           onClick={() => {clearPointerFocus();if(suppressClick.current){suppressClick.current=false;return;}if(suppressSourceClick.current)return;onCell?.({x,y},id);}}
-          onDragStart={event=>{if(!id||!item||!onCell){event.preventDefault();return;}closeInfo();suppressSourceClick.current=true;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-motm-pack-item',id);setTransparentDragImage(event.dataTransfer);onDragItem?.(id);event.currentTarget.classList.add('drag-source');}}
-          onDragEnd={event=>{event.currentTarget.classList.remove('drag-source');if(id)onDragItemEnd?.(id);window.setTimeout(()=>{suppressSourceClick.current=false;},0);}}
+          onDragStart={event=>{if(!id||!item||!onCell){event.preventDefault();return;}closeInfo();wrapRef.current?.classList.add('play-pack-drag-active');suppressSourceClick.current=true;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-motm-pack-item',id);setTransparentDragImage(event.dataTransfer);onDragItem?.(id);event.currentTarget.classList.add('drag-source');}}
+          onDragEnd={event=>{event.currentTarget.classList.remove('drag-source');wrapRef.current?.classList.remove('play-pack-drag-active');if(id)onDragItemEnd?.(id);window.setTimeout(()=>{suppressSourceClick.current=false;},0);}}
           onDragOver={event=>{
             const packItem=event.dataTransfer.types.includes('application/x-motm-pack-item');
             const lootType='application/x-motm-loot-item';
