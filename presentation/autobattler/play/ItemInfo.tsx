@@ -1,12 +1,35 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { InventoryItemDefinition, ItemInstance, Rotation } from '../../../autobattler/inventory';
+import type { BattleItemTier } from '../../../autobattler/content';
 import { floorContent } from '../../../autobattler/run/play04';
 import { makeItemTooltipData } from '../itemTooltipData';
 import { itemBoardArtworkPath } from '../itemArtwork';
 import { asset } from './World';
 
 const rarityNames: Record<string,string> = { common:'Common', uncommon:'Uncommon', rare:'Rare', epic:'Epic', mythic:'Mythic' };
+
+export function conciseEffect(line: string): string {
+  return line
+    .replace(/^Apply (\d+) Shock stacks? to the opponent for ([\d.]+s)\. Shock has no automatic damage\.$/i,'+$1 Shock · $2')
+    .replace(/^Apply (\d+) (\w+) stacks? to the opponent for ([\d.]+s)\. \w+ has no automatic damage\.$/i,'+$1 $2 · $3')
+    .replace(/^Apply (\d+) (\w+) stacks? to the opponent; ([\d.]+) (\w+) damage per stack every ([\d.]+s) for ([\d.]+s)\.$/i,'+$1 $2 · $3 $4 / $5 · $6')
+    .replace(/^Apply (\d+) (\w+) stacks? to the opponent\.$/i,'+$1 $2')
+    .replace(/^Change activation rate by ([+-][\d.]+%) for ([\d.]+s)\.$/i,'$1 speed · $2')
+    .replace(/^Restore ([\d.]+) stamina to the self\.$/i,'+$1 stamina')
+    .replace(/^Restore ([\d.]+) mana to the self\.$/i,'+$1 mana')
+    .replace(/^Grant ([\d.]+) armor to the self\.$/i,'+$1 armor')
+    .replace(/^Restore ([\d.]+) health to the self\.$/i,'Heal $1');
+}
+
+export function compactItemEffects(tier: BattleItemTier, effects: readonly string[], affinities: readonly string[] = []): string[] {
+  const primaryHitIndexes = new Set(tier.effects.flatMap((effect,index) =>
+    tier.attackStyle !== undefined && effect.trigger === 'onActivate' && effect.action.type === 'damage' && effect.action.target === 'opponent' && !effect.conditions?.length && (effect.chanceBps ?? 10_000) === 10_000 ? [index] : []));
+  return [...new Set([
+    ...effects.filter((_,index) => !primaryHitIndexes.has(index)).map(conciseEffect),
+    ...affinities.map(affinity => `Affinity · ${affinity}`),
+  ])].slice(0,2);
+}
 
 export function CompactItemInfo({definition, instance, rotation = 0, onClose, className, anchor, onPointerLeave, attackDamageBonusMilli = 0}: {
   definition: InventoryItemDefinition;
@@ -86,15 +109,12 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
     data.staminaCost && ['Stamina',data.staminaCost],
     data.manaCost && ['Mana',data.manaCost],
   ].filter((row): row is [string,string] => row !== undefined && !/^0(?:\.0+)?$/.test(row[1]));
-  const effectLines = [...new Set([
-    ...data.effects,
-    ...definition.affinities.map(affinity => `Affinity · ${affinity}`),
-  ])].slice(0,2);
+  const effectLines = compactItemEffects(tier,data.effects,definition.affinities);
   const card=<aside ref={cardRef} style={position} onPointerLeave={onPointerLeave} className={`play-item-info play-item-info-portal${className ? ` ${className}` : ''}`} role="region" aria-label={`${definition.name} item details`}>
     {art ? <img src={asset(art)} alt="" draggable={false}/> : <span className="play-item-info-sigil" aria-hidden="true">◇</span>}
     <div className="play-item-info-body">
       <header><strong>{definition.name}</strong><button type="button" aria-label={`Close ${definition.name} details`} onClick={onClose}>×</button></header>
-      <div className="play-item-info-meta"><span className={`rarity-${definition.rarity}`}>{rarityNames[definition.rarity] ?? definition.rarity}</span><span>Tier {data.tier}</span><span>{data.shape}</span>{tier.attackStyle && <span>{tier.attackStyle==='ranged'?'Ranged':tier.attackStyle==='melee'?'Melee':'Spell'}</span>}</div>
+      <div className="play-item-info-meta"><span className={`rarity-${definition.rarity}`}>{rarityNames[definition.rarity] ?? definition.rarity}</span><span>Tier {data.tier}</span>{tier.attackStyle && <span>{tier.attackStyle==='ranged'?'Ranged':tier.attackStyle==='melee'?'Melee':'Spell'}</span>}</div>
       {stats.length > 0 && <dl>{stats.map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
       {effectLines.length > 0 && <ul>{effectLines.map((line,index) => <li key={`${index}-${line}`}>{line}</li>)}</ul>}
     </div>
@@ -114,11 +134,12 @@ export function ItemInfoPeek({definition, instance, rotation = 0, children, clas
   const id = useId();
   const [open,setOpen] = useState(false);
   const wrapperRef=useRef<HTMLDivElement>(null);
-  const triggerRef=useRef<HTMLButtonElement>(null);
   const returnFocusRef=useRef<HTMLElement|null>(null);
   const pointerFocusRef=useRef(false);
   const suppressNextFocusRef=useRef(false);
   const suppressHoverRef=useRef(false);
+  const holdTimerRef=useRef<number>();
+  const heldForInfoRef=useRef(false);
   const show = (returnTarget?:HTMLElement) => {
     if(returnTarget)returnFocusRef.current=returnTarget;
     window.dispatchEvent(new CustomEvent('motm:item-info-open',{detail:id}));
@@ -128,7 +149,7 @@ export function ItemInfoPeek({definition, instance, rotation = 0, children, clas
     if (restoreFocus) suppressHoverRef.current=true;
     setOpen(false);
     if(restoreFocus){
-      const target=returnFocusRef.current??triggerRef.current;
+      const target=returnFocusRef.current??wrapperRef.current?.querySelector<HTMLElement>('button,[tabindex]');
       if(target && document.activeElement!==target){
         suppressNextFocusRef.current=true;
         try { target.focus({preventScroll:true}); } finally { suppressNextFocusRef.current=false; }
@@ -150,15 +171,34 @@ export function ItemInfoPeek({definition, instance, rotation = 0, children, clas
     window.addEventListener('motm:item-info-close-all',closeAll);
     return () => { window.removeEventListener('keydown',escape); window.removeEventListener('pointerdown',outside,true); window.removeEventListener('motm:item-info-open',sibling); window.removeEventListener('motm:item-info-close-all',closeAll); };
   },[id,open]);
+  const passivePreview = React.isValidElement(children) && children.type === 'div';
   return <div ref={wrapperRef} className={`play-item-peek${className ? ` ${className}` : ''}`} data-item-peek={id}
-    onPointerDown={event=>{const target=event.target instanceof Element?event.target:undefined;if(target?.closest('.play-item-info'))return;pointerFocusRef.current=true;window.setTimeout(()=>{pointerFocusRef.current=false;},120);if(event.pointerType==='mouse')returnFocusRef.current=document.activeElement instanceof HTMLElement?document.activeElement:null;}}
-    onPointerUp={event=>{const target=event.target instanceof Element?event.target:undefined;if(target?.closest('.play-item-info'))return;window.setTimeout(()=>{pointerFocusRef.current=false;},0);}}
+    tabIndex={passivePreview ? 0 : undefined} aria-label={passivePreview ? `Inspect ${definition.name}` : undefined}
+    onPointerDown={event=>{
+      const target=event.target instanceof Element?event.target:undefined;
+      if(target?.closest('.play-item-info'))return;
+      pointerFocusRef.current=true;
+      window.setTimeout(()=>{pointerFocusRef.current=false;},120);
+      if(event.pointerType==='mouse'){
+        returnFocusRef.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
+        return;
+      }
+      if(holdTimerRef.current!==undefined)window.clearTimeout(holdTimerRef.current);
+      if(event.target instanceof HTMLElement)returnFocusRef.current=event.target;
+      holdTimerRef.current=window.setTimeout(()=>{
+        heldForInfoRef.current=true;
+        show(event.target instanceof HTMLElement?event.target:undefined);
+      },520);
+    }}
+    onPointerUp={event=>{if(holdTimerRef.current!==undefined){window.clearTimeout(holdTimerRef.current);holdTimerRef.current=undefined;}const target=event.target instanceof Element?event.target:undefined;if(target?.closest('.play-item-info'))return;window.setTimeout(()=>{pointerFocusRef.current=false;},0);}}
+    onPointerCancel={()=>{if(holdTimerRef.current!==undefined)window.clearTimeout(holdTimerRef.current);holdTimerRef.current=undefined;pointerFocusRef.current=false;}}
+    onClickCapture={event=>{if(!heldForInfoRef.current)return;event.preventDefault();event.stopPropagation();heldForInfoRef.current=false;}}
     onPointerEnter={event=>{if(event.pointerType === 'mouse' && !suppressHoverRef.current)show();}}
     onPointerLeave={event=>{if(event.pointerType !== 'mouse')return;suppressHoverRef.current=false;const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(target?.closest('.play-item-info'))return;setOpen(false);}}
     onFocus={event=>{const target=event.target instanceof Element?event.target:undefined;if(target?.closest('.play-item-info')||target?.closest('.play-item-info-trigger'))return;if(suppressNextFocusRef.current){suppressNextFocusRef.current=false;event.stopPropagation();return;}if(!pointerFocusRef.current)show(event.target instanceof HTMLElement?event.target:undefined);}}
     onBlur={event=>{const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(target?.closest('.play-item-info'))return;if(!event.currentTarget.contains(event.relatedTarget as Node|null))setOpen(false);}}>
     {children}
-    <button ref={triggerRef} className="play-item-info-trigger" type="button" aria-label={`Item details: ${definition.name}`} aria-expanded={open} onFocus={event=>{if(suppressNextFocusRef.current){suppressNextFocusRef.current=false;event.stopPropagation();return;}show(event.currentTarget);}} onClick={event=>{event.preventDefault();event.stopPropagation();show(event.currentTarget);}}>ⓘ</button>
+    <button className="play-item-info-trigger" type="button" aria-label={`Item details: ${definition.name}`} aria-expanded={open} onFocus={event=>{if(suppressNextFocusRef.current){suppressNextFocusRef.current=false;event.stopPropagation();return;}show(event.currentTarget);}} onClick={event=>{event.preventDefault();event.stopPropagation();show(event.currentTarget);}}>ⓘ</button>
     {open && <CompactItemInfo definition={definition} instance={instance} rotation={rotation} attackDamageBonusMilli={attackDamageBonusMilli} className={className === 'play-charon-peek' ? 'charon-info' : undefined} anchor={className === 'play-charon-peek' ? wrapperRef.current?.closest<HTMLElement>('.play-overlay') : wrapperRef.current} onPointerLeave={event=>{const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(!target||!wrapperRef.current?.contains(target))dismiss();}} onClose={()=>dismiss(true)}/>}
   </div>;
 }

@@ -2,8 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { biomeVisuals, getEnemyVisualPath, propVisuals } from '../../../data/assetRegistry';
 import { drawRaycastWalls } from '../../../services/raycastWalls';
 import { drawPerspectivePlanes, drawDungeonAtmosphere } from '../../../services/dungeonRender';
-import { floorActors, floorEncounters, floorMap, directions } from '../../../autobattler/run/play04';
+import { floorActors, floorEncounters, floorMap, directions, sealedForkCells, type FirstRoute } from '../../../autobattler/run/play04';
 import type { Cell } from '../../../autobattler/inventory';
+import { TileType } from '../../../types';
 
 export const asset = (path: string) => {
   const base = import.meta.env.BASE_URL;
@@ -18,17 +19,40 @@ const enemyPaths = floorEncounters.map(encounter => {
   return path;
 });
 const cachePath = propVisuals.amphora;
-const paths = [...palace.wallVariants,palace.floor,palace.ceiling,palace.door,palace.exit,...enemyPaths,cachePath,'assets/maze/characters/charon/charon_front.png'].map(asset);
+const paths = [...palace.wallVariants,palace.floor,palace.ceiling,palace.door,palace.exit,...enemyPaths,cachePath,'assets/maze/characters/charon/charon_front.png',
+  palace.torch,'assets/maze/vfx/promethean_flame.png'].map(asset);
+const wallTorches = [
+  {id:'torch-approach',x:2.55,y:5.10}, {id:'torch-north',x:4.48,y:3.11},
+  {id:'torch-south',x:4.48,y:7.89}, {id:'torch-vault',x:10.45,y:5.11},
+  {id:'torch-guardian',x:11.5,y:5.88},
+];
 
 type Camera = { x: number; y: number; angle: number };
-type Actor = { id: string; x: number; y: number; kind: 'enemy' | 'charon' | 'cache'; sprite?: string; scale: number };
+type Actor = { id: string; x: number; y: number; kind: 'enemy' | 'charon' | 'cache' | 'torch'; sprite?: string; scale: number };
 const MOVE_MS = 190;
+const BASE_WIDTH = 560, BASE_HEIGHT = 360;
 const ease = (progress: number) => progress * progress * (3 - 2 * progress);
 
-export function World({position,facing,cleared,collected,teleportToken,animatedActorId,hitEventId}: {
-  position: Cell; facing: number; cleared: readonly string[]; collected: readonly string[]; teleportToken: number; animatedActorId?: string; hitEventId?: string;
+export function World({position,facing,cleared,bypassed,collected,teleportToken,animatedActorId,hitEventId,chosenRoute}: {
+  position: Cell; facing: number; cleared: readonly string[]; bypassed: readonly string[]; collected: readonly string[]; teleportToken: number; animatedActorId?: string; hitEventId?: string; chosenRoute?: FirstRoute;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [canvasWidth,setCanvasWidth] = useState(BASE_WIDTH);
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return;
+    const measure = () => {
+      const {width,height} = element.getBoundingClientRect();
+      const fillsViewport = getComputedStyle(element).getPropertyValue('--maze-full-view').trim() === '1';
+      setCanvasWidth(fillsViewport && height > 0
+        ? Math.max(360,Math.min(1080,Math.round(BASE_HEIGHT * width / height))) : BASE_WIDTH);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    window.addEventListener('resize',measure);
+    return () => { observer.disconnect(); window.removeEventListener('resize',measure); };
+  },[]);
   const camera = useRef<Camera>({x:position.x + 0.5,y:position.y + 0.5,angle:0});
   const initialized = useRef(false);
   const lastTeleportToken = useRef(teleportToken);
@@ -54,11 +78,18 @@ export function World({position,facing,cleared,collected,teleportToken,animatedA
     const enemyImages = images.slice(enemyStart,enemyStart + floorEncounters.length);
     const cacheImage = images[enemyStart + floorEncounters.length];
     const charonImage = images[enemyStart + floorEncounters.length + 1];
+    const torchImage = images[enemyStart + floorEncounters.length + 2];
+    const flameImage = images[enemyStart + floorEncounters.length + 3];
+    // This copy is only the renderer's wall grid; movement continues to use firstRouteStep.
+    const visualMap: number[][] = floorMap.map(row=>[...row]);
+    for (const cell of sealedForkCells(chosenRoute)) visualMap[cell.y][cell.x] = TileType.LOCKED;
     const {width,height} = ctx.canvas;
+    const fov = 0.6 * width / BASE_WIDTH;
     const [dx,dy] = directions[facing];
     const target: Camera = {x:position.x + 0.5,y:position.y + 0.5,angle:Math.atan2(dy,dx)};
     const actors: Actor[] = [
-      ...floorEncounters.filter(enemy => !cleared.includes(enemy.id)).map(enemy => ({
+      ...wallTorches.map(source=>({id:source.id,x:source.x-0.5,y:source.y-0.5,kind:'torch' as const,scale:0.31})),
+      ...floorEncounters.filter(enemy => !cleared.includes(enemy.id) && !bypassed.includes(enemy.id)).map(enemy => ({
         id:enemy.id,x:enemy.x,y:enemy.y,kind:'enemy' as const,sprite:enemy.sprite,scale:enemy.route === 'guardian' ? 1.18 : 0.92,
       })),
       ...floorActors.filter(actor => actor.kind === 'charon' ||
@@ -71,8 +102,8 @@ export function World({position,facing,cleared,collected,teleportToken,animatedA
       const depth = ex * lookX + ey * lookY;
       if (depth <= 0.15) return;
       const size = height * actor.scale / depth;
-      const left = width * 0.5 * (1 + (-ex * lookY + ey * lookX) / (0.6 * depth)) - size / 2;
-      const image = actor.kind === 'charon' ? charonImage : actor.kind === 'cache' ? cacheImage
+      const left = width * 0.5 * (1 + (-ex * lookY + ey * lookX) / (fov * depth)) - size / 2;
+      const image = actor.kind === 'torch' ? torchImage : actor.kind === 'charon' ? charonImage : actor.kind === 'cache' ? cacheImage
         : enemyImages[floorEncounters.findIndex(enemy => enemy.id === actor.id)];
       if (!image) return;
       const pulse = Number.isFinite(now) && actor.id === animatedActorId;
@@ -81,12 +112,21 @@ export function World({position,facing,cleared,collected,teleportToken,animatedA
         ? 0.075 * Math.sin(Math.PI * hitAge / 220) : 0;
       const breath = pulse ? 0.012 * Math.sin(2 * Math.PI * now / 2600) : 0;
       const spriteHeight = size * (1 + breath - recoil);
+      const isTorch = actor.kind === 'torch';
+      const flicker = Number.isFinite(now) ? Math.sin(now/103 + actor.x*3) : 0;
+      const flameSize = size * (0.32 + flicker*0.055);
+      const flameLeft = left + (size - flameSize)/2;
       for (let x = Math.max(0,Math.ceil(left)); x < Math.min(width,left + size); x++) {
         if (depth >= wallDepth[x] || depth >= spriteDepth[x]) continue;
         const sourceX = Math.max(0,Math.min(image.width - 1,Math.floor((x - left) / size * image.width)));
         const bottom = height / 2 + height / (2 * depth);
-        ctx.drawImage(image,sourceX,0,1,image.height,x,bottom - spriteHeight,1,spriteHeight);
-        spriteDepth[x] = depth;
+        const top = isTorch ? height/2 - spriteHeight*0.3 : bottom - spriteHeight;
+        ctx.drawImage(image,sourceX,0,1,image.height,x,top,1,spriteHeight);
+        if (isTorch && x >= flameLeft && x < flameLeft + flameSize) {
+          const flameX = Math.min(flameImage.width-1,Math.floor((x-flameLeft)/flameSize * flameImage.width));
+          ctx.drawImage(flameImage,flameX,0,1,flameImage.height,x,top-flameSize*0.60,1,flameSize);
+        }
+        if (!isTorch) spriteDepth[x] = depth;
       }
     };
     const draw = (view: Camera,now = -Infinity) => {
@@ -95,10 +135,13 @@ export function World({position,facing,cleared,collected,teleportToken,animatedA
       const pose = `${view.x.toFixed(4)},${view.y.toFixed(4)},${view.angle.toFixed(4)}`;
       if (ctx.canvas.dataset.cameraPose !== pose) ctx.canvas.dataset.cameraPose = pose;
       ctx.imageSmoothingEnabled = false;
-      drawPerspectivePlanes(ctx,width,height,ceiling,floor,{x:view.x,y:view.y,angle:view.angle});
+      drawPerspectivePlanes(ctx,width,height,ceiling,floor,{x:view.x,y:view.y,angle:view.angle},fov);
       const lookX = Math.cos(view.angle),lookY = Math.sin(view.angle);
-      const wallDepth = drawRaycastWalls({context:ctx,width,height,map:floorMap,positionX:view.x,positionY:view.y,directionX:lookX,directionY:lookY,
-        planeX:-lookY * 0.6,planeY:lookX * 0.6,wallImage:wallImages[0],wallImages,doorImage:door,exitImage:exit});
+      const warmLights = wallTorches.filter(source => Math.hypot(source.x-view.x,source.y-view.y) < 4)
+        .map(source=>({x:source.x,y:source.y,radius:1.75,
+          intensity:0.40 + (Number.isFinite(now) ? 0.045*Math.sin(now/113+source.x*2) : 0)}));
+      const wallDepth = drawRaycastWalls({context:ctx,width,height,map:visualMap,positionX:view.x,positionY:view.y,directionX:lookX,directionY:lookY,
+        planeX:-lookY * fov,planeY:lookX * fov,wallImage:wallImages[0],wallImages,doorImage:door,exitImage:exit,lockedGateInset:0.72,warmLights});
       const spriteDepth = new Float32Array(width).fill(Infinity);
       const sorted = [...actors].sort((first,second) => {
         const distance = (actor: Actor) => Math.hypot(actor.x + 0.5 - view.x,actor.y + 0.5 - view.y);
@@ -112,7 +155,8 @@ export function World({position,facing,cleared,collected,teleportToken,animatedA
     const delta = Math.atan2(Math.sin(target.angle - from.angle),Math.cos(target.angle - from.angle));
     const teleported = lastTeleportToken.current !== teleportToken;
     const snap = !initialized.current || motionPreference.matches || teleported;
-    const active = actors.some(actor => actor.id === animatedActorId);
+    const active = actors.some(actor => actor.id === animatedActorId) ||
+      wallTorches.some(source=>Math.hypot(source.x-target.x,source.y-target.y)<3.15);
     lastTeleportToken.current = teleportToken;
     initialized.current = true;
     const started = performance.now();
@@ -138,6 +182,6 @@ export function World({position,facing,cleared,collected,teleportToken,animatedA
     if (snap) { camera.current = target; draw(target); }
     if (!snap || (active && !motionPreference.matches)) frame = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(frame);
-  },[images,position,facing,cleared,collected,teleportToken,animatedActorId]);
-  return <><canvas aria-label="First-person labyrinth" ref={canvas} width={560} height={360}/>{failed && <p role="alert">Dungeon artwork failed to load.</p>}</>;
+  },[images,position,facing,cleared,bypassed,collected,teleportToken,animatedActorId,chosenRoute,canvasWidth]);
+  return <><canvas aria-label="First-person labyrinth" ref={canvas} data-sealed-tiles={sealedForkCells(chosenRoute).map(cell=>`${cell.x},${cell.y}`).join(';')} width={canvasWidth} height={BASE_HEIGHT}/>{failed && <p role="alert">Dungeon artwork failed to load.</p>}</>;
 }

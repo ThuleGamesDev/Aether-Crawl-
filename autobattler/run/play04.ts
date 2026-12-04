@@ -360,6 +360,11 @@ const forkPaths: Record<FirstRoute, readonly Cell[]> = {
   north: [{x:3,y:5},{x:3,y:4},{x:3,y:3},{x:4,y:3},{x:5,y:3},{x:6,y:3},{x:7,y:3},{x:7,y:4},{x:7,y:5},{x:8,y:5}],
   south: [{x:3,y:5},{x:3,y:6},{x:3,y:7},{x:4,y:7},{x:5,y:7},{x:6,y:7},{x:7,y:7},{x:7,y:6},{x:7,y:5},{x:8,y:5}],
 };
+export function sealedForkCells(route?: FirstRoute): readonly Cell[] {
+  return route === 'north' ? [{x:3,y:6},{x:7,y:6}]
+    : route === 'south' ? [{x:3,y:4},{x:7,y:4}] : [];
+}
+
 const sameCell = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y;
 /** Only forward passage along the chosen fork; teleporting to a checkpoint is separate. */
 export function firstRouteStep(progress: FloorProgress, from: Cell, to: Cell): 'allowed' | 'choose' | 'blocked' {
@@ -382,6 +387,9 @@ export interface FloorProgress {
   readonly drachmas: number;
   readonly checkpoint: Cell;
   readonly cleared: readonly string[];
+  readonly lostEncounters: readonly string[];
+  readonly bypassedEncounters: readonly string[];
+  readonly guardianWoundHpMilli?: number;
   readonly claimedLoot: readonly string[];
   readonly collected: readonly string[];
   readonly purchases: readonly string[];
@@ -389,7 +397,7 @@ export interface FloorProgress {
 }
 
 export function createFloorProgress(): FloorProgress {
-  return { threads: 5, drachmas: 10, checkpoint: floorStart, cleared: [], claimedLoot: [], collected: [], purchases: [], complete: false };
+  return { threads: 5, drachmas: 10, checkpoint: floorStart, cleared: [], lostEncounters: [], bypassedEncounters: [], claimedLoot: [], collected: [], purchases: [], complete: false };
 }
 
 function once(ids: readonly string[], id: string): boolean { return !ids.includes(id); }
@@ -400,7 +408,7 @@ export function markCheckpoint(progress: FloorProgress, cell: Cell): FloorProgre
 }
 
 export function recordEncounterVictory(progress: FloorProgress, enemy: FloorEncounter): FloorProgress {
-  if (!once(progress.cleared, enemy.id)) return progress;
+  if (encounterResolved(progress, enemy.id)) return progress;
   return { ...progress, cleared: [...progress.cleared, enemy.id], drachmas: progress.drachmas + enemy.rewardDrachmas };
 }
 
@@ -429,7 +437,7 @@ export function purchaseCharonOffer(progress: FloorProgress, board: InventorySta
   if (!offer) return { ok: false, reason: 'offer-closed' };
   if (progress.purchases.includes(offer.id)) return { ok: false, reason: 'already-purchased' };
   if (progress.drachmas < offer.cost) return { ok: false, reason: 'insufficient-drachmas' };
-  if (!progress.cleared.some(id => id === 'north-raider' || id === 'south-gateward')) return { ok: false, reason: 'offer-closed' };
+  if (!encounterResolved(progress,'north-raider') && !encounterResolved(progress,'south-gateward')) return { ok: false, reason: 'offer-closed' };
   const placed = placeInFirstOpenCell(board, offer.item);
   if (!placed) return { ok: false, reason: 'no-room' };
   return {
@@ -445,6 +453,41 @@ export function loseOneThread(progress: FloorProgress): ThreadLoss {
   if (progress.complete || progress.threads <= 0) return { progress, ended: progress.threads <= 0 };
   const threads = progress.threads - 1;
   return { progress: { ...progress, threads }, ended: threads === 0 };
+}
+
+export function encounterResolved(progress: FloorProgress, enemyId: string): boolean {
+  return progress.cleared.includes(enemyId) || progress.bypassedEncounters.includes(enemyId);
+}
+
+export function canBypassEncounter(progress: FloorProgress, enemyId: string): boolean {
+  const enemy = floorEncounters.find(candidate => candidate.id === enemyId);
+  return Boolean(enemy && enemy.route !== 'guardian' && progress.threads > 0 && !progress.complete
+    && progress.lostEncounters.includes(enemyId) && !encounterResolved(progress,enemyId));
+}
+
+export function bypassEncounter(progress: FloorProgress, enemyId: string): FloorProgress {
+  return canBypassEncounter(progress,enemyId)
+    ? { ...progress, bypassedEncounters: [...progress.bypassedEncounters,enemyId] }
+    : progress;
+}
+
+/** Only an actual enemy victory consumes the attempt and enables recovery. */
+export function recordEncounterDefeat(progress: FloorProgress, enemy: FloorEncounter, battle: BattleResult): ThreadLoss {
+  if (battle.outcome.type !== 'victory' || battle.outcome.winnerId !== enemy.id || encounterResolved(progress,enemy.id)) {
+    return {progress,ended:progress.threads <= 0};
+  }
+  const loss = loseOneThread(progress);
+  if (loss.progress === progress) return loss;
+  const hp = battle.finalStates.find(actor => actor.combatantId === enemy.id)?.hpMilli;
+  const guardianWoundHpMilli = enemy.route === 'guardian' && hp !== undefined
+    ? Math.max(1000,Math.min(progress.guardianWoundHpMilli ?? enemy.hp,enemy.hp,hp))
+    : progress.guardianWoundHpMilli;
+  return { ...loss, progress: { ...loss.progress, guardianWoundHpMilli,
+    lostEncounters: once(progress.lostEncounters,enemy.id) ? [...progress.lostEncounters,enemy.id] : progress.lostEncounters } };
+}
+
+export function encounterStartingHp(enemy: FloorEncounter, progress?: FloorProgress): number {
+  return enemy.route === 'guardian' ? progress?.guardianWoundHpMilli ?? enemy.hp : enemy.hp;
 }
 
 export function finishFloor(progress: FloorProgress): FloorProgress {
@@ -463,6 +506,7 @@ export function simulateFloorEncounter(
   attempt = 0,
   heroId: ExpeditionHeroId = 'hoplite',
   progression: HeroProgress = createHeroProgress(heroId),
+  progress?: FloorProgress,
 ): BattleResult {
   const enemy = floorEncounters.find(candidate => candidate.id === enemyId);
   if (!enemy) throw new Error(`Unknown floor encounter: ${enemyId}`);
@@ -477,7 +521,7 @@ export function simulateFloorEncounter(
     inventory,
     baseStats: expeditionBaseStats(progression, floorContent.ruleset, hp),
   }, floorContent));
-  const spec = value(createBattleSpec(seed, heroSnapshot, enemySnapshot(enemy.id, enemy.inventory, enemy.hp, enemy.hp), floorContent));
+  const spec = value(createBattleSpec(seed, heroSnapshot, enemySnapshot(enemy.id, enemy.inventory, enemy.hp, encounterStartingHp(enemy,progress)), floorContent));
   return value(simulateBattle(spec, floorContent));
 }
 

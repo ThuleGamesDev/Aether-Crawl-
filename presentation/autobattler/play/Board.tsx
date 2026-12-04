@@ -36,18 +36,16 @@ function effectSummary(definitionId: string, itemTier: number): string {
   return effects.join('; ') || 'Passive item';
 }
 
-export function inventoryItemTooltip(definition: InventoryItemDefinition, instance: ItemInstance, cells = definition.footprint): string {
-  const width = Math.max(...cells.map(cell => cell.x)) - Math.min(...cells.map(cell => cell.x)) + 1;
-  const height = Math.max(...cells.map(cell => cell.y)) - Math.min(...cells.map(cell => cell.y)) + 1;
+export function inventoryItemTooltip(definition: InventoryItemDefinition, instance: ItemInstance): string {
   const tier = floorContent.getBattleItem(definition.id)?.tiers.find(entry => entry.tier === instance.tier);
   const cost = tier?.manaCostMilli !== undefined ? ` · Mana ${tier.manaCostMilli / 1000}`
     : tier?.staminaCostMilli ? ` · Stamina ${tier.staminaCostMilli / 1000}` : '';
   const attack = tier?.attackStyle ? ` · ${tier.attackStyle.toUpperCase()} attack` : '';
-  return `${definition.name} · ${definition.rarity} ${definition.kind} · ${width}×${height} · Tier ${instance.tier}${attack}${cost}: ${effectSummary(definition.id,instance.tier)}`;
+  return `${definition.name} · ${definition.rarity} ${definition.kind} · Tier ${instance.tier}${attack}${cost}: ${effectSummary(definition.id,instance.tier)}`;
 }
 
 export function boardItemTooltip(item: BoardItemView): string {
-  return inventoryItemTooltip(item.definition,item.instance,item.occupiedCells);
+  return inventoryItemTooltip(item.definition,item.instance);
 }
 
 export function Board({state, selected, lootableInstanceIds, combatCues, attackDamageBonuses, preview, onCell, onDragItem, onDragItemEnd, onLootDragHover, onDropPackItem, onDropLoot, onRotate, onRotatePreview, onItemHover, onCellHover}: {

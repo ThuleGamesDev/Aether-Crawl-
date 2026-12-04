@@ -36,11 +36,10 @@ Der [verbindliche Nachtrag im GDD](MOTM_INVENTORY_AUTOBATTLER_GDD_v0.1.md#verbin
 
 ## Aktueller Spielstand und nächste Abnahmen
 
-Die Menüoption **Play Autobattler Demo** startet die vollständige erste Etage aus AB-PLAY04: Startausrüstung, zwei Routen, Charon, Wächter und Ausgang. AB-PLAY05A1 liefert reale, ausdrücklich lootbare Gegneritems. Der aktuelle Layout-Pass nutzt die volle Desktopbreite und hält Kontextaktionen unter dem Weltbild. AB-PLAY05B3 schaltet die Minotaurus-Intervention nur im Expedition-Ruleset ein; schnelle Kämpfe und der unkonfigurierte Simulator bleiben unverändert. Der neue Heldenstart zeigt Hoplit, Sturmrufer und Pyromant vor dem Run und führt die Auswahl über echte registrierte Startgegenstände in die vorhandene R1A/R2B-Pipeline.
+**New Expedition** startet die erste Etage mit Hoplit, Sturmrufer oder Pyromant, einer optionalen Startausrüstung, zwei verbindlichen Routen, Charon, Wächter und Ausgang. Gegnerbeute, Charons drei Angebote und die Itemdetails verwenden echte registrierte Gegenstände. Die Kämpfe werden in Echtzeit abgespielt (#75); das ändert weder die Simulation noch EP, Beute oder Kampfregeln. AB-PLAY05B3 schaltet die Minotaurus-Intervention ausschließlich für Expeditionen ein.
 
-Der erste Abzweig verlangt eine verbindliche Nord- oder Südwahl; der andere Ast und bereits durchquerte Routenkanten bleiben gesperrt. Beide Wege treffen vor Charon zusammen. Ariadnes Faden setzt nach Niederlage am sicheren Punkt vor der aktuellen Begegnung fort, ohne die Wahl oder bereits verbuchte Belohnungen zurückzusetzen.
+Der erste Abzweig verlangt eine verbindliche Nord- oder Südwahl; der andere Ast und bereits durchquerte Routenkanten bleiben gesperrt. Beide Wege treffen vor Charon zusammen. Beide Zugänge zum ungewählten Ast bekommen ein sichtbares Fallgitter. Nach einer echten Niederlage verbraucht Ariadnes Faden einen Knoten und setzt am sicheren Punkt vor der Begegnung fort. Solange mindestens ein Knoten bleibt, kann man einen gewöhnlichen Gegner erneut versuchen oder ohne Sieg, Beute, Cache oder zusätzliche EP passieren. Charon bleibt erreichbar. Der Etagenwächter muss tatsächlich besiegt werden und behält bei einem Rückkampf seine erlittenen Wunden. Technische Abbrüche ändern nichts. Auf dem Laptop liegt die ungequetschte Egoansicht hinter Inventar, Karte und Aktionen; Beleuchtung und Tooltips bleiben lesbar, ohne das Bild an der Weggabelung zu verkleinern.
 
-AB-PLAY05C ergänzt kompakte, PNG-gestützte Itemdetails für beide Inventare, Loot und Charons vorhandenes Angebot; angezeigte Werte stammen aus den vorhandenen Itemdaten. [PR #63](https://github.com/ThuleGamesDev/Aether-Crawl-/pull/63) ist offen.
 
 | Reihenfolge | Paket | Abnahmekriterien | Status |
 | --- | --- | --- | --- |
