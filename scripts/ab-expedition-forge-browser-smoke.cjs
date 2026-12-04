@@ -1,0 +1,90 @@
+const assert = require('node:assert/strict');
+const {spawn}=require('node:child_process');
+const {chromium}=require('playwright');
+
+const host='127.0.0.1';
+const port=process.env.AB_FORGE_PORT||'4780';
+const origin=`http://${host}:${port}/`;
+const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','--host',host,'--port',port,'--strictPort','--bypass-lock'],{stdio:'ignore'});
+
+async function ready() {
+  for(let i=0;i<60;i++){
+    try { if((await fetch(origin)).ok) return; } catch {}
+    await new Promise(resolve=>setTimeout(resolve,200));
+  }
+  throw new Error('Production preview failed to start.');
+}
+
+async function verify(browser,viewport,touch) {
+  const page=await browser.newPage({viewport,hasTouch:touch,isMobile:touch,reducedMotion:'reduce'});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  const root=page.locator('.play04');
+  const button=(name)=>page.getByRole('button',{name,exact:true});
+  const action=async control=>{
+    const d=await control.evaluate(e=>{
+      const r=e.getBoundingClientRect(),hit=e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      return { x:r.x,y:r.y,right:r.right,bottom:r.bottom,view:[innerWidth,innerHeight],hit};
+    });
+    assert.ok(d.hit&&d.x>=-1&&d.y>=-1&&d.right<=d.view[0]+1&&d.bottom<=d.view[1]+1,`Control should be visible without scroll: ${JSON.stringify(d)}`);
+    if(touch)await control.tap();else await control.click();
+  };
+  const docNoScroll=async ()=>{
+    const dims=await root.evaluate(e=>[e.scrollHeight,e.clientHeight,document.documentElement.scrollHeight,innerHeight]);
+    assert.ok(dims[0]<=dims[1]+1&&dims[2]<=dims[3]+1,JSON.stringify(dims));
+  };
+  const move=async (id,to)=>{
+    await action(page.locator(`[data-motion="${id}"]`));
+    await page.waitForFunction(value=>document.querySelector('.play-compass')?.innerText.trim()===value,to,{timeout:4000});
+  };
+  await page.goto(origin,{waitUntil:'networkidle'});
+  await action(button('New Expedition'));
+  await button('Choose Hoplite').waitFor();
+  await action(button('Choose Hoplite'));
+  await action(page.locator('[data-start-kit="kopis"]'));
+  if(touch) await action(button('Pack'));
+  const tables=page.getByRole('region',{name:'Hero attributes'});
+  await tables.getByRole('heading',{name:'Secondary Stats'}).waitFor();
+  assert.deepEqual(await tables.locator('[data-hero-stat]').allTextContents(),['10','5','5','10']);
+  assert.deepEqual(await tables.locator('[data-hero-derived]').allTextContents(),['+1','+0','+0','0%','150% + 1']);
+  await docNoScroll();
+  if(touch) await action(button('World'));
+  await move('forward','→ East · 2,5');await move('forward','→ East · 3,5');
+  await action(button('North · safer'));
+  for(const [id,to] of [['turn-left','↑ North · 3,5'],['forward','↑ North · 3,4'],['forward','↑ North · 3,3'],['turn-right','→ East · 3,3'],['forward','→ East · 4,3']])await move(id,to);
+  await action(button('Fight'));
+  const reward=page.locator('[data-loot-option="north-raider-1"]');
+  await reward.waitFor({timeout:25_000});
+  await action(reward);
+  await action(page.locator('.play-pack [data-cell="4,0"]'));
+  for(const [id,to] of [['forward','→ East · 5,3'],['forward','→ East · 6,3'],['forward','→ East · 7,3'],['turn-right','↓ South · 7,3'],['forward','↓ South · 7,4'],['forward','↓ South · 7,5'],['turn-left','→ East · 7,5'],['forward','→ East · 8,5']])await move(id,to);
+  const gold=await root.getAttribute('data-drachmas');
+  await action(button('Open forge'));
+  const forge=page.getByRole('region',{name:'Olympian Forge'});
+  await forge.waitFor();
+  assert.match(await forge.innerText(),/2 × Tier I\s*→\s*1 × Tier II/);
+  assert.match(await forge.locator('.play-forge-changes').innerText(),/Damage[\s\S]*9\s*→\s*10/i);
+  await docNoScroll();
+  await action(button('Fuse 2 → 1 · Free'));
+  assert.equal(await root.getAttribute('data-drachmas'),gold);
+  assert.equal(await forge.locator('[data-forge-fuse]').count(),0);
+  await action(button('Leave forge'));
+  if(touch) await action(button('Pack'));
+  const survivor=page.locator('.play-pack button[data-item-id="bronze_kopis"]');
+  assert.equal(await survivor.count(),2,'One two-cell Kopis remains in the original placement.');
+  assert.match(await survivor.first().getAttribute('aria-label'),/Tier 2/);
+  assert.equal(await page.locator('.play-pack button[data-item-id]:not([data-item-id="bronze_kopis"])').count(),0,'The spare was consumed exactly once.');
+  await docNoScroll();
+  assert.deepEqual(errors,[]);
+  console.log(`Forge: ${viewport.width}×${viewport.height}, stats and real North loot fusion verified`);
+  await page.close();
+}
+
+let browser;
+(async()=>{
+  await ready();
+  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),headless:true,args:['--no-sandbox']});
+  await verify(browser,{width:1366,height:768},false);
+  await verify(browser,{width:740,height:360},true);
+  await verify(browser,{width:740,height:320},true);
+})().catch(err=>{console.error(err);process.exitCode=1;}).finally(async()=>{await browser?.close();server.kill('SIGTERM');});

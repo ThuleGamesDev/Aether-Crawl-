@@ -1,0 +1,22 @@
+.play04 .play-forge>small{font:700 9px/1.1 ui-monospace,monospace;letter-spacing:.13em;color:#e3ba73}
+.play04 .play-forge h2{margin:2px 0 5px}
+.play04 .play-forge-preview{display:flex;align-items:center;justify-content:center;gap:8px;line-height:1.28;padding:4px 6px;border:1px solid #8e734866;border-radius:4px;background:#282614b5}
+.play04 .play-forge-preview>img{width:37px;height:53px;object-fit:contain;image-rendering:pixelated}
+.play04 .play-forge-preview b{color:#edbd6c}
+.play04 .play-forge-pages{display:flex;align-items:center}
+.play04 .play-forge-pages button{padding:2px 10px}
+.play04 .play-forge-changes{display:flex;justify-content:center;gap:8px;margin:6px 0 3px}
+.play04 .play-forge-changes>div{min-width:0;padding:2px 5px;border-left:1px solid #b597605c}
+.play04 .play-forge-changes dt{font:700 9px/1.1 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.06em;color:#c3b38a}
+.play04 .play-forge-changes dd{margin:1px 0;color:#eadabc;font:11px/1.15 ui-monospace,monospace}
+.play04 .play-forge .play-forge-instructions{display:block;margin:4px 0}
+.play04[data-floor-phase="forge"] .play-controls{display:none}
+@media (orientation:landscape) and (max-height:520px) {
+  .play04[data-floor-phase="forge"] .play-scene canvas{max-height:15dvh}
+  .play04[data-floor-phase="forge"] .play-forge-preview>img{width:27px;height:38px}
+  .play04[data-floor-phase="forge"] .play-forge button{min-height:44px}
+}
+.play04 .play-map .map-forge {background:#332c1c;color:#ffd378;box-shadow:inset 0 0 0 1px #b2834b}
+@media (orientation:landscape) and (max-height:360px) {
+  .play04[data-floor-phase="forge"] .play-scene canvas{max-height:8dvh}
+}
