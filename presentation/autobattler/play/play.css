@@ -493,3 +493,10 @@
  .play04[data-floor-phase="shop"] .play04-header p,.play04[data-floor-phase="shop"] .play04-header small{display:none}
  .play04[data-floor-phase="shop"] .play04-header{padding-bottom:3px}
 }
+
+/* Keep the fork decision and movement controls within the viewport. */
+.play04[data-route-choice="pending"] .play-scene canvas{max-height:30dvh;object-fit:contain}
+.play04[data-route-choice="pending"] .play-overlay{padding:4px 8px;margin-top:2px}
+.play04[data-route-choice="pending"] .play-overlay h2{font-size:15px;margin:2px 0}
+.play04[data-route-choice="pending"] .play-overlay p{margin:2px 0;font-size:11px}
+.play04[data-route-choice="pending"] .play-actions button{min-height:44px;margin:2px 4px 0 0}
