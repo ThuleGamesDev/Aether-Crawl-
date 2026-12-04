@@ -17,6 +17,8 @@ import { deriveMinotaurHudCue } from './minotaurCue';
 import { deriveCombatResources, type CombatResourceState } from './combatResources';
 import { ItemInfoPeek } from './ItemInfo';
 import { World, asset } from './World';
+import { getEnemyVisualPath } from '../../../data/assetRegistry';
+import './expedition-ui-art.css';
 import { awardResolvedBattleXp, createHeroProgress, deriveExpeditionStats, expeditionMaxHpMilli, HERO_PROGRESSION_TUNING, xpRequiredForNextLevel, type HeroProgress } from '../../../autobattler/run/heroProgression';
 import './play.css';
 
@@ -731,6 +733,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     const definition = instance ? floorContent.inventoryRegistry.get(instance.definitionId) : undefined;
     return instance && definition ? [{instance,definition,lootable:panelEnemy.lootableInstanceIds.includes(instanceId)}] : [];
   }) ?? [];
+  const opponentArt = panelEnemy && getEnemyVisualPath(panelEnemy.sprite);
   const targetHp = panelEnemy ? progress.cleared.includes(panelEnemy.id) ? 0 : liveHp(panelEnemy.id,panelEnemy.hp) : undefined;
   const fightVisible = phase === 'explore' && Boolean(nextEnemy);
   const merchantVisible = phase === 'explore' && nearCharon;
@@ -745,7 +748,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const southLoot = southEncounter ? enemyLootOptions(southEncounter) : [];
   const southLootLabel = southLoot.map(option => option.definition.name).join(' or ') || 'enemy gear';
 
-  return <main className="play01 play04" ref={root} tabIndex={-1} onClickCapture={event => {
+  return <main className="play01 play04" style={{'--expedition-frame': `url("${asset('assets/maze/ui/bronze-plaque.png')}")`} as React.CSSProperties} ref={root} tabIndex={-1} onClickCapture={event => {
     const pointerId = (event.nativeEvent as PointerEvent).pointerId;
     if (motionPointer.current !== undefined && pointerId === motionPointer.current) {
       motionPointer.current = undefined;
@@ -822,7 +825,9 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       </aside>
       <section className="play-center">
         <div className="play-scene">
-          <World position={position} facing={facing} cleared={progress.cleared} collected={progress.collected} teleportToken={teleportToken}/>
+          <World position={position} facing={facing} cleared={progress.cleared} collected={progress.collected} teleportToken={teleportToken}
+            animatedActorId={phase === 'battle' ? currentEnemyId : phase === 'explore' ? (nextEnemy?.id ?? (merchantVisible ? 'charon' : undefined)) : undefined}
+            hitEventId={phase === 'battle' && currentEnemyId ? worldVfx.find(cue=>cue.event.targetCombatantId === currentEnemyId && Number(cue.event.data.effectiveHpDamageMilli) > 0)?.event.eventId : undefined}/>
           {minotaurCue && <div className={`play-minotaur-cue ${minotaurCue.phase}`} data-minotaur-phase={minotaurCue.phase}
             data-event-id={minotaurCue.eventId} data-event-time-ms={minotaurCue.eventTimeMs}
             data-pulse={minotaurCue.pulse} role="status" aria-live="polite" aria-atomic="true">
@@ -893,7 +898,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             const src = event.source && 'combatantId' in event.source ? event.source : undefined;
             return <div key={event.eventId} data-activation-source={src?.definitionId}>{src?.combatantId === heroId ? selectedHero.name : currentEnemy?.name} · {floorContent.inventoryRegistry.get(src?.definitionId ?? '')?.name ?? 'An item'}</div>;
           })}</>}
-          {phase === 'shop' && <><small>CHARON’S MARKET</small><h2>Charon · {progress.drachmas} ◈</h2>
+          {phase === 'shop' && <><small>CHARON’S MARKET</small><h2 className="play-charon-title"><img className="play-charon-portrait" data-charon-portrait src={asset('assets/maze/characters/charon/charon_portrait.png')} alt="" draggable={false}/>Charon · {progress.drachmas} ◈</h2>
             <div className="play-charon-offers">{charonOffers.map((offer,index)=>{const definition=floorContent.inventoryRegistry.get(offer.item.definitionId);if(!definition)return null;const art=itemBoardArtworkPath(definition.iconAssetId ?? definition.id);const sold=progress.purchases.includes(offer.id);return <div key={offer.id} className="play-charon-offer-page" data-offer-id={offer.id} data-active={index===shopPage}><ItemInfoPeek definition={definition} instance={offer.item} attackDamageBonusMilli={damageBonusForItem(definition.id,offer.item.tier)} className="play-charon-peek"><button type="button" disabled={sold||progress.drachmas<offer.cost} onClick={()=>buyCharon(offer.id)}>{art&&<img src={asset(art)} alt=""/>}<span>{offer.name} · {sold?'Sold':`Buy · ${offer.cost} ◈`}</span></button></ItemInfoPeek></div>})}</div>
             <div className="play-charon-nav"><button type="button" onClick={()=>setShopPage((shopPage+charonOffers.length-1)%charonOffers.length)} aria-label="Previous offer">‹</button><span>{shopPage+1} / {charonOffers.length}</span><button type="button" onClick={()=>setShopPage((shopPage+1)%charonOffers.length)} aria-label="Next offer">›</button><button className="play-overlay-secondary" onClick={() => { changePhase('explore'); tell(''); }}>Leave Charon</button></div></>}
           {phase === 'defeat' && <><small>THREAD FRAYED · {progress.threads} NODES REMAIN</small><h2>Defeat</h2><p>Returning to safe point {progress.checkpoint.x},{progress.checkpoint.y} with full HP. Cleared encounters, claimed loot and paid Drachmas remain.</p></>}
@@ -952,7 +957,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         <div className="play-resources"><span aria-label={`${progress.threads} Ariadne's Thread nodes remain`}>◇ {progress.threads}/5</span><span aria-label={`${progress.drachmas} Drachmas`}>◈ {progress.drachmas} Drachmas</span></div>
         {panelEnemy ? <section className="play-opponent" data-opponent-id={panelEnemy.id} aria-label={`Opponent: ${panelEnemy.name}`}>
           <small>{progress.cleared.includes(panelEnemy.id) ? 'CLEARED' : `AHEAD · ${floorEncounters.indexOf(panelEnemy) + 1} / ${floorEncounters.length}`}</small>
-          <h2>{panelEnemy.name}</h2><strong>{targetHp === undefined ? '' : formatMilli(targetHp)}{targetHp === undefined ? '' : ' HP'}</strong>
+          <h2>{opponentArt && <img className="play-opponent-art" data-opponent-art={panelEnemy.id} src={asset(opponentArt)} alt="" draggable={false}/>}<span>{panelEnemy.name}</span></h2><strong>{targetHp === undefined ? '' : formatMilli(targetHp)}{targetHp === undefined ? '' : ' HP'}</strong>
           {phase === 'battle' && <CombatResourceReadout state={enemyCombatResources} combatantId={panelEnemy.id} staminaRegen={floorContent.ruleset.staminaRegenerationPerSecondMilli} manaRegen={floorContent.ruleset.manaRegenerationPerSecondMilli ?? 0}/>}
           <h3>Enemy pack</h3>
           <Board state={panelEnemy.inventory} lootableInstanceIds={panelEnemy.lootableInstanceIds} combatCues={enemyCombatCues}/>

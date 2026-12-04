@@ -1,0 +1,35 @@
+/* The bronze plaque is a real PNG. The nine slices leave the center and mouse/touch targets unchanged. */
+.expedition-menu .expedition-menu-actions>button,
+.expedition-menu .expedition-menu-guide,
+.play04 :is(.play-hero-choice,.play-pack,.play-enemy,.play-overlay,.play-loot-tray),
+.play04 :is(.play-hero-choice-button,.play-start-kits>button,.play-interact,.play-compact-nav>button) {
+  border-image:var(--expedition-frame) 116 96 / 9px stretch;
+}
+.expedition-menu .expedition-menu-start {
+  background-color:#304535;
+  box-shadow:inset 0 0 0 2px #caa35a38,0 6px 22px #0008;
+}
+.expedition-menu .expedition-menu-start:hover {background-color:#405b43}
+:is(.expedition-menu,.play04) button:focus-visible {outline:2px solid #ffdc8c;outline-offset:2px}
+.play04 .play-hero-choice[data-hero-choice-card="hoplite"] {background-color:#291f16}
+.play04 .play-hero-choice[data-hero-choice-card="stormcaller"] {background-color:#142630}
+.play04 .play-hero-choice[data-hero-choice-card="pyromancer"] {background-color:#321e18}
+.play04 .play-opponent h2 {display:flex;align-items:center;gap:8px}
+.play04 .play-opponent-art,.play04 .play-charon-portrait {
+  width:36px;height:36px;flex:none;object-fit:contain;image-rendering:pixelated;
+  background:#101a16;border:1px solid #7e693e;border-radius:4px;
+}
+.play04 .play-charon-title {display:flex;align-items:center;gap:8px}
+@media (max-height:520px), (max-width:760px) {
+  .play04 :is(.play-hero-choice,.play-pack,.play-enemy,.play-overlay,.play-loot-tray,.play-hero-choice-button,.play-start-kits>button,.play-interact,.play-compact-nav>button) {
+    border-image-width:5px;
+  }
+  .play04 .play-opponent h2,.play04 .play-charon-title {gap:4px}
+  .play04 .play-opponent-art,.play04 .play-charon-portrait {width:20px;height:20px}
+}
+@media (forced-colors:active) {
+  .expedition-menu .expedition-menu-actions>button,.expedition-menu .expedition-menu-guide,
+  .play04 :is(.play-hero-choice,.play-pack,.play-enemy,.play-overlay,.play-loot-tray,.play-hero-choice-button,.play-start-kits>button,.play-interact,.play-compact-nav>button){border-image:none;border-color:ButtonText}
+}
+
+.play04 .play-opponent-art,.play04 .play-charon-portrait {box-sizing:border-box}

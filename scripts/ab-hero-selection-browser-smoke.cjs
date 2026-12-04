@@ -34,6 +34,14 @@ async function tap(page,locator,label){await inViewportAndHit(page,locator,label
 async function move(page,motion,expected){await tap(page,page.locator(`.play-controls [data-motion="${motion}"]`),motion);await page.waitForFunction(value=>document.querySelector('.play-compass')?.innerText.trim()===value,expected,{timeout:5000});await noScroll(page,`move ${motion}`);}
 async function enter(page){
   await page.goto(`${origin}${base}`,{waitUntil:'networkidle'});
+  const frame=await page.getByRole('button',{name:'New Expedition'}).evaluate(async button => {
+    const source=getComputedStyle(button).borderImageSource;
+    const url=source.match(/^url\(["']?(.*?)["']?\)$/)?.[1];
+    if(!url)return null;
+    const image=new Image();image.src=url;await image.decode();
+    return {path:new URL(url).pathname,width:image.naturalWidth};
+  });
+  assert.ok(frame?.path.endsWith('/assets/maze/ui/bronze-plaque.png')&&frame.width>0,'Menu uses the decoded bronze frame, including on a base path.');
   await tap(page,page.getByRole('button',{name:'New Expedition'}),'menu demo entry');
   await page.locator('.play04[data-floor-phase="hero-select"]').waitFor({state:'visible'});
 }
@@ -118,6 +126,8 @@ async function safeFirstFight(page,id,activationItems,{atFork=false,routeChosen=
   await move(page,'turn-left','↑ North · 3,5');await move(page,'forward','↑ North · 3,4');await move(page,'forward','↑ North · 3,3');
   await move(page,'turn-right','→ East · 3,3');await move(page,'forward','→ East · 4,3');
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),'north-raider','The first visible enemy is the safe-route Raider.');
+  const portrait=await page.locator('[data-opponent-art="north-raider"]').evaluate(async img=>{await img.decode();return {width:img.naturalWidth,path:new URL(img.src).pathname};});
+  assert.ok(portrait.width>0&&portrait.path.endsWith('/labyrinth_raider.png'),'The first enemy uses the actual registered portrait art.');
   if(page.viewportSize().width>1000){
     const map=page.locator('.play-enemy .play-map');const mapBox=await map.boundingBox();
     assert.ok(await map.isVisible()&&mapBox&&mapBox.y>=0&&mapBox.y+mapBox.height<=page.viewportSize().height+1,`The current desktop minimap is visible without scrolling: ${JSON.stringify(mapBox)}`);
