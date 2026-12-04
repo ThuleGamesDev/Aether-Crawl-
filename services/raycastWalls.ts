@@ -16,12 +16,14 @@ export function drawRaycastWalls(args: {
   wallImages?: readonly HTMLImageElement[];
   doorImage: HTMLImageElement;
   exitImage: HTMLImageElement;
+  projectionScale?: number;
   lockedGateInset?: number;
   warmLights?: readonly { x: number; y: number; radius: number; intensity: number }[];
 }): Float32Array {
   const { context, width, height, map, positionX, positionY, directionX, directionY, planeX, planeY, wallImage, doorImage, exitImage } = args;
   const wallImages = args.wallImages?.length ? args.wallImages : [wallImage];
   const zBuffer = new Float32Array(width).fill(Infinity);
+  const projectionHeight = height * (args.projectionScale ?? 1);
 
   for (let screenX = 0; screenX < width; screenX += 2) {
     const cameraX = 2 * screenX / width - 1;
@@ -89,7 +91,7 @@ export function drawRaycastWalls(args: {
     const wallDistance = gateDistance ?? surfaceDistance;
     for (let offset = 0; offset < 2 && screenX + offset < width; offset += 1) zBuffer[screenX + offset] = wallDistance;
 
-    const lineHeight = Math.floor(height / Math.max(0.05, wallDistance));
+    const lineHeight = Math.floor(projectionHeight / Math.max(0.05, wallDistance));
     const drawStart = -lineHeight / 2 + height / 2;
     const texture = (tileType === TileType.DOOR || tileType === TileType.LOCKED) ? doorImage
       : tileType === TileType.EXIT ? exitImage

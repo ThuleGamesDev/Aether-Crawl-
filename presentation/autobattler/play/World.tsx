@@ -31,6 +31,8 @@ type Camera = { x: number; y: number; angle: number };
 type Actor = { id: string; x: number; y: number; kind: 'enemy' | 'charon' | 'cache' | 'torch'; sprite?: string; scale: number };
 const MOVE_MS = 190;
 const BASE_WIDTH = 560, BASE_HEIGHT = 360;
+// Match the horizontal and vertical focal-length changes without moving the player.
+const EXPEDITION_PROJECTION_SCALE = 0.86;
 const ease = (progress: number) => progress * progress * (3 - 2 * progress);
 
 export function World({position,facing,cleared,bypassed,collected,teleportToken,animatedActorId,hitEventId,chosenRoute}: {
@@ -84,7 +86,8 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
     const visualMap: number[][] = floorMap.map(row=>[...row]);
     for (const cell of sealedForkCells(chosenRoute)) visualMap[cell.y][cell.x] = TileType.LOCKED;
     const {width,height} = ctx.canvas;
-    const fov = 0.6 * width / BASE_WIDTH;
+    const fov = 0.6 * width / BASE_WIDTH / EXPEDITION_PROJECTION_SCALE;
+    const projectionHeight = height * EXPEDITION_PROJECTION_SCALE;
     const [dx,dy] = directions[facing];
     const target: Camera = {x:position.x + 0.5,y:position.y + 0.5,angle:Math.atan2(dy,dx)};
     const actors: Actor[] = [
@@ -101,7 +104,8 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
       const ex = actor.x + 0.5 - view.x,ey = actor.y + 0.5 - view.y;
       const depth = ex * lookX + ey * lookY;
       if (depth <= 0.15) return;
-      const size = height * actor.scale / depth;
+      const tileHeight = projectionHeight / depth;
+      const size = tileHeight * actor.scale;
       const left = width * 0.5 * (1 + (-ex * lookY + ey * lookX) / (fov * depth)) - size / 2;
       const image = actor.kind === 'torch' ? torchImage : actor.kind === 'charon' ? charonImage : actor.kind === 'cache' ? cacheImage
         : enemyImages[floorEncounters.findIndex(enemy => enemy.id === actor.id)];
@@ -116,11 +120,11 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
       const flicker = Number.isFinite(now) ? Math.sin(now/103 + actor.x*3) : 0;
       const flameSize = size * (0.26 + flicker*0.045);
       const flameLeft = left + (size - flameSize)/2;
+      const bottom = height / 2 + tileHeight / 2;
+      const top = isTorch ? height/2 - spriteHeight*0.3 : bottom - spriteHeight;
       for (let x = Math.max(0,Math.ceil(left)); x < Math.min(width,left + size); x++) {
         if (depth >= wallDepth[x] || depth >= spriteDepth[x]) continue;
         const sourceX = Math.max(0,Math.min(image.width - 1,Math.floor((x - left) / size * image.width)));
-        const bottom = height / 2 + height / (2 * depth);
-        const top = isTorch ? height/2 - spriteHeight*0.3 : bottom - spriteHeight;
         ctx.drawImage(image,sourceX,0,1,image.height,x,top,1,spriteHeight);
         if (isTorch && x >= flameLeft && x < flameLeft + flameSize) {
           const flameX = Math.min(flameImage.width-1,Math.floor((x-flameLeft)/flameSize * flameImage.width));
@@ -135,13 +139,14 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
       const pose = `${view.x.toFixed(4)},${view.y.toFixed(4)},${view.angle.toFixed(4)}`;
       if (ctx.canvas.dataset.cameraPose !== pose) ctx.canvas.dataset.cameraPose = pose;
       ctx.imageSmoothingEnabled = false;
-      drawPerspectivePlanes(ctx,width,height,ceiling,floor,{x:view.x,y:view.y,angle:view.angle},fov);
+      drawPerspectivePlanes(ctx,width,height,ceiling,floor,{x:view.x,y:view.y,angle:view.angle},fov,EXPEDITION_PROJECTION_SCALE);
       const lookX = Math.cos(view.angle),lookY = Math.sin(view.angle);
       const warmLights = wallTorches.filter(source => Math.hypot(source.x-view.x,source.y-view.y) < 4)
         .map(source=>({x:source.x,y:source.y,radius:1.75,
           intensity:0.40 + (Number.isFinite(now) ? 0.045*Math.sin(now/113+source.x*2) : 0)}));
       const wallDepth = drawRaycastWalls({context:ctx,width,height,map:visualMap,positionX:view.x,positionY:view.y,directionX:lookX,directionY:lookY,
-        planeX:-lookY * fov,planeY:lookX * fov,wallImage:wallImages[0],wallImages,doorImage:door,exitImage:exit,lockedGateInset:0.72,warmLights});
+        planeX:-lookY * fov,planeY:lookX * fov,wallImage:wallImages[0],wallImages,doorImage:door,exitImage:exit,lockedGateInset:0.72,warmLights,
+        projectionScale:EXPEDITION_PROJECTION_SCALE});
       const spriteDepth = new Float32Array(width).fill(Infinity);
       const sorted = [...actors].sort((first,second) => {
         const distance = (actor: Actor) => Math.hypot(actor.x + 0.5 - view.x,actor.y + 0.5 - view.y);
