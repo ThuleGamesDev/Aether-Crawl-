@@ -393,14 +393,14 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   }
   function openCharon() {
     if (phaseRef.current !== 'explore' || !nearCharon) return;
-    clearSettledCombatCue(); stopHold(); select(''); changePhase('shop'); tell('Charon keeps one fixed offer for this run.');
+    clearSettledCombatCue(); stopHold(); select(''); changePhase('shop'); tell('Charon offers fixed wares for this run.');
   }
   function buyCharon(offerId: string) {
     if (phaseRef.current !== 'shop') return;
     const purchase = purchaseCharonOffer(progressRef.current,boardRef.current,offerId);
     if (!purchase.ok) {
       const reasons = {
-        'already-purchased':'Charon’s single offer has already been bought.',
+        'already-purchased':'This offer has already been bought.',
         'insufficient-drachmas':'Not enough Drachmas for the Bronze Aspis.',
         'no-room':'Make room in your pack before buying.',
         'offer-closed':'Clear one route encounter before trading.',
@@ -773,8 +773,8 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             return <div key={event.eventId}>{src?.combatantId === 'hoplite' ? 'Hoplite' : currentEnemy?.name} · {floorContent.inventoryRegistry.get(src?.definitionId ?? '')?.name ?? 'An item'}</div>;
           })}</>}
           {phase === 'shop' && <><small>CHARON’S MARKET</small><h2>Charon · {progress.drachmas} ◈</h2>
-            <div className="play-charon-offers">{charonOffers.map((offer,index)=>{const definition=floorContent.inventoryRegistry.get(offer.item.definitionId);if(!definition)return null;const art=itemBoardArtworkPath(definition.iconAssetId ?? definition.id);const sold=progress.purchases.includes(offer.id);return <div key={offer.id} className="play-charon-offer-page" data-active={index===shopPage}><ItemInfoPeek definition={definition} instance={offer.item} className="play-charon-peek"><button type="button" disabled={sold||progress.drachmas<offer.cost} onClick={()=>buyCharon(offer.id)}>{art&&<img src={asset(art)} alt=""/>}<span>{offer.name} · {sold?'Sold':`${offer.cost} ◈`}</span></button></ItemInfoPeek></div>})}</div>
-            <div className="play-charon-nav"><button type="button" onClick={()=>setShopPage((shopPage+2)%3)} aria-label="Previous offer">‹</button><span>{shopPage+1} / 3</span><button type="button" onClick={()=>setShopPage((shopPage+1)%3)} aria-label="Next offer">›</button><button className="play-overlay-secondary" onClick={() => { changePhase('explore'); tell(''); }}>Leave Charon</button></div></>}
+            <div className="play-charon-offers">{charonOffers.map((offer,index)=>{const definition=floorContent.inventoryRegistry.get(offer.item.definitionId);if(!definition)return null;const art=itemBoardArtworkPath(definition.iconAssetId ?? definition.id);const sold=progress.purchases.includes(offer.id);return <div key={offer.id} className="play-charon-offer-page" data-offer-id={offer.id} data-active={index===shopPage}><ItemInfoPeek definition={definition} instance={offer.item} className="play-charon-peek"><button type="button" disabled={sold||progress.drachmas<offer.cost} onClick={()=>buyCharon(offer.id)}>{art&&<img src={asset(art)} alt=""/>}<span>{offer.name} · {sold?'Sold':`Buy · ${offer.cost} ◈`}</span></button></ItemInfoPeek></div>})}</div>
+            <div className="play-charon-nav"><button type="button" onClick={()=>setShopPage((shopPage+charonOffers.length-1)%charonOffers.length)} aria-label="Previous offer">‹</button><span>{shopPage+1} / {charonOffers.length}</span><button type="button" onClick={()=>setShopPage((shopPage+1)%charonOffers.length)} aria-label="Next offer">›</button><button className="play-overlay-secondary" onClick={() => { changePhase('explore'); tell(''); }}>Leave Charon</button></div></>}
           {phase === 'defeat' && <><small>THREAD FRAYED · {progress.threads} NODES REMAIN</small><h2>Defeat</h2><p>Returning to safe point {progress.checkpoint.x},{progress.checkpoint.y} with full HP. Cleared encounters, claimed loot and paid Drachmas remain.</p></>}
           {phase === 'gameover' && <><small>NO THREAD NODES REMAIN</small><h2>Run ended</h2><p>Nothing from this run changes FPS saves. Start a fresh floor to try again.</p><button onClick={restart}>Restart Floor 1</button></>}
           {phase === 'complete' && <><small>GUARDIAN DEFEATED · EXIT REACHED</small><h2>Floor 1 Complete</h2><p>The Bronze Gatekeeper’s seal is broken. This run is complete.</p><button onClick={restart}>Play Floor 1 again</button></>}
