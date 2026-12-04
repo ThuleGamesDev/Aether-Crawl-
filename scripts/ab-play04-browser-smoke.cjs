@@ -657,7 +657,9 @@ async function southFirstRun(page) {
   await blockedMove(page,'back','Your chosen passage leads onward.','→ East · 8,5');
   await move(page,'forward','→ East · 9,5');
   await fightAndLoot(page,'Ambrosia Flask');
-
+  await move(page,'forward','→ East · 10,5');
+  await move(page,'forward','→ East · 11,5');
+  await fightAndFinishGuardian(page,false);
 }
 
 async function observeMinotaurCue(page) {
