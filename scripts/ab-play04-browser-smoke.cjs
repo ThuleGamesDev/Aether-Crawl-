@@ -856,6 +856,15 @@ async function makeSafeRoute(page,photos=true) {
   await move(page,'forward','→ East · 11,5');
   await fightAndFinishGuardian(page,photos);
 }
+async function checkCompactAction(page,name) {
+  for (const [width,height] of [[740,360],[390,844]]) {
+    await page.setViewportSize({width,height});
+    const action=page.getByRole('button',{name,exact:true});
+    const details=await action.evaluate(e=>{const r=e.getBoundingClientRect(),root=document.querySelector('.play04');return {rect:r.toJSON(),hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),scrollHeight:root.scrollHeight,clientHeight:root.clientHeight,scrollTop:root.scrollTop}});
+    assert.ok(details.rect.width>0&&details.rect.height>0&&details.rect.x>=0&&details.rect.y>=0&&details.rect.right<=width&&details.rect.bottom<=height&&details.hit,`${name} is reachable at ${width}x${height}: ${JSON.stringify(details)}`);
+    assert.ok(details.scrollHeight<=details.clientHeight+1&&details.scrollTop===0,`${name} fits without scrolling: ${JSON.stringify(details)}`);
+  }
+}
 async function fightAndFinishGuardian(page,photos) {
   await page.getByRole('button',{name:'Fight',exact:true}).waitFor({state:'visible',timeout:5_000});
   await page.getByRole('button',{name:'Fight',exact:true}).click();
@@ -872,9 +881,12 @@ async function fightAndFinishGuardian(page,photos) {
   await move(page,'forward','→ East · 12,5');
   await move(page,'forward','→ East · 13,5');
   assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'explore');
+  await checkCompactAction(page,'Finish Floor');
   await page.getByRole('button',{name:'Finish Floor'}).click();
   await page.getByRole('heading',{name:'Floor 1 Complete'}).waitFor({state:'visible'});
   assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'complete');
+  await checkCompactAction(page,'Play Floor 1 again');
+  await page.setViewportSize({width:1560,height:980});
   if(photos)await capture(page,'07-floor-complete.png');
 }
 async function reachRiskEncounter(page) {
@@ -988,7 +1000,9 @@ async function riskThreadRun(page) {
       await capture(page,'10-zero-threads-run-ended.png');
     }
   }
+  await checkCompactAction(page,'Restart Floor 1');
   await page.getByRole('button',{name:'Restart Floor 1'}).click();
+  await page.setViewportSize({width:1560,height:980});
   await page.locator('.play04[data-floor-phase="start-kit"]').waitFor({state:'visible'});
   await page.locator('.play-start-kits button[data-start-kit="kopis"]').click();
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
