@@ -401,7 +401,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     if (!purchase.ok) {
       const reasons = {
         'already-purchased':'This offer has already been bought.',
-        'insufficient-drachmas':'Not enough Drachmas for the Bronze Aspis.',
+        'insufficient-drachmas':'Not enough Drachmas for this offer.',
         'no-room':'Make room in your pack before buying.',
         'offer-closed':'Clear one route encounter before trading.',
       };

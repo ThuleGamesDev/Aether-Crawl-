@@ -826,6 +826,21 @@ async function makeSafeRoute(page,photos=true) {
   await page.getByRole('button',{name:'Talk to Charon'}).click();
   await page.locator('.play04[data-floor-phase="shop"]').waitFor({state:'visible'});
   await page.getByRole('heading',{name:/Charon ·/}).waitFor({state:'visible'});
+  for(const width of [1440,1200]) {
+    await page.setViewportSize({width,height:900});
+    const state=await page.evaluate(()=>{const root=document.querySelector('.play04');const controls=[...document.querySelectorAll('.play-charon-offer-page button,.play-charon-nav .play-overlay-secondary')];return {scroll:[root.scrollHeight,root.clientHeight,root.scrollWidth,root.clientWidth,root.scrollTop],controls:controls.map(e=>{const r=e.getBoundingClientRect();return {text:e.textContent,rect:r.toJSON(),hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}})}});
+    assert.deepEqual(state.scroll,[900,900,width,width,0],`Shop does not scroll at ${width}: ${JSON.stringify(state)}`);
+    assert.equal(state.controls.length,7);
+    for(const c of state.controls)assert.ok(c.rect.width>0&&c.rect.height>0&&c.rect.left>=0&&c.rect.right<=width&&c.rect.top>=0&&c.rect.bottom<=900&&c.hit,`Shop control reachable: ${JSON.stringify(c)}`);
+    await page.getByRole('heading',{name:/Charon ·/}).evaluate(e=>{e.tabIndex=-1;e.focus({preventScroll:true})});
+    await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] .play-item-info-trigger').focus();
+    await page.locator('body > .play-item-info-portal').waitFor({state:'visible'});
+    const clear=await page.evaluate(()=>[...document.querySelectorAll('.play-charon-offer-page button,.play-charon-nav .play-overlay-secondary')].every(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}));
+    assert.ok(clear,`Tooltip must not cover shop controls at ${width}`);
+    await page.keyboard.press('Escape');await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});
+
+  }
+  await page.setViewportSize({width:1560,height:980});
   assert.equal(await page.locator('.play-charon-offer-page:visible').count(),3,'Desktop shows all three offers together.');
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'62');
   await page.getByRole('button',{name:'Item details: Bronze Aspis'}).click();
