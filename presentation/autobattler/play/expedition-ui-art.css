@@ -3,7 +3,7 @@
 .expedition-menu .expedition-menu-guide,
 .play04 :is(.play-hero-choice,.play-pack,.play-enemy,.play-overlay,.play-loot-tray),
 .play04 :is(.play-hero-choice-button,.play-start-kits>button,.play-interact,.play-compact-nav>button) {
-  border-image:var(--expedition-frame) 116 96 / 9px stretch;
+  border-image:var(--expedition-frame) 19 / 8px stretch;
 }
 .expedition-menu .expedition-menu-start {
   background-color:#304535;

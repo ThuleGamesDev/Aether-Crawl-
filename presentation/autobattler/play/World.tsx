@@ -90,7 +90,10 @@ export function World({position,facing,cleared,collected,teleportToken,animatedA
       }
     };
     const draw = (view: Camera,now = -Infinity) => {
-      ctx.canvas.dataset.cameraTile = `${Math.floor(view.x)},${Math.floor(view.y)}`;
+      const tile = `${Math.floor(view.x)},${Math.floor(view.y)}`;
+      if (ctx.canvas.dataset.cameraTile !== tile) ctx.canvas.dataset.cameraTile = tile;
+      const pose = `${view.x.toFixed(4)},${view.y.toFixed(4)},${view.angle.toFixed(4)}`;
+      if (ctx.canvas.dataset.cameraPose !== pose) ctx.canvas.dataset.cameraPose = pose;
       ctx.imageSmoothingEnabled = false;
       drawPerspectivePlanes(ctx,width,height,ceiling,floor,{x:view.x,y:view.y,angle:view.angle});
       const lookX = Math.cos(view.angle),lookY = Math.sin(view.angle);

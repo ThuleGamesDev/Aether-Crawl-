@@ -1081,13 +1081,17 @@ async function riskThreadRun(page) {
       assert.equal(Number(await page.locator('.play04').getAttribute('data-hero-level')),loss>=4?2:1,`Defeat XP accumulates without changing the Thread loss.`);
       if(loss===1)await capture(page,'09-first-thread-loss.png');
       await page.waitForFunction(expected=>document.querySelector('.play04')?.getAttribute('data-floor-phase')==='explore' && document.querySelector('.play-compass')?.innerText.trim()==='→ East · 4,7' && document.querySelector('.play04')?.getAttribute('data-teleport-token')===String(expected) && document.querySelector('.play-scene canvas')?.dataset.cameraTile==='4,7',loss,{timeout:5_000});
-      const firstReturnFrame=await canvasHash(page);
+      // Actors now animate independently of the camera. Compare the exact rendered camera
+      // position and angle rather than all pixels, and still watch every tile crossed.
+      const camera=page.locator('.play-scene canvas');
+      const firstReturnPose=await camera.getAttribute('data-camera-pose');
       await wait(220);
       if(loss===1){
-        const settledReturn=await canvasHash(page);
+        const settledReturnPose=await camera.getAttribute('data-camera-pose');
         const cameraTiles=await page.evaluate(()=>{window.__abPlay04CameraObserver.disconnect();return window.__abPlay04CameraTiles;});
         assert.deepEqual(cameraTiles,[],'The encounter checkpoint does not interpolate through a wall.');
-        assert.equal(firstReturnFrame,settledReturn,'The first rendered checkpoint frame is already settled; it does not interpolate through the intervening wall.');
+        assert.equal(firstReturnPose,'4.5000,7.5000,0.0000','The first rendered checkpoint pose snaps exactly to the expected position and facing.');
+        assert.equal(settledReturnPose,firstReturnPose,'No delayed camera movement after the checkpoint snap.');
         await capture(page,'21-checkpoint-return-snap.png');
       }
       await assertHeroFullHp(page,'Thread return restores full HP.');
