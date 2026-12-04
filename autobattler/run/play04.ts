@@ -214,6 +214,11 @@ export const charonOffer = {
   item: { instanceId: 'charon-aspis', definitionId: 'bronze_aspis', tier: 2 } as const,
 };
 
+export const charonOffers = [charonOffer,
+  { id: 'charon-venom-fang', name: 'Venom Fang · Tier II', cost: 20, item: { instanceId: 'charon-fang', definitionId: 'venom_fang', tier: 2 } as const },
+  { id: 'charon-ambrosia', name: 'Ambrosia Flask · Tier II', cost: 18, item: { instanceId: 'charon-flask', definitionId: 'ambrosia_flask', tier: 2 } as const },
+] as const;
+
 export interface FloorProgress {
   readonly threads: number;
   readonly drachmas: number;
@@ -261,17 +266,19 @@ export type FloorPurchase =
   | { readonly ok: true; readonly progress: FloorProgress; readonly board: InventoryState; readonly anchor: Cell }
   | { readonly ok: false; readonly reason: 'already-purchased' | 'insufficient-drachmas' | 'no-room' | 'offer-closed' };
 
-export function purchaseCharonOffer(progress: FloorProgress, board: InventoryState): FloorPurchase {
-  if (progress.purchases.includes(charonOffer.id)) return { ok: false, reason: 'already-purchased' };
-  if (progress.drachmas < charonOffer.cost) return { ok: false, reason: 'insufficient-drachmas' };
+export function purchaseCharonOffer(progress: FloorProgress, board: InventoryState, offerId: string = charonOffer.id): FloorPurchase {
+  const offer = charonOffers.find(entry => entry.id === offerId);
+  if (!offer) return { ok: false, reason: 'offer-closed' };
+  if (progress.purchases.includes(offer.id)) return { ok: false, reason: 'already-purchased' };
+  if (progress.drachmas < offer.cost) return { ok: false, reason: 'insufficient-drachmas' };
   if (!progress.cleared.some(id => id === 'north-raider' || id === 'south-gateward')) return { ok: false, reason: 'offer-closed' };
-  const placed = placeInFirstOpenCell(board, charonOffer.item);
+  const placed = placeInFirstOpenCell(board, offer.item);
   if (!placed) return { ok: false, reason: 'no-room' };
   return {
     ok: true,
     board: placed.state,
     anchor: placed.anchor,
-    progress: { ...progress, drachmas: progress.drachmas - charonOffer.cost, purchases: [...progress.purchases, charonOffer.id] },
+    progress: { ...progress, drachmas: progress.drachmas - offer.cost, purchases: [...progress.purchases, offer.id] },
   };
 }
 

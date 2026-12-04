@@ -18,26 +18,12 @@ const enemyPaths = floorEncounters.map(encounter => {
   return path;
 });
 const cachePath = propVisuals.amphora;
-const paths = [...palace.wallVariants,palace.floor,palace.ceiling,palace.door,palace.exit,...enemyPaths,cachePath].map(asset);
+const paths = [...palace.wallVariants,palace.floor,palace.ceiling,palace.door,palace.exit,...enemyPaths,cachePath,'assets/maze/characters/charon/charon_front.png'].map(asset);
 
 type Camera = { x: number; y: number; angle: number };
 type Actor = { id: string; x: number; y: number; kind: 'enemy' | 'charon' | 'cache'; sprite?: string; scale: number };
 const MOVE_MS = 190;
 const ease = (progress: number) => progress * progress * (3 - 2 * progress);
-
-function makeCharonSprite(): HTMLCanvasElement {
-  const image = document.createElement('canvas');
-  image.width = 28; image.height = 40;
-  const ctx = image.getContext('2d')!;
-  const block = (x: number,y: number,w: number,h: number,color: string) => { ctx.fillStyle = color; ctx.fillRect(x,y,w,h); };
-  // A small, local pixel silhouette: Charon's hood, bronze oar and ferry lantern.
-  block(7,2,14,3,'#181a18'); block(4,5,20,4,'#222923'); block(6,8,16,9,'#343d36');
-  block(9,9,10,6,'#bb9260'); block(8,10,2,3,'#e0ba76'); block(18,10,2,3,'#e0ba76');
-  block(3,16,22,13,'#39463e'); block(1,18,5,9,'#252b27'); block(22,18,5,9,'#252b27');
-  block(5,28,18,8,'#252d29'); block(2,36,10,3,'#171b19'); block(16,36,10,3,'#171b19');
-  block(22,4,2,26,'#8b7049'); block(23,2,2,5,'#c2a36a'); block(20,19,4,5,'#d4b86c');
-  return image;
-}
 
 export function World({position,facing,cleared,collected,teleportToken}: {
   position: Cell; facing: number; cleared: readonly string[]; collected: readonly string[]; teleportToken: number;
@@ -63,7 +49,7 @@ export function World({position,facing,cleared,collected,teleportToken}: {
     const enemyStart = palace.wallVariants.length + 4;
     const enemyImages = images.slice(enemyStart,enemyStart + floorEncounters.length);
     const cacheImage = images[enemyStart + floorEncounters.length];
-    const charonImage = makeCharonSprite();
+    const charonImage = images[enemyStart + floorEncounters.length + 1];
     const {width,height} = ctx.canvas;
     const [dx,dy] = directions[facing];
     const target: Camera = {x:position.x + 0.5,y:position.y + 0.5,angle:Math.atan2(dy,dx)};

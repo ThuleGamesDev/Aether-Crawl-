@@ -825,7 +825,23 @@ async function makeSafeRoute(page,photos=true) {
   await move(page,'turn-left','↑ North · 9,5');
   await page.getByRole('button',{name:'Talk to Charon'}).click();
   await page.locator('.play04[data-floor-phase="shop"]').waitFor({state:'visible'});
-  await page.getByRole('heading',{name:'One fixed offer'}).waitFor({state:'visible'});
+  await page.getByRole('heading',{name:/Charon ·/}).waitFor({state:'visible'});
+  for(const [width,height] of [[1440,900],[1200,700],[1280,720],[1199,700],[1024,768],[1000,521]]) {
+    await page.setViewportSize({width,height});
+    const state=await page.evaluate(()=>{const root=document.querySelector('.play04');const controls=[...document.querySelectorAll('.play-charon-offer-page button,.play-charon-nav button')];return {scroll:[root.scrollHeight,root.clientHeight,root.scrollWidth,root.clientWidth,root.scrollTop],controls:controls.map(e=>{const r=e.getBoundingClientRect();return {text:e.textContent,rect:r.toJSON(),hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}}).filter(e=>e.rect.width>0&&e.rect.height>0)}});
+    assert.deepEqual(state.scroll,[height,height,width,width,0],`Shop does not scroll at ${width}: ${JSON.stringify(state)}`);
+    assert.equal(state.controls.length,width>=1200&&height>=700?7:5);
+    for(const c of state.controls)assert.ok(c.rect.width>0&&c.rect.height>0&&c.rect.left>=0&&c.rect.right<=width&&c.rect.top>=0&&c.rect.bottom<=height&&c.hit,`Shop control reachable: ${JSON.stringify(c)}`);
+    await page.getByRole('heading',{name:/Charon ·/}).evaluate(e=>{e.tabIndex=-1;e.focus({preventScroll:true})});
+    await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] .play-item-info-trigger').focus();
+    await page.locator('body > .play-item-info-portal').waitFor({state:'visible'});
+    const clear=await page.evaluate(()=>[...document.querySelectorAll('.play-charon-offer-page button,.play-charon-nav button')].filter(e=>e.getBoundingClientRect().width>0).every(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}));
+    assert.ok(clear,`Tooltip must not cover shop controls at ${width}`);
+    await page.keyboard.press('Escape');await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});
+
+  }
+  await page.setViewportSize({width:1560,height:980});
+  assert.equal(await page.locator('.play-charon-offer-page:visible').count(),3,'Desktop shows all three offers together.');
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'62');
   await page.getByRole('button',{name:'Item details: Bronze Aspis'}).click();
   await page.locator('body > .play-item-info-portal').filter({hasText:'Bronze Aspis'}).waitFor({state:'visible'});
@@ -838,16 +854,16 @@ async function makeSafeRoute(page,photos=true) {
   await page.keyboard.press('Escape');
   await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});
   await page.mouse.move(4,4);
-  await page.locator('.play-charon-peek').hover();
+  await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] .play-charon-peek').hover();
   await page.locator('body > .play-item-info-portal').waitFor({state:'visible'});
-  await page.locator('.shop-balance').hover();
+  await page.getByRole('heading',{name:/Charon ·/}).hover();
   await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});
   await capture(page,'03-charon-fixed-offer.png');
-  await page.getByRole('button',{name:/Buy Bronze Aspis/}).click();
+  await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] button').first().click();
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'38','The fixed offer must debit its cost exactly once.');
   assert.equal(await page.locator('.play-pack .play-board button[data-item-id="charon-aspis"]').count(),4,'The purchased Aspis uses the existing 2×2 board geometry.');
-  await page.getByText('Offer sold · Charon does not restock.').waitFor({state:'visible'});
-  assert.equal(await page.getByRole('button',{name:/Buy Bronze Aspis/}).count(),0,'Charon has no free reroll or second purchase.');
+  await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] button').first().getByText(/Sold/).waitFor({state:'visible'});
+  assert.ok(await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] button').first().isDisabled(),'Charon has no free reroll or second purchase.');
   await page.getByRole('button',{name:'Leave Charon'}).click();
   if(photos)await capture(page,'04-charon-purchase-in-pack.png');
   await move(page,'turn-right','→ East · 9,5');
@@ -928,7 +944,7 @@ async function checkpointPersistenceRun(page) {
   await move(page,'forward','→ East · 9,5');
   await move(page,'turn-left','↑ North · 9,5');
   await page.getByRole('button',{name:'Talk to Charon'}).click();
-  await page.getByRole('button',{name:/Buy Bronze Aspis/}).click();
+  await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] button').first().click();
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'2');
   assert.equal(await page.locator('.play04').getAttribute('data-purchases'),'charon-bronze-aspis');
   await page.getByRole('button',{name:'Leave Charon'}).click();
@@ -950,8 +966,8 @@ async function checkpointPersistenceRun(page) {
   await move(page,'forward','→ East · 9,5');
   await move(page,'turn-left','↑ North · 9,5');
   await page.getByRole('button',{name:'Talk to Charon'}).click();
-  await page.getByText('Offer sold · Charon does not restock.').waitFor({state:'visible'});
-  assert.equal(await page.getByRole('button',{name:/Buy Bronze Aspis/}).count(),0,'Returning after defeat cannot reroll or buy Charon’s offer again.');
+  await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] button').first().getByText(/Sold/).waitFor({state:'visible'});
+  assert.ok(await page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] button').first().isDisabled(),'Returning after defeat cannot reroll or buy Charon’s offer again.');
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'2');
   await capture(page,'16-charon-sold-after-return.png');
   await page.getByRole('button',{name:'Leave Charon'}).click();
