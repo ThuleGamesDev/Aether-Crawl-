@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { applyCommand, createInventoryState, type InventoryCommand, type InventoryState } from '../autobattler/inventory';
 import { fuseAtForge, listFusionPairs } from '../autobattler/run/expeditionFusion';
-import { floorContent } from '../autobattler/run/play04';
+import {
+  charonCheckpoint, chooseFirstRoute, createFloorProgress, firstRouteStep, floorContent,
+  floorStart, isForgeInReach, markCheckpoint,
+} from '../autobattler/run/play04';
 
 function change(board: InventoryState, command: InventoryCommand): InventoryState {
   const result = applyCommand(board,command,floorContent.inventoryRegistry,floorContent.inventoryRules);
@@ -15,6 +18,23 @@ function makeCopies(tier = 1): InventoryState {
 }
 
 describe('Olympian Forge',()=>{
+  it('can reopen at Charon’s stop while the dungeon route remains forward-only',()=>{
+    const crossing={x:9,y:5};
+    for (const route of ['north','south'] as const) {
+      const progress=markCheckpoint(chooseFirstRoute(createFloorProgress(),route),charonCheckpoint);
+      expect(firstRouteStep(progress,charonCheckpoint,crossing)).toBe('allowed');
+      expect(firstRouteStep(progress,crossing,charonCheckpoint)).toBe('blocked');
+      expect(firstRouteStep(progress,charonCheckpoint,{x:7,y:5})).toBe('blocked');
+      expect(firstRouteStep(progress,crossing,{x:9,y:4})).toBe('blocked');
+      expect(firstRouteStep(progress,crossing,{x:10,y:5})).toBe('allowed');
+    }
+    expect(isForgeInReach(charonCheckpoint)).toBe(true);
+    expect(isForgeInReach(crossing)).toBe(true);
+    for (const cell of [floorStart,{x:7,y:5},{x:9,y:4},{x:10,y:4},{x:10,y:5},{x:12,y:5}]) {
+      expect(isForgeInReach(cell)).toBe(false);
+    }
+  });
+
   it('lists one stable match and prefers keeping the placed, rotated item over staging',()=>{
     const board=change(makeCopies(),{type:'Board-to-Staging',instanceId:'a-spare'});
     expect(listFusionPairs(board)).toEqual([{keepId:'z-kept',consumeId:'a-spare',definitionId:'bronze_kopis',inputTier:1,outputTier:2}]);

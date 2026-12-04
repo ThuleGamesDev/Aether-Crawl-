@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyCommand, createInventoryState } from '../autobattler/inventory';
 import {
-  ahead, bypassEncounter, canBypassEncounter, chooseFirstRoute, encounterResolved, encounterStartingHp, firstRouteStep, charonOffer, charonCheckpoint, collectFloorCache, createFloorProgress, enemyLootOptions, floorEncounters, floorMap, floorStart,
+  ahead, bypassEncounter, canBypassEncounter, chooseFirstRoute, encounterResolved, encounterStartingHp, firstRouteStep, charonOffer, charonCheckpoint, collectFloorCache, floorCacheInReach, createFloorProgress, enemyLootOptions, floorEncounters, floorMap, floorStart,
   createFloorStartBoard, finishFloor, floorStartKits, loseOneThread, markCheckpoint, placeEnemyLoot, resolveEncounterLoot,
   purchaseCharonOffer, recordEncounterDefeat, recordEncounterVictory, sealedForkCells, simulateFloorEncounter, tierLabel,
 } from '../autobattler/run/play04';
@@ -61,6 +61,24 @@ describe('AB-PLAY04 floor', () => {
       expect(visited.has(`${cell.x},${cell.y}`)).toBe(true);
     }
     expect(visited.has('14,5')).toBe(false);
+  });
+
+  it('lets you loot a cleared vase from its tile or the adjacent tile you face', () => {
+    for (const [enemyId,cacheId,y,amount] of [['north-raider','north-cache',3,8],['south-gateward','south-cache',7,16]] as const) {
+      const enemy=floorEncounters.find(candidate=>candidate.id===enemyId)!;
+      const start=createFloorProgress();
+      expect(floorCacheInReach(start,{x:5,y},0)).toBeUndefined();
+      const cleared=recordEncounterVictory(start,enemy);
+      expect(floorCacheInReach(cleared,{x:4,y},0)).toBeUndefined();
+      expect(floorCacheInReach(cleared,{x:5,y},1)).toBeUndefined();
+      expect(floorCacheInReach(cleared,{x:5,y},0)?.id).toBe(cacheId);
+      expect(floorCacheInReach(cleared,{x:6,y},2)?.id).toBe(cacheId);
+      const collected=collectFloorCache(cleared,cacheId);
+      expect(collected.drachmas-cleared.drachmas).toBe(amount);
+      expect(floorCacheInReach(collected,{x:5,y},0)).toBeUndefined();
+      expect(floorCacheInReach(collected,{x:6,y},2)).toBeUndefined();
+      expect(collectFloorCache(collected,cacheId)).toBe(collected);
+    }
   });
 
   it('keeps cleared foes, legal rewards and shop transactions idempotent across a thread return', () => {

@@ -366,6 +366,13 @@ export function sealedForkCells(route?: FirstRoute): readonly Cell[] {
 }
 
 const sameCell = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y;
+
+/** The forge is usable from its checkpoint and the adjacent Charon stop.
+ * This is interaction range only; it doesn't reopen any traversed route. */
+export function isForgeInReach(position: Cell): boolean {
+  return sameCell(position, charonCheckpoint) || sameCell(position, { x: 9, y: 5 });
+}
+
 /** Only forward passage along the chosen fork; teleporting to a checkpoint is separate. */
 export function firstRouteStep(progress: FloorProgress, from: Cell, to: Cell): 'allowed' | 'choose' | 'blocked' {
   if (from.y === 5 && (from.x === 1 || from.x === 2 || (from.x >= 8 && from.x <= 13))) {
@@ -410,6 +417,14 @@ export function markCheckpoint(progress: FloorProgress, cell: Cell): FloorProgre
 export function recordEncounterVictory(progress: FloorProgress, enemy: FloorEncounter): FloorProgress {
   if (encounterResolved(progress, enemy.id)) return progress;
   return { ...progress, cleared: [...progress.cleared, enemy.id], drachmas: progress.drachmas + enemy.rewardDrachmas };
+}
+
+/** Collect on the vase's own tile, or from the single tile you are facing. */
+export function floorCacheInReach(progress: FloorProgress, position: Cell, facing: number) {
+  const facingCell = ahead(position, facing);
+  return floorActors.find(actor => actor.kind === 'cache' && 'requiresClear' in actor &&
+    progress.cleared.includes(actor.requiresClear) && !progress.collected.includes(actor.id) &&
+    (sameCell(actor, position) || sameCell(actor, facingCell)));
 }
 
 export function collectFloorCache(progress: FloorProgress, cacheId: string): FloorProgress {
