@@ -144,7 +144,7 @@ export function ItemInfoPeek({definition, instance, rotation = 0, children, clas
     setOpen(true);
   };
   const dismiss = (restoreFocus=false) => {
-    if (restoreFocus) suppressHoverRef.current=true;
+    if (restoreFocus) suppressHoverRef.current=Boolean(wrapperRef.current?.matches(':hover'));
     setOpen(false);
     if(restoreFocus){
       const target=returnFocusRef.current??wrapperRef.current?.querySelector<HTMLElement>('button,[tabindex]');
