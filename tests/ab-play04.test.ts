@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyCommand, createInventoryState } from '../autobattler/inventory';
 import {
-  ahead, charonOffer, charonCheckpoint, collectFloorCache, createFloorProgress, enemyLootOptions, floorEncounters, floorMap, floorStart,
+  ahead, chooseFirstRoute, firstRouteStep, charonOffer, charonCheckpoint, collectFloorCache, createFloorProgress, enemyLootOptions, floorEncounters, floorMap, floorStart,
   createFloorStartBoard, finishFloor, floorStartKits, loseOneThread, markCheckpoint, placeEnemyLoot, resolveEncounterLoot,
   purchaseCharonOffer, recordEncounterVictory, simulateFloorEncounter, tierLabel,
 } from '../autobattler/run/play04';
@@ -15,6 +15,31 @@ function place(board: typeof starter, definitionId: string, instanceId: string, 
 }
 
 describe('AB-PLAY04 floor', () => {
+  it('commits either fork and keeps it through a thread return', () => {
+    const fork = {x:3,y:5};
+    for (const x of [1,2,8,9,10,11,12]) {
+      expect(firstRouteStep(createFloorProgress(),{x,y:5},{x:x+1,y:5})).toBe('allowed');
+      expect(firstRouteStep(createFloorProgress(),{x:x+1,y:5},{x,y:5})).toBe('blocked');
+    }
+    expect(firstRouteStep(createFloorProgress(),{x:10,y:5},{x:10,y:4})).toBe('blocked');
+    const north = [{x:3,y:4},{x:3,y:3},{x:4,y:3},{x:5,y:3},{x:6,y:3},{x:7,y:3},{x:7,y:4},{x:7,y:5},{x:8,y:5}];
+    const south = [{x:3,y:6},{x:3,y:7},{x:4,y:7},{x:5,y:7},{x:6,y:7},{x:7,y:7},{x:7,y:6},{x:7,y:5},{x:8,y:5}];
+    expect(firstRouteStep(createFloorProgress(),fork,north[0])).toBe('choose');
+    for (const [route, path, other] of [['north',north,south],['south',south,north]] as const) {
+      const chosen = chooseFirstRoute(createFloorProgress(),route);
+      expect(chooseFirstRoute(chosen,route === 'north' ? 'south' : 'north')).toBe(chosen);
+      expect(firstRouteStep(chosen,fork,other[0])).toBe('blocked');
+      expect(firstRouteStep(chosen,fork,{x:2,y:5})).toBe('blocked');
+      const cells = [fork,...path];
+      for (let i=0;i<cells.length-1;i++) {
+        expect(firstRouteStep(chosen,cells[i],cells[i+1])).toBe('allowed');
+        expect(firstRouteStep(chosen,cells[i+1],cells[i])).toBe('blocked');
+      }
+      const returned = loseOneThread({...chosen,checkpoint:cells[3]}).progress;
+      expect(returned.firstRoute).toBe(route);
+      expect(firstRouteStep(returned,returned.checkpoint,cells[4])).toBe('allowed');
+    }
+  });
   it('has two connected branch paths that rejoin at Charon and a locked exit beyond the guardian', () => {
     expect(floorMap[5][14]).toBe(3);
     expect(floorMap[3][5]).toBe(0);

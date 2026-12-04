@@ -16,6 +16,7 @@ for(const [width,height] of [[740,360],[740,320]]){
  await page.locator('.play-start-kits button[data-start-kit="kopis"]').click();
  await page.waitForFunction(()=>document.querySelector('.play04')?.dataset.floorPhase==='explore');
  await move(page,'forward','→ East · 2,5'); await move(page,'forward','→ East · 3,5');
+ await page.getByRole('button',{name:'North · safer'}).click();
  await move(page,'turn-left','↑ North · 3,5'); await move(page,'forward','↑ North · 3,4'); await move(page,'forward','↑ North · 3,3');
  await move(page,'turn-right','→ East · 3,3'); await move(page,'forward','→ East · 4,3');
  assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),'north-raider');

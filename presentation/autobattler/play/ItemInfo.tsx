@@ -126,7 +126,10 @@ export function ItemInfoPeek({definition, instance, rotation = 0, children, clas
     setOpen(false);
     if(restoreFocus){
       const target=returnFocusRef.current??triggerRef.current;
-      if(target){suppressNextFocusRef.current=true;window.setTimeout(()=>{target.focus({preventScroll:true});window.setTimeout(()=>{suppressNextFocusRef.current=false;},0);},0);}
+      if(target && document.activeElement!==target){
+        suppressNextFocusRef.current=true;
+        try { target.focus({preventScroll:true}); } finally { suppressNextFocusRef.current=false; }
+      }
     }
   };
   useEffect(() => {

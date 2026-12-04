@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ahead, charonOffers, collectFloorCache, createFloorProgress, createFloorStartBoard, enemyLootOptions, finishFloor, floorActors,
+  ahead, charonOffers, chooseFirstRoute, firstRouteStep, collectFloorCache, createFloorProgress, createFloorStartBoard, enemyLootOptions, finishFloor, floorActors,
   floorContent, floorEncounters, floorMap, floorStart, floorStartKits, initialFloorBoard, loseOneThread, markCheckpoint,
   placeEnemyLoot, purchaseCharonOffer, recordEncounterVictory, resolveEncounterLoot, simulateFloorEncounter, tierLabel, type FloorProgress,
 } from '../../../autobattler/run/play04';
@@ -92,6 +92,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const [heroDetails,setHeroDetails] = useState(false);
   const [hoveredItem,setHoveredItem] = useState<string>();
   const hold = useRef<Hold>();
+  const motionPointer = useRef<number>();
   const suppressLootDragClick = useRef(false);
   const cancelledLootDrag = useRef(false);
   const activeLootDragId = useRef<string>();
@@ -156,6 +157,8 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       else announce('Stone blocks the way.');
       return false;
     }
+    const routeStep = firstRouteStep(progressRef.current,positionRef.current,tile);
+    if (routeStep !== 'allowed') { announce(routeStep === 'choose' ? 'Choose a passage at the fork first.' : 'Your chosen passage leads onward.'); return false; }
     const blockingEnemy = floorEncounters.find(candidate => candidate.x === tile.x && candidate.y === tile.y && !progressRef.current.cleared.includes(candidate.id));
     if (blockingEnemy) { announce(`${blockingEnemy.name} blocks the passage. Face it and choose Fight.`); return false; }
     const blockingCharon = tile.x === 9 && tile.y === 4;
@@ -371,6 +374,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     stopHold();
     clearSettledCombatCue();
     battleSettled.current = false;
+    updateProgress({ ...progressRef.current, checkpoint: positionRef.current });
     preBattleHp.current = Math.max(1,Math.min(64_000,hp));
     setCurrentEnemyId(enemyId);
     try {
@@ -479,7 +483,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     return () => { window.removeEventListener('keydown',listener); window.removeEventListener('keyup',release); window.removeEventListener('blur',releaseAll); };
   });
   useEffect(() => { if (phase !== 'explore') stopHold(); },[phase]);
-  useEffect(() => { window.dispatchEvent(new Event('motm:item-info-close-all')); },[phase]);
+  useEffect(() => { window.dispatchEvent(new Event('motm:item-info-close-all')); },[phase,compactView]);
   useEffect(() => {
     if (phase !== 'loot') return;
     const focusAtSchedule = document.activeElement;
@@ -662,7 +666,13 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const southLoot = southEncounter ? enemyLootOptions(southEncounter) : [];
   const southLootLabel = southLoot.map(option => option.definition.name).join(' or ') || 'enemy gear';
 
-  return <main className="play01 play04" ref={root} tabIndex={-1} data-floor-phase={phase} data-start-gear={startKitId}
+  return <main className="play01 play04" ref={root} tabIndex={-1} onClickCapture={event => {
+    const pointerId = (event.nativeEvent as PointerEvent).pointerId;
+    if (motionPointer.current !== undefined && pointerId === motionPointer.current) {
+      motionPointer.current = undefined;
+      if (!(event.target instanceof Element) || !event.target.closest('[data-motion]')) { event.preventDefault(); event.stopPropagation(); }
+    }
+  }} data-floor-phase={phase} data-route-choice={routeVisible && !progress.firstRoute ? "pending" : undefined} data-start-gear={startKitId}
     data-loot-placement={phase === 'loot' && Boolean(lootSelection) ? 'true' : undefined} data-teleport-token={teleportToken} data-combat-time={phase === 'battle' ? elapsed : undefined}
     data-checkpoint={`${progress.checkpoint.x},${progress.checkpoint.y}`} data-drachmas={progress.drachmas} data-threads={progress.threads}
     data-cleared={progress.cleared.join(',')} data-claimed={progress.claimedLoot.join(',')} data-collected={progress.collected.join(',')} data-purchases={progress.purchases.join(',')}>
@@ -746,9 +756,9 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             disabled={phase !== 'explore'} aria-label={motion} title={motion}
             onPointerDown={event => {
               if (phase !== 'explore') return;
-              event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); beginHold(motion);
+              event.preventDefault(); motionPointer.current = event.pointerId; event.currentTarget.setPointerCapture(event.pointerId); beginHold(motion);
             }}
-            onPointerUp={() => stopHold()} onPointerCancel={() => stopHold()} onLostPointerCapture={() => stopHold()}
+            onPointerUp={() => stopHold()} onPointerCancel={() => { motionPointer.current = undefined; stopHold(); }} onLostPointerCapture={() => stopHold()}
             onClick={event => { if (event.detail === 0) move(motion); }}><span aria-hidden="true">{motionGlyph[motion]}</span></button>)}
           {merchantVisible && <button type="button" className="play-interact" onClick={openCharon}>Talk · E</button>}
           {exitVisible && progress.cleared.includes('floor-guardian') && <button type="button" className="play-interact" onClick={finishAtExit}>Exit · E</button>}
@@ -764,10 +774,10 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             })}</div>
           </>}
           {phase === 'explore' && fightVisible && <><small>VISIBLE ENCOUNTER</small><h2>{nextEnemy?.name}</h2><button onClick={fight}>Fight</button></>}
-          {phase === 'explore' && merchantVisible && <><small>CHARON’S CROSSING</small><h2>Charon the Ferryman</h2><p>One fixed offer · Drachmas only · no rerolls.</p><button onClick={openCharon}>Talk to Charon</button></>}
+          {phase === 'explore' && merchantVisible && <><small>CHARON’S CROSSING</small><h2>Charon the Ferryman</h2><p>Fixed offers · Drachmas only · no rerolls.</p><button onClick={openCharon}>Talk to Charon</button></>}
           {phase === 'explore' && cacheVisible && <><small>FLOOR CACHE</small><h2>{(activeCache ?? standingCache)?.id === 'south-cache' ? 'Risk-route Drachmas' : 'Safe-route Drachmas'}</h2><p>A one-time floor cache. Backtracking cannot claim it twice.</p><button onClick={collectCache}>Collect Drachmas</button></>}
           {phase === 'explore' && exitVisible && <><small>FLOOR EXIT</small><h2>{progress.cleared.includes('floor-guardian') ? 'The sealed descent' : 'Bronze seal intact'}</h2><p>{progress.cleared.includes('floor-guardian') ? 'The Gatekeeper is defeated. Finish Floor 1.' : 'Defeat the Bronze Gatekeeper to open this exit.'}</p>{progress.cleared.includes('floor-guardian') && <button onClick={finishAtExit}>Finish Floor</button>}</>}
-          {phase === 'explore' && routeVisible && <><small>THE FORK</small><h2>Choose a passage</h2><p><strong>North · safer passage</strong> — a raider carrying {northLootLabel} and a small purse.</p><p><strong>South · riskier treasury</strong> — a tougher Gateward carrying {southLootLabel} and more Drachmas.</p><span className="route-hint">Turn toward a branch and walk it. Both paths rejoin at Charon.</span></>}
+          {phase === 'explore' && routeVisible && <><small>THE FORK</small><h2>Choose a passage</h2><p><strong>North · safer passage</strong> — a raider carrying {northLootLabel} and a small purse.</p><p><strong>South · riskier treasury</strong> — a tougher Gateward carrying {southLootLabel} and more Drachmas.</p>{progress.firstRoute ? <span className="route-hint">{progress.firstRoute === 'north' ? 'North' : 'South'} chosen · continue onward. Both paths rejoin at Charon.</span> : <div className="play-actions"><button type="button" onClick={() => { updateProgress(chooseFirstRoute(progressRef.current,'north')); announce('North passage chosen.'); }}>North · safer</button><button type="button" onClick={() => { updateProgress(chooseFirstRoute(progressRef.current,'south')); announce('South passage chosen.'); }}>South · riskier</button></div>}</>}
           {phase === 'battle' && <><small>R2B SIMULATION</small><h2>{currentEnemy?.name} · {(elapsed / 1000).toFixed(1)}s</h2>{acts.map(event => {
             const src = event.source && 'combatantId' in event.source ? event.source : undefined;
             return <div key={event.eventId}>{src?.combatantId === 'hoplite' ? 'Hoplite' : currentEnemy?.name} · {floorContent.inventoryRegistry.get(src?.definitionId ?? '')?.name ?? 'An item'}</div>;

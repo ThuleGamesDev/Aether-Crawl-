@@ -219,7 +219,34 @@ export const charonOffers = [charonOffer,
   { id: 'charon-ambrosia', name: 'Ambrosia Flask · Tier II', cost: 18, item: { instanceId: 'charon-flask', definitionId: 'ambrosia_flask', tier: 2 } as const },
 ] as const;
 
+/** First-fork choice stays fixed for the duration of an expedition run. */
+export type FirstRoute = 'north' | 'south';
+export function chooseFirstRoute(progress: FloorProgress, route: FirstRoute): FloorProgress {
+  return progress.firstRoute ? progress : { ...progress, firstRoute: route, checkpoint: { x: 3, y: 5 } };
+}
+
+const forkPaths: Record<FirstRoute, readonly Cell[]> = {
+  north: [{x:3,y:5},{x:3,y:4},{x:3,y:3},{x:4,y:3},{x:5,y:3},{x:6,y:3},{x:7,y:3},{x:7,y:4},{x:7,y:5},{x:8,y:5}],
+  south: [{x:3,y:5},{x:3,y:6},{x:3,y:7},{x:4,y:7},{x:5,y:7},{x:6,y:7},{x:7,y:7},{x:7,y:6},{x:7,y:5},{x:8,y:5}],
+};
+const sameCell = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y;
+/** Only forward passage along the chosen fork; teleporting to a checkpoint is separate. */
+export function firstRouteStep(progress: FloorProgress, from: Cell, to: Cell): 'allowed' | 'choose' | 'blocked' {
+  if (from.y === 5 && (from.x === 1 || from.x === 2 || (from.x >= 8 && from.x <= 13))) {
+    return to.y === 5 && to.x === from.x + 1 ? 'allowed' : 'blocked';
+  }
+  if (!progress.firstRoute) {
+    if (sameCell(from,{x:3,y:5})) return (sameCell(to,{x:3,y:4}) || sameCell(to,{x:3,y:6})) ? 'choose' : 'blocked';
+    return 'blocked';
+  }
+  const path = forkPaths[progress.firstRoute];
+  const index = path.findIndex(cell => sameCell(cell,from));
+  if (index >= 0 && index < path.length - 1) return sameCell(path[index+1],to) ? 'allowed' : 'blocked';
+  return 'blocked';
+}
+
 export interface FloorProgress {
+  readonly firstRoute?: FirstRoute;
   readonly threads: number;
   readonly drachmas: number;
   readonly checkpoint: Cell;

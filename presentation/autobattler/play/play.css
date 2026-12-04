@@ -493,3 +493,34 @@
  .play04[data-floor-phase="shop"] .play04-header p,.play04[data-floor-phase="shop"] .play04-header small{display:none}
  .play04[data-floor-phase="shop"] .play04-header{padding-bottom:3px}
 }
+
+/* Keep the fork decision and movement controls within the viewport. */
+.play04[data-route-choice="pending"] .play-scene canvas{max-height:30dvh;object-fit:contain}
+.play04[data-route-choice="pending"] .play-overlay{padding:4px 8px;margin-top:2px}
+.play04[data-route-choice="pending"] .play-overlay h2{font-size:15px;margin:2px 0}
+.play04[data-route-choice="pending"] .play-overlay p{margin:2px 0;font-size:11px}
+.play04[data-route-choice="pending"] .play-actions button{min-height:44px;margin:2px 4px 0 0}
+/* Leave room for the touch item-details action under the loot pack. */
+@media (orientation:landscape) and (max-height:520px) and (pointer:coarse){
+  .play04[data-floor-phase="loot"] .play-pack .play-board{width:min(100%,calc((100dvh - 175px)*1.2))}
+}
+@media (orientation:landscape) and (max-height:520px) and (max-width:1000px){
+  .play04[data-floor-phase="explore"] .play-scene canvas{max-height:22dvh}
+}
+@media (orientation:landscape) and (max-height:520px) and (max-width:1000px){
+  .play04[data-floor-phase="explore"] .play-overlay{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+  .play04[data-floor-phase="explore"] .play-overlay h2{font-size:12px;margin:0}
+  .play04[data-floor-phase="explore"] .play-overlay button{min-height:44px;margin:0}
+}
+@media (orientation:landscape) and (max-height:520px) and (max-width:1000px){
+  .play04[data-floor-phase="loot"] .play-loot-selected-peek{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;gap:3px}
+  .play04[data-floor-phase="loot"] .play-loot-selected img{width:38px;height:44px;object-fit:contain}
+  .play04[data-floor-phase="loot"] .play-loot-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+/* Passive battle details must not intercept compact navigation. */
+@media (orientation:landscape) and (max-height:520px){
+  body:has(.play04[data-floor-phase="battle"]) > .play-item-info-portal.hover-card{pointer-events:none}
+}
+@media (orientation:landscape) and (max-height:360px) and (min-width:700px) and (max-width:1000px){
+  .play04[data-floor-phase="battle"] .play-scene canvas{max-height:30dvh}
+}
