@@ -930,6 +930,7 @@ async function makeSafeRoute(page,photos=true) {
   assert.equal(await page.locator('.play-charon-offer-page:visible').count(),3,'Desktop shows all three offers together.');
   assert.equal(await page.locator('.play04').getAttribute('data-drachmas'),'26');
   const charonAspisAction=page.locator('.play-charon-offer-page[data-offer-id="charon-bronze-aspis"] button:not(.play-item-info-trigger)');
+  await page.getByRole('heading',{name:/Charon ·/}).evaluate(e=>e.focus({preventScroll:true}));
   await charonAspisAction.focus();
   await page.locator('body > .play-item-info-portal').filter({hasText:'Bronze Aspis'}).waitFor({state:'visible'});
   assert.ok(await page.locator('body > .play-item-info-portal').getByText('Cooldown',{exact:true}).count(),'Charon offer details show the registered cooldown.');
