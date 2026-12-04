@@ -28,7 +28,7 @@ describe('AB-PLAY05B2 world combat effects', () => {
       event('block','damage',300,{targetCombatantId:'hero',source:{combatantId:'enemy',itemInstanceId:'aspis',definitionId:'bronze_aspis'},data:{damageType:'physical',effectiveHpDamageMilli:0,armorAbsorbedMilli:8000}}),
     ];
     expect(deriveCombatVfx(events).map(cue => [cue.event.eventId,cue.kind,cue.asset])).toEqual([
-      ['slash','slash','bronze_impact.png'],['spell','spell','oracle_spark.png'],['block','block','bronze_impact.png'],
+      ['slash','slash','expedition/bronze-slash.png'],['spell','spell','oracle_spark.png'],['block','block','bronze_impact.png'],
     ]);
   });
 
@@ -37,6 +37,22 @@ describe('AB-PLAY05B2 world combat effects', () => {
     const magicWithoutSpellMetadata = event('spark','damage',500,{targetCombatantId:'enemy',source:{combatantId:'stormcaller',itemInstanceId:'conduit',definitionId:'zeus_conduit'},data:{damageType:'magic',effectiveHpDamageMilli:1000,armorAbsorbedMilli:0}});
     expect(deriveCombatVfx([ranged,magicWithoutSpellMetadata]).map(cue=>[cue.kind,cue.projectile,cue.label])).toEqual([
       ['ranged',true,'CRIT · ARROW · −9 HP'],['hit',undefined,'HIT · −1 HP'],
+    ]);
+  });
+
+  it('uses original art only for the matching fire, lightning and burn events', () => {
+    const base={targetCombatantId:'enemy',data:{damageType:'magic',effectiveHpDamageMilli:2000,armorAbsorbedMilli:0}};
+    const fire=event('fire','damage',100,{...base,
+      source:{combatantId:'hero',itemInstanceId:'wand',definitionId:'ember_wand',effectId:'ember'},
+      data:{...base.data,attackStyle:'spell'}});
+    const lightning=event('storm','damage',100,{...base,
+      source:{combatantId:'hero',itemInstanceId:'conduit',definitionId:'zeus_conduit',effectId:'conduit-spark'}});
+    const tick=event('burn-tick','statusTick',200,{targetCombatantId:'enemy',data:{status:'burn'}});
+    const burn=event('burn-hit','damage',200,{...base,rootEventId:tick.eventId,parentEventId:tick.eventId});
+    const shielded=event('shielded','damage',200,{targetCombatantId:'enemy',source:fire.source,data:{...fire.data,effectiveHpDamageMilli:0,armorAbsorbedMilli:2000}});
+    expect(deriveCombatVfx([fire,lightning,tick,burn,shielded]).map(({kind,asset})=>[kind,asset])).toEqual([
+      ['spell','expedition/ember-impact.png'],['lightning','expedition/storm-arc.png'],
+      ['spell','expedition/ember-impact.png'],['block','bronze_impact.png'],
     ]);
   });
 
