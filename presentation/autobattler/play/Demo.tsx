@@ -570,7 +570,9 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     const started = performance.now();
     const timer = window.setInterval(() => {
       if (battleSettled.current) return;
-      const time = Math.min(battle.durationMs,(performance.now() - started) * 2.5);
+      // Replay the resolved battle at real time so hits and cooldowns are readable.
+      // Only the presentation cursor changes; the precomputed timeline is untouched.
+      const time = Math.min(battle.durationMs,performance.now() - started);
       setElapsed(time);
       if (time < battle.durationMs) return;
       window.clearInterval(timer);

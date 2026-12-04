@@ -250,7 +250,7 @@ async function checkReducedMotion(page) {
   return {before,immediate,settled};
 }
 async function collectLoot(page,itemName,rotation=0) {
-  await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
+  await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:30_000});
   const tray=page.locator('.play-loot-tray');
   await tray.waitFor({state:'visible'});
   assert.equal(await page.locator('.play-scene .play-overlay').count(),0,'Loot must stay outside the dungeon image instead of covering it.');
@@ -572,7 +572,7 @@ async function fightAndLoot(page,itemName,screenshotName,terminalResolution='com
     await warning.waitFor({state:'visible',timeout:10_000});
     assert.equal(await warning.getAttribute('data-event-time-ms'),'4000','The South encounter exposes the recorded Minotaur warning before its first pulse.');
     assert.equal(await warning.evaluate(cue=>getComputedStyle(cue).animationName),'none','The South encounter warning remains static under reduced motion.');
-    await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
+    await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:30_000});
     const run=page.locator('.play04');
     assert.equal(await run.getAttribute('data-last-xp-award'),'40','A resolved Minotaur-assisted victory awards progression XP once.');
     assert.equal(await run.getAttribute('data-last-level-gain'),'1','The first South victory reaches the configured first level.');
@@ -656,7 +656,7 @@ async function fightAndLoot(page,itemName,screenshotName,terminalResolution='com
   await page.emulateMedia({reducedMotion:'no-preference'});
   if(!vfxEvidenceCaptured){await capture(page,'combat-vfx-live.png','allow');vfxEvidenceCaptured=true;}
   if(screenshotName)await capture(page,screenshotName);
-  await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
+  await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:30_000});
   assert.ok(await page.locator('.play-world-vfx-cue').count()>0,'The final recorded hit remains visible as loot opens without delaying the reward.');
   const finalCue=page.locator('.play-world-vfx-cue[data-final="true"]');
   await finalCue.waitFor({state:'visible',timeout:2_000});
@@ -729,7 +729,7 @@ async function observeMinotaurCue(page) {
       const trace=window.__abPlay05B3MinotaurTrace;
       if(cue){
         window.__abPlay05B3MinotaurSeen=true;
-        const entry={phase:cue.getAttribute('data-minotaur-phase'),pulse:Number(cue.getAttribute('data-pulse')||0),eventId:cue.getAttribute('data-event-id'),eventTimeMs:Number(cue.getAttribute('data-event-time-ms')),text:cue.textContent.trim()};
+        const entry={phase:cue.getAttribute('data-minotaur-phase'),pulse:Number(cue.getAttribute('data-pulse')||0),eventId:cue.getAttribute('data-event-id'),eventTimeMs:Number(cue.getAttribute('data-event-time-ms')),shownAtMs:performance.now(),text:cue.textContent.trim()};
         const last=trace[trace.length-1];
         if(!last||last.phase!==entry.phase||last.pulse!==entry.pulse||last.eventId!==entry.eventId)trace.push(entry);
       }else if(window.__abPlay05B3MinotaurSeen && trace[trace.length-1]?.phase!=='absent')trace.push({phase:'absent'});
@@ -762,7 +762,7 @@ async function minotaurStalemateRun(page) {
   await move(page,'turn-right','→ East · 3,3');
   await move(page,'forward','→ East · 4,3');
   await page.getByRole('button',{name:'Fight',exact:true}).click();
-  await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
+  await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:30_000});
   await collectLoot(page,'Bronze Xiphos');
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
   assert.equal(await page.locator('.play-pack .play-board button[data-item-id="north-xiphos"]').count(),3,'The real Tier III Xiphos occupies its full footprint.');
@@ -778,7 +778,7 @@ async function minotaurStalemateRun(page) {
   assert.equal(await page.getByRole('button',{name:'Talk to Charon'}).count(),1);
   assert.equal(await page.locator('.play04').getAttribute('data-purchases'),'');
   await page.getByRole('button',{name:'Fight',exact:true}).click();
-  await page.waitForFunction(()=>['loot','battle-problem','defeat'].includes(document.querySelector('.play04')?.getAttribute('data-floor-phase')||''),null,{timeout:20_000});
+  await page.waitForFunction(()=>['loot','battle-problem','defeat'].includes(document.querySelector('.play04')?.getAttribute('data-floor-phase')||''),null,{timeout:30_000});
   assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','The AB-PLAY04 Vault fixture wins with the exact Tier III Xiphos board.');
   await assertHeroFullHp(page,'The Vault victory restores full HP before the final encounter.');
   // This is an actual Stormcaller loadout choice, not a balance override. The
@@ -823,6 +823,8 @@ async function minotaurStalemateRun(page) {
   assert.ok(minotaurTrace[0].eventId&&minotaurTrace[1].eventId,'Visible warning and pressure carry actual simulator event identities.');
   assert.equal(minotaurTrace[0].eventTimeMs,4_000,'The warning cue is stamped at its recorded simulation event time.');
   assert.equal(minotaurTrace[1].eventTimeMs,8_000,'The pressure cue is stamped at the recorded intervention event time.');
+  const realInterval=minotaurTrace[1].shownAtMs-minotaurTrace[0].shownAtMs;
+  assert.ok(realInterval>=3_400&&realInterval<=5_500,`Four seconds of simulated combat should play at real-time speed; got ${Math.round(realInterval)} ms.`);
   assert.notEqual(minotaurTrace[0].eventId,minotaurTrace[1].eventId,'The warning and pulse are distinct recorded events.');
   const stopped=page.locator('.play04');
   const resultPhase=await page.waitForFunction(()=>['loot','explore','defeat','gameover','battle-problem'].includes(document.querySelector('.play04')?.getAttribute('data-floor-phase')||''),null,{timeout:10_000}).then(handle=>handle.jsonValue());
@@ -960,12 +962,12 @@ async function checkCompactAction(page,name) {
 async function fightAndFinishGuardian(page,photos) {
   await page.getByRole('button',{name:'Fight',exact:true}).waitFor({state:'visible',timeout:5_000});
   await page.getByRole('button',{name:'Fight',exact:true}).click();
-  await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
+  await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:30_000});
   assert.equal(await page.locator('.play-loot-tray [data-loot-option="floor-guardian-1"]').count(),1,'Guardian Kopis is real enemy gear and can be selected.');
   assert.equal(await page.locator('.play-loot-tray [data-loot-option="floor-guardian-2"]').count(),1,'Guardian Aspis is real enemy gear and can be selected.');
   assert.equal(await page.locator('.play-loot-tray [data-loot-option="bronze-seal"]').count(),0,'The Bronze Seal is not misrepresented as enemy gear.');
   await page.getByRole('button',{name:'Skip item'}).click();
-  await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible',timeout:20_000});
+  await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible',timeout:30_000});
   assert.ok((await page.locator('.play04').getAttribute('data-claimed')).includes('floor-guardian'),'Skipping the Guardian item choice resolves it exactly once.');
   await page.getByText(/Gatekeeper defeated.*Bronze Seal remains a separate/i).waitFor({state:'visible',timeout:5_000});
   await assertHeroFullHp(page,'Guardian victory restores full HP.');
@@ -1003,7 +1005,7 @@ async function checkpointPersistenceRun(page) {
   await move(page,'turn-right','→ East · 3,3');
   await move(page,'forward','→ East · 4,3');
   await page.getByRole('button',{name:'Fight',exact:true}).click();
-  await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
+  await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:30_000});
   await assertHeroFullHp(page,'South-route victory restores full HP.');
   // Keep this retry check an honest loss case after progression is added: park
   // the real starter weapon through the loot-phase UI, then buy and preserve
@@ -1035,7 +1037,7 @@ async function checkpointPersistenceRun(page) {
   await page.getByRole('button',{name:'Leave Charon'}).click();
   await move(page,'turn-right','→ East · 9,5');
   await page.getByRole('button',{name:'Fight',exact:true}).click();
-  await page.locator('.play04[data-floor-phase="defeat"]').waitFor({state:'visible',timeout:20_000});
+  await page.locator('.play04[data-floor-phase="defeat"]').waitFor({state:'visible',timeout:30_000});
   assert.equal(await page.locator('.play04').getAttribute('data-threads'),'4');
   await capture(page,'14-defeat-after-charon-purchase.png');
   await page.waitForFunction(()=>document.querySelector('.play04')?.getAttribute('data-floor-phase')==='explore' && document.querySelector('.play-compass')?.innerText.trim()==='→ East · 9,5',null,{timeout:5_000});
@@ -1075,7 +1077,7 @@ async function riskThreadRun(page) {
     }
     await page.getByRole('button',{name:'Fight',exact:true}).click();
     if(loss<5) {
-      await page.locator('.play04[data-floor-phase="defeat"]').waitFor({state:'visible',timeout:15_000});
+      await page.locator('.play04[data-floor-phase="defeat"]').waitFor({state:'visible',timeout:30_000});
       assert.equal(await page.locator('.play04').getAttribute('data-threads'),String(5-loss),`Defeat ${loss} must spend exactly one Thread node.`);
       assert.equal(await page.locator('.play04').getAttribute('data-last-xp-award'),'12',`A real defeat ${loss} grants the smaller XP award once.`);
       assert.equal(Number(await page.locator('.play04').getAttribute('data-hero-level')),loss>=4?2:1,`Defeat XP accumulates without changing the Thread loss.`);
@@ -1099,7 +1101,7 @@ async function riskThreadRun(page) {
       const carriedXp=loss===4?8:loss*12;
       assert.equal(Number(await page.locator('.play04').getAttribute('data-hero-xp')),carriedXp,`Thread return preserves the exact XP remainder after defeat ${loss}, including the level-up threshold conversion.`);
     } else {
-      await page.locator('.play04[data-floor-phase="gameover"]').waitFor({state:'visible',timeout:15_000});
+      await page.locator('.play04[data-floor-phase="gameover"]').waitFor({state:'visible',timeout:30_000});
       assert.equal(await page.locator('.play04').getAttribute('data-threads'),'0');
       assert.equal(await page.locator('.play04').getAttribute('data-hero-level'),'2','Bounded defeat XP may level the hero without refunding any Thread nodes.');
       assert.equal(await page.locator('.play04').getAttribute('data-hero-xp'),'20');
@@ -1293,7 +1295,7 @@ async function run() {
   }
   await mobile.locator('.play-map').tap();
   await mobile.waitForFunction(()=>document.querySelector('body > .play-item-info-portal')===null,null,{timeout:3_000});
-  await mobile.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:20_000});
+  await mobile.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:30_000});
   const mobileTray=mobile.locator('.play-loot-tray');
   assert.equal(await mobile.locator('.play-scene .play-overlay').count(),0,'The mobile loot tray leaves the rendered corridor unobstructed.');
   const mobileOption=mobileTray.locator('[data-loot-option="north-raider-reserve-1"]');
