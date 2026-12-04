@@ -30,6 +30,8 @@ export const HERO_PROGRESSION_TUNING = Object.freeze({
   attributePerLevel: 1,
   hpMilliPerVitality: 1_000,
   staminaMilliPerVitality: 1_000,
+  baseManaMilli: 10_000,
+  manaMilliPerIntelligence: 1_000,
   physicalDamageMilliPerFiveStrength: 1_000,
   magicDamageMilliPerFiveIntelligence: 1_000,
   baselineAttribute: 5,
@@ -60,7 +62,8 @@ export function createHeroProgress(heroId: ExpeditionHeroId): HeroProgress {
 
 /**
  * Map only stats the current R2B simulator can represent. Direct physical and
- * magic item damage are typed; the ruleset has no ranged, critical or mana stat.
+ * magic item damage and a separate Intelligence-scaled Mana pool are typed;
+ * ranged and critical stats are still outside the current simulator model.
  */
 export function expeditionBaseStats(
   progress: HeroProgress,
@@ -73,6 +76,7 @@ export function expeditionBaseStats(
     startingHpMilli: Math.max(1, Math.min(derived.maxHpMilli, startingHpMilli)),
     maxStaminaMilli: derived.maxStaminaMilli,
     startingStaminaMilli: derived.maxStaminaMilli,
+    ...(derived.maxManaMilli !== undefined && { maxManaMilli: derived.maxManaMilli, startingManaMilli: derived.maxManaMilli }),
     staminaRegenerationPerSecondMilli: ruleset.staminaRegenerationPerSecondMilli,
     startingArmorMilli: 0,
     activationRateBps: 0,
@@ -86,6 +90,8 @@ export function deriveExpeditionStats(progress: HeroProgress, ruleset: BattleRul
   return {
     maxHpMilli: Math.max(1_000, HERO_PROGRESSION_TUNING.baseHpMilli + vitalityDelta * HERO_PROGRESSION_TUNING.hpMilliPerVitality),
     maxStaminaMilli: Math.max(1_000, ruleset.maxStaminaMilli + vitalityDelta * HERO_PROGRESSION_TUNING.staminaMilliPerVitality),
+    ...(ruleset.maxManaMilli !== undefined && { maxManaMilli: Math.max(1_000,
+      HERO_PROGRESSION_TUNING.baseManaMilli + progress.attributes.intelligence * HERO_PROGRESSION_TUNING.manaMilliPerIntelligence) }),
     physicalDamageBonusMilli: Math.floor(Math.max(0, progress.attributes.strength - HERO_PROGRESSION_TUNING.baselineAttribute) / 5) * HERO_PROGRESSION_TUNING.physicalDamageMilliPerFiveStrength,
     magicDamageBonusMilli: Math.floor(Math.max(0, progress.attributes.intelligence - HERO_PROGRESSION_TUNING.baselineAttribute) / 5) * HERO_PROGRESSION_TUNING.magicDamageMilliPerFiveIntelligence,
   };

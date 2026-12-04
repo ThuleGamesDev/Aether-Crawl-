@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { content } from '../../../autobattler/run/play01';
+import { floorContent } from '../../../autobattler/run/play04';
 import { occupiedCells, type Cell, type InventoryItemDefinition, type InventoryState, type ItemInstance, type Rotation } from '../../../autobattler/inventory';
 import { ItemArtworkLayer, type BoardArtworkItem } from '../ItemArtworkLayer';
 import { makeInventoryBoardView, type BoardItemView } from '../inventoryPresentation';
@@ -13,7 +13,7 @@ const rarityTone: Record<string, string> = {
 };
 
 function effectSummary(definitionId: string, itemTier: number): string {
-  const tier = content.getBattleItem(definitionId)?.tiers.find(entry => entry.tier === itemTier);
+  const tier = floorContent.getBattleItem(definitionId)?.tiers.find(entry => entry.tier === itemTier);
   if (!tier) return 'No battle effect data';
   const effects = tier.effects.flatMap(effect => {
     const action = effect.action;
@@ -39,7 +39,10 @@ function effectSummary(definitionId: string, itemTier: number): string {
 export function inventoryItemTooltip(definition: InventoryItemDefinition, instance: ItemInstance, cells = definition.footprint): string {
   const width = Math.max(...cells.map(cell => cell.x)) - Math.min(...cells.map(cell => cell.x)) + 1;
   const height = Math.max(...cells.map(cell => cell.y)) - Math.min(...cells.map(cell => cell.y)) + 1;
-  return `${definition.name} · ${definition.rarity} ${definition.kind} · ${width}×${height} · Tier ${instance.tier}: ${effectSummary(definition.id,instance.tier)}`;
+  const tier = floorContent.getBattleItem(definition.id)?.tiers.find(entry => entry.tier === instance.tier);
+  const cost = tier?.manaCostMilli !== undefined ? ` · Mana ${tier.manaCostMilli / 1000}`
+    : tier?.staminaCostMilli ? ` · Stamina ${tier.staminaCostMilli / 1000}` : '';
+  return `${definition.name} · ${definition.rarity} ${definition.kind} · ${width}×${height} · Tier ${instance.tier}${cost}: ${effectSummary(definition.id,instance.tier)}`;
 }
 
 export function boardItemTooltip(item: BoardItemView): string {
@@ -63,7 +66,7 @@ export function Board({state, selected, lootableInstanceIds, combatCues, preview
   onItemHover?: (id: string | undefined) => void;
   onCellHover?: (cell: Cell | undefined) => void;
 }) {
-  const view = makeInventoryBoardView(state, content.inventoryRegistry);
+  const view = makeInventoryBoardView(state, floorContent.inventoryRegistry);
   const artworkItems: BoardArtworkItem[] = view.items.map(item => ({
     instanceId: item.instance.instanceId,
     assetId: item.definition.iconAssetId ?? item.definition.id,
@@ -150,7 +153,7 @@ export function Board({state, selected, lootableInstanceIds, combatCues, preview
           ? combatCue.state === 'activation'
             ? ' Activated just now.'
             : combatCue.state === 'resource-wait'
-            ? ` Waiting for stamina. Retry in ${(combatCue.remainingMs/1000).toFixed(1)} seconds.`
+            ? ` Waiting for ${combatCue.waitingFor ?? 'stamina'}. Retry in ${(combatCue.remainingMs/1000).toFixed(1)} seconds.`
             : ` Cooldown ${(combatCue.remainingMs/1000).toFixed(1)} seconds; ${Math.round(combatCue.progress*100)}% elapsed.`
           : '';
         const lootable = Boolean(id && lootableInstanceIds?.includes(id));

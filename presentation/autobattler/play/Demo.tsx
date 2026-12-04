@@ -14,6 +14,7 @@ import { setTransparentDragImage } from './dragImage';
 import { deriveItemCombatCues } from './itemCombatCues';
 import { deriveCombatVfx, deriveTerminalCombatVfx, latestCombatVfxPerTarget, type CombatVfxCue } from './combatVfx';
 import { deriveMinotaurHudCue } from './minotaurCue';
+import { deriveCombatResources, type CombatResourceState } from './combatResources';
 import { ItemInfoPeek } from './ItemInfo';
 import { World, asset } from './World';
 import { awardResolvedBattleXp, createHeroProgress, deriveExpeditionStats, expeditionMaxHpMilli, HERO_PROGRESSION_TUNING, xpRequiredForNextLevel, type HeroProgress } from '../../../autobattler/run/heroProgression';
@@ -30,6 +31,24 @@ const facingGlyph = ['→','↓','←','↑'];
 const safeRoute = new Set(['3,4','3,3','4,3','5,3','6,3','7,3','7,4']);
 const riskRoute = new Set(['3,6','3,7','4,7','5,7','6,7','7,7','7,6']);
 type Hold = { timeout?: number; interval?: number; key?: string };
+
+function CombatResourceReadout({state,combatantId,staminaRegen,manaRegen}: {
+  state?: CombatResourceState; combatantId: string; staminaRegen: number; manaRegen: number;
+}) {
+  if (!state) return null;
+  const meter = (resource: 'stamina'|'mana', current: number, max: number, regen: number, glyph: string) =>
+    <span className={`play-combat-resource ${resource}`} key={resource} data-resource={resource} data-current={current} data-max={max}
+      title={`${resource === 'stamina' ? 'Stamina' : 'Mana'} ${formatMilli(current)} / ${formatMilli(max)} · regenerates ${formatMilli(regen)} per second`}>
+      <b aria-hidden="true">{glyph}</b><span className="play-combat-resource-values">{resource === 'stamina' ? 'STA' : 'MANA'} {formatMilli(current)}/{formatMilli(max)}</span>
+      <span className="play-combat-resource-track" role="progressbar" aria-label={`${resource === 'stamina' ? 'Stamina' : 'Mana'}: ${formatMilli(current)} of ${formatMilli(max)}`}
+        aria-valuemin={0} aria-valuemax={max} aria-valuenow={current}><i style={{width:`${Math.max(0,Math.min(100,current/max*100))}%`}}/></span>
+      <small aria-hidden="true">+{formatMilli(regen)}/s</small>
+    </span>;
+  return <div className="play-combat-resources" data-combatant-id={combatantId} aria-label={`Live battle resources for ${combatantId}`}>
+    {meter('stamina',state.stamina,state.maxStamina,staminaRegen,'ϟ')}
+    {state.mana !== undefined && state.maxMana !== undefined && meter('mana',state.mana,state.maxMana,manaRegen,'✧')}
+  </div>;
+}
 
 function isFormTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || Boolean(target.closest('input,textarea,select,[contenteditable="true"]')));
@@ -663,6 +682,8 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const heroActivation = [...events].reverse().find(event => event.type === 'activation' && event.source && 'combatantId' in event.source && event.source.combatantId === heroId)?.source;
   const heroCombatCues = phase === 'battle' && battle ? deriveItemCombatCues(events,heroId,elapsed) : new Map();
   const enemyCombatCues = phase === 'battle' && battle && currentEnemyId ? deriveItemCombatCues(events,currentEnemyId,elapsed) : new Map();
+  const heroCombatResources = phase === 'battle' ? deriveCombatResources(events,heroId) : undefined;
+  const enemyCombatResources = phase === 'battle' && currentEnemyId ? deriveCombatResources(events,currentEnemyId) : undefined;
   const liveVfx = phase === 'battle'
     ? latestCombatVfxPerTarget(deriveCombatVfx(events).filter(cue => elapsed - cue.event.timeMs <= 2_250))
     : [];
@@ -674,7 +695,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   }).slice(-3);
   const selectedPlacement = board.placements.find(placement => placement.instanceId === selected);
   const heroHp = formatMilli(phase === 'battle' ? Math.max(0,liveHp(heroId,hp)) : hp);
-  const hpTooltip = `${selectedHero.name} · ${heroHp} / ${formatMilli(heroMaxHp)} HP\nLevel ${heroProgress.level} · ${heroProgress.xpIntoLevel}/${nextLevelXp} XP to next\nSTR ${heroProgress.attributes.strength} · +${formatMilli(heroDerivedStats.physicalDamageBonusMilli)} direct physical item damage\nDEX ${heroProgress.attributes.dexterity} · ranged / critical mappings are not in this simulator yet\nINT ${heroProgress.attributes.intelligence} · +${formatMilli(heroDerivedStats.magicDamageBonusMilli)} direct magic item damage\nVIT ${heroProgress.attributes.vitality} · ${formatMilli(heroDerivedStats.maxHpMilli)} max HP / ${formatMilli(heroDerivedStats.maxStaminaMilli)} max energy`;
+  const hpTooltip = `${selectedHero.name} · ${heroHp} / ${formatMilli(heroMaxHp)} HP\nLevel ${heroProgress.level} · ${heroProgress.xpIntoLevel}/${nextLevelXp} XP to next\nSTR ${heroProgress.attributes.strength} · +${formatMilli(heroDerivedStats.physicalDamageBonusMilli)} direct physical item damage\nDEX ${heroProgress.attributes.dexterity} · ranged / critical mappings are not in this simulator yet\nINT ${heroProgress.attributes.intelligence} · +${formatMilli(heroDerivedStats.magicDamageBonusMilli)} direct magic item damage / ${formatMilli(heroDerivedStats.maxManaMilli ?? 0)} max Mana\nVIT ${heroProgress.attributes.vitality} · ${formatMilli(heroDerivedStats.maxHpMilli)} max HP / ${formatMilli(heroDerivedStats.maxStaminaMilli)} max Stamina`;
   const dropEncounter = pendingLootId ? floorEncounters.find(candidate => candidate.id === pendingLootId) : undefined;
   const lootOptions = dropEncounter ? enemyLootOptions(dropEncounter) : [];
   const chosenLoot = lootOptions.find(option => option.sourceInstanceId === lootSelection);
@@ -730,12 +751,12 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       motionPointer.current = undefined;
       if (!(event.target instanceof Element) || !event.target.closest('[data-motion]')) { event.preventDefault(); event.stopPropagation(); }
     }
-  }} data-floor-phase={phase} data-route-choice={routeVisible && !progress.firstRoute ? "pending" : undefined} data-start-gear={startKitId}
+  }} data-floor-phase={phase} data-route-choice={routeVisible ? progress.firstRoute ? "locked" : "pending" : undefined} data-start-gear={startKitId}
     data-loot-placement={phase === 'loot' && Boolean(lootSelection) ? 'true' : undefined} data-teleport-token={teleportToken} data-combat-time={phase === 'battle' ? elapsed : undefined}
     data-hero-id={heroId} data-hero-level={heroProgress.level} data-hero-xp={heroProgress.xpIntoLevel} data-hero-xp-next={nextLevelXp}
     data-hero-attributes={`${heroProgress.attributes.strength},${heroProgress.attributes.dexterity},${heroProgress.attributes.intelligence},${heroProgress.attributes.vitality}`}
     data-hero-current-hp={phase === 'battle' ? Math.max(0,liveHp(heroId,hp)) : hp}
-    data-hero-max-hp={heroMaxHp} data-hero-max-stamina={heroDerivedStats.maxStaminaMilli}
+    data-hero-max-hp={heroMaxHp} data-hero-max-stamina={heroDerivedStats.maxStaminaMilli} data-hero-max-mana={heroDerivedStats.maxManaMilli}
     data-hero-physical-bonus={heroDerivedStats.physicalDamageBonusMilli} data-hero-magic-bonus={heroDerivedStats.magicDamageBonusMilli}
     data-last-xp-award={xpFeedback?.xp} data-last-level-gain={xpFeedback?.levelsGained || undefined}
     data-hero-activation={heroActivation && 'definitionId' in heroActivation ? heroActivation.definitionId : undefined} data-checkpoint={`${progress.checkpoint.x},${progress.checkpoint.y}`} data-drachmas={progress.drachmas} data-threads={progress.threads}
@@ -773,6 +794,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           aria-pressed={heroDetails} data-tooltip={hpTooltip} data-tooltip-align="left" title={hpTooltip} onClick={() => setHeroDetails(open => !open)}>
           <span aria-hidden="true">♥</span> {heroHp} / {formatMilli(heroMaxHp)} HP <span className="play-progression-readout">· LV {heroProgress.level} · XP {heroProgress.xpIntoLevel}/{nextLevelXp}</span>
         </button>
+        {phase === 'battle' && <CombatResourceReadout state={heroCombatResources} combatantId={heroId} staminaRegen={floorContent.ruleset.staminaRegenerationPerSecondMilli} manaRegen={floorContent.ruleset.manaRegenerationPerSecondMilli ?? 0}/>}
         <hr/><h3>Your pack</h3>
         <Board state={board} selected={selected} combatCues={heroCombatCues} preview={activePreview} onCell={editable ? useFightCell : undefined} onDragItem={editable ? beginPackDrag : undefined} onDragItemEnd={editable ? endPackDrag : undefined} onLootDragHover={hoverLootDrop} onDropPackItem={editable ? dropPackItem : undefined} onDropLoot={editable ? dropLootItem : undefined} onRotate={editable && !placingLoot ? rotateItem : undefined} onRotatePreview={placingLoot ? rotateLootItem : undefined} onItemHover={setHoveredItem} onCellHover={placingLoot ? setLootHoverCell : draggingPackId ? setPackHoverCell : undefined}/>
         {stagedItems.length > 0 && <section className="play-staging" aria-label="Staged items, inactive in combat">
@@ -854,7 +876,15 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           {phase === 'explore' && merchantVisible && <><small>CHARON’S CROSSING</small><h2>Charon the Ferryman</h2><p>Fixed offers · Drachmas only · no rerolls.</p><button onClick={openCharon}>Talk to Charon</button></>}
           {phase === 'explore' && cacheVisible && <><small>FLOOR CACHE</small><h2>{(activeCache ?? standingCache)?.id === 'south-cache' ? 'Risk-route Drachmas' : 'Safe-route Drachmas'}</h2><p>A one-time floor cache. Backtracking cannot claim it twice.</p><button onClick={collectCache}>Collect Drachmas</button></>}
           {phase === 'explore' && exitVisible && <><small>FLOOR EXIT</small><h2>{progress.cleared.includes('floor-guardian') ? 'The sealed descent' : 'Bronze seal intact'}</h2><p>{progress.cleared.includes('floor-guardian') ? 'The Gatekeeper is defeated. Finish Floor 1.' : 'Defeat the Bronze Gatekeeper to open this exit.'}</p>{progress.cleared.includes('floor-guardian') && <button onClick={finishAtExit}>Finish Floor</button>}</>}
-          {phase === 'explore' && routeVisible && <><small>THE FORK</small><h2>Choose a passage</h2><p><strong>North · safer passage</strong> — a raider carrying {northLootLabel} and a small purse.</p><p><strong>South · riskier treasury</strong> — a tougher Gateward carrying {southLootLabel} and more Drachmas.</p>{progress.firstRoute ? <span className="route-hint">{progress.firstRoute === 'north' ? 'North' : 'South'} chosen · continue onward. Both paths rejoin at Charon.</span> : <div className="play-actions"><button type="button" onClick={() => { updateProgress(chooseFirstRoute(progressRef.current,'north')); announce('North passage chosen.'); }}>North · safer</button><button type="button" onClick={() => { updateProgress(chooseFirstRoute(progressRef.current,'south')); announce('South passage chosen.'); }}>South · riskier</button></div>}</>}
+          {phase === 'explore' && routeVisible && <>
+            {!progress.firstRoute ? <>
+              <small>THE FORK</small>
+              <h2>Choose a passage</h2>
+              <p><strong>North · safer passage</strong> — a raider carrying {northLootLabel} and a small purse.</p>
+              <p><strong>South · riskier treasury</strong> — a tougher Gateward carrying {southLootLabel} and more Drachmas.</p>
+              <div className="play-actions"><button type="button" onClick={() => { updateProgress(chooseFirstRoute(progressRef.current,'north')); announce('North passage chosen.'); }}>North · safer</button><button type="button" onClick={() => { updateProgress(chooseFirstRoute(progressRef.current,'south')); announce('South passage chosen.'); }}>South · riskier</button></div>
+            </> : <span className="route-hint">ROUTE LOCKED · {progress.firstRoute === 'north' ? 'NORTH' : 'SOUTH'} — continue onward to Charon; both paths rejoin there.</span>}
+          </>}
           {phase === 'battle' && <><small>R2B SIMULATION</small><h2>{currentEnemy?.name} · {(elapsed / 1000).toFixed(1)}s</h2>{acts.map(event => {
             const src = event.source && 'combatantId' in event.source ? event.source : undefined;
             return <div key={event.eventId} data-activation-source={src?.definitionId}>{src?.combatantId === heroId ? selectedHero.name : currentEnemy?.name} · {floorContent.inventoryRegistry.get(src?.definitionId ?? '')?.name ?? 'An item'}</div>;
@@ -918,7 +948,9 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         <div className="play-resources"><span aria-label={`${progress.threads} Ariadne's Thread nodes remain`}>◇ {progress.threads}/5</span><span aria-label={`${progress.drachmas} Drachmas`}>◈ {progress.drachmas} Drachmas</span></div>
         {panelEnemy ? <section className="play-opponent" data-opponent-id={panelEnemy.id} aria-label={`Opponent: ${panelEnemy.name}`}>
           <small>{progress.cleared.includes(panelEnemy.id) ? 'CLEARED' : `AHEAD · ${floorEncounters.indexOf(panelEnemy) + 1} / ${floorEncounters.length}`}</small>
-          <h2>{panelEnemy.name}</h2><strong>{targetHp === undefined ? '' : formatMilli(targetHp)}{targetHp === undefined ? '' : ' HP'}</strong><h3>Enemy pack</h3>
+          <h2>{panelEnemy.name}</h2><strong>{targetHp === undefined ? '' : formatMilli(targetHp)}{targetHp === undefined ? '' : ' HP'}</strong>
+          {phase === 'battle' && <CombatResourceReadout state={enemyCombatResources} combatantId={panelEnemy.id} staminaRegen={floorContent.ruleset.staminaRegenerationPerSecondMilli} manaRegen={floorContent.ruleset.manaRegenerationPerSecondMilli ?? 0}/>}
+          <h3>Enemy pack</h3>
           <Board state={panelEnemy.inventory} lootableInstanceIds={panelEnemy.lootableInstanceIds} combatCues={enemyCombatCues}/>
         {enemyReserveItems.length > 0 && <section className="play-enemy-reserve" aria-label={`${panelEnemy.name} reserve gear`}>
           <small>RESERVE · CARRIED GEAR</small>

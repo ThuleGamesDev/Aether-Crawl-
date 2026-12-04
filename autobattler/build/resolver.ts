@@ -10,10 +10,11 @@ import { resolveSynergyLayout } from '../synergy';
 
 const BASE_STAT_KEYS = [
   'maxHpMilli', 'startingHpMilli', 'maxStaminaMilli', 'startingStaminaMilli',
+  'maxManaMilli', 'startingManaMilli',
   'staminaRegenerationPerSecondMilli', 'startingArmorMilli', 'activationRateBps',
   'physicalDamageBonusMilli', 'magicDamageBonusMilli',
 ] as const;
-const REQUIRED_BASE_STAT_KEYS = BASE_STAT_KEYS.filter(key => key !== 'physicalDamageBonusMilli' && key !== 'magicDamageBonusMilli');
+const REQUIRED_BASE_STAT_KEYS = BASE_STAT_KEYS.filter(key => !['physicalDamageBonusMilli', 'magicDamageBonusMilli', 'maxManaMilli', 'startingManaMilli'].includes(key));
 
 function safeSum(values: readonly number[]): number | undefined {
   let total = 0n;
@@ -96,13 +97,17 @@ function scaleEffects(
 function validateBaseStats(value: unknown): ValidationResult<BaseCombatantStats> {
   if (!isRecord(value) || !hasOnly(value, BASE_STAT_KEYS) || REQUIRED_BASE_STAT_KEYS.some(key => !isSafeInteger(value[key])) ||
       (value.physicalDamageBonusMilli !== undefined && !isSafeInteger(value.physicalDamageBonusMilli)) ||
-      (value.magicDamageBonusMilli !== undefined && !isSafeInteger(value.magicDamageBonusMilli))) {
+      (value.magicDamageBonusMilli !== undefined && !isSafeInteger(value.magicDamageBonusMilli)) ||
+      (value.maxManaMilli !== undefined && !isSafeInteger(value.maxManaMilli)) ||
+      (value.startingManaMilli !== undefined && !isSafeInteger(value.startingManaMilli)) ||
+      ((value.maxManaMilli === undefined) !== (value.startingManaMilli === undefined))) {
     return validationFailure('INVALID_SNAPSHOT', 'Base stats must contain safe integer fixed-point values only.');
   }
   const stats = value as unknown as BaseCombatantStats;
   if (stats.maxHpMilli <= 0 || stats.startingHpMilli <= 0 || stats.startingHpMilli > stats.maxHpMilli ||
       stats.maxStaminaMilli <= 0 || stats.startingStaminaMilli < 0 || stats.startingStaminaMilli > stats.maxStaminaMilli ||
       stats.staminaRegenerationPerSecondMilli < 0 || stats.startingArmorMilli < 0 || stats.activationRateBps <= -BASIS_POINT_SCALE ||
+      (stats.maxManaMilli !== undefined && (stats.maxManaMilli <= 0 || stats.startingManaMilli! < 0 || stats.startingManaMilli! > stats.maxManaMilli)) ||
       (stats.physicalDamageBonusMilli ?? 0) < 0 || (stats.magicDamageBonusMilli ?? 0) < 0) {
     return validationFailure('INVALID_SNAPSHOT', 'Starting health, stamina, armor and activation rate are outside valid ranges.');
   }
@@ -111,6 +116,7 @@ function validateBaseStats(value: unknown): ValidationResult<BaseCombatantStats>
     startingHpMilli: stats.startingHpMilli,
     maxStaminaMilli: stats.maxStaminaMilli,
     startingStaminaMilli: stats.startingStaminaMilli,
+    ...(stats.maxManaMilli !== undefined && { maxManaMilli: stats.maxManaMilli, startingManaMilli: stats.startingManaMilli }),
     staminaRegenerationPerSecondMilli: stats.staminaRegenerationPerSecondMilli,
     startingArmorMilli: stats.startingArmorMilli,
     activationRateBps: stats.activationRateBps,
@@ -126,6 +132,7 @@ export function createDefaultBaseCombatantStats(ruleset: BattleRuleset): BaseCom
     startingHpMilli: ruleset.maxHpMilli,
     maxStaminaMilli: ruleset.maxStaminaMilli,
     startingStaminaMilli: ruleset.maxStaminaMilli,
+    ...(ruleset.maxManaMilli !== undefined && { maxManaMilli: ruleset.maxManaMilli, startingManaMilli: ruleset.maxManaMilli }),
     staminaRegenerationPerSecondMilli: ruleset.staminaRegenerationPerSecondMilli,
     startingArmorMilli: 0,
     activationRateBps: 0,
@@ -138,6 +145,13 @@ function resolve(input: unknown, content: ContentRegistry): ValidationResult<Com
   }
   const baseStats = validateBaseStats(input.baseStats);
   if (!baseStats.ok) return baseStats;
+  const manaEnabled = content.ruleset.maxManaMilli !== undefined;
+  const hasMana = baseStats.value.maxManaMilli !== undefined;
+  if (manaEnabled !== hasMana) {
+    return validationFailure('INVALID_SNAPSHOT', manaEnabled
+      ? 'Mana-enabled rulesets require a Mana pool on every combatant snapshot.'
+      : 'Mana fields are only valid for an explicitly Mana-enabled ruleset.');
+  }
   const inventory = validateInventoryState(input.inventory, content.inventoryRegistry, content.inventoryRules);
   if (!inventory.ok) return validationFailure('INVALID_SNAPSHOT', 'Inventory rejected: ' + inventory.diagnostic);
 
@@ -160,6 +174,9 @@ function resolve(input: unknown, content: ContentRegistry): ValidationResult<Com
     const tier = battleItem.tiers.find(candidate => candidate.tier === instance.tier);
     if (!tier) {
       return validationFailure('INVALID_SNAPSHOT', 'No explicit battle tier ' + instance.tier + ' for ' + instance.definitionId + '.');
+    }
+    if (tier.manaCostMilli !== undefined && !manaEnabled) {
+      return validationFailure('INVALID_SNAPSHOT', 'A Mana-cost item requires a Mana-enabled ruleset and combatant pools.');
     }
     const passiveBonuses = {
       activationRateBps: tier.passiveBonuses?.activationRateBps ?? 0,
@@ -188,6 +205,7 @@ function resolve(input: unknown, content: ContentRegistry): ValidationResult<Com
       ...(tier.cooldownMs !== undefined && { cooldownMs: tier.cooldownMs }),
       ...(tier.initialDelayMs !== undefined && { initialDelayMs: tier.initialDelayMs }),
       staminaCostMilli: tier.staminaCostMilli ?? 0,
+      ...(tier.manaCostMilli !== undefined && { manaCostMilli: tier.manaCostMilli }),
       effects: effects.value,
       ...(usesSpatialSynergies && {
         synergyBonuses,
@@ -211,6 +229,10 @@ function resolve(input: unknown, content: ContentRegistry): ValidationResult<Com
       startingHpMilli: baseStats.value.startingHpMilli,
       maxStaminaMilli: baseStats.value.maxStaminaMilli,
       startingStaminaMilli: baseStats.value.startingStaminaMilli,
+      ...(baseStats.value.maxManaMilli !== undefined && {
+        maxManaMilli: baseStats.value.maxManaMilli,
+        startingManaMilli: baseStats.value.startingManaMilli,
+      }),
       staminaRegenerationPerSecondMilli: baseStats.value.staminaRegenerationPerSecondMilli,
       startingArmorMilli,
       activationRateBps,

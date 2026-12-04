@@ -2,6 +2,7 @@ import type { BattleEvent } from '../../../autobattler/combat';
 
 export interface ItemCombatCue {
   readonly state: 'cooldown' | 'resource-wait' | 'activation';
+  readonly waitingFor?: 'stamina' | 'mana';
   readonly progress: number;
   readonly remainingMs: number;
   readonly pulse: boolean;
@@ -23,7 +24,7 @@ export function deriveItemCombatCues(
       (event.type === 'itemTimerScheduled' || event.type === 'activation'))
     .sort((left, right) => left.event.timeMs - right.event.timeMs || left.index - right.index);
 
-  const timers = new Map<string, { state: ItemCombatCue['state']; startAt: number; dueAt: number; durationMs: number }>();
+  const timers = new Map<string, { state: ItemCombatCue['state']; waitingFor?: 'stamina'|'mana'; startAt: number; dueAt: number; durationMs: number }>();
   const activations = new Map<string, { timeMs: number; count: number }>();
   for (const { event } of itemEvents) {
     const itemId = event.source && 'itemInstanceId' in event.source ? event.source.itemInstanceId : undefined;
@@ -38,7 +39,8 @@ export function deriveItemCombatCues(
       const cooldownMs = Number(event.data.cooldownMs);
       const durationMs = Number.isFinite(cooldownMs) && cooldownMs > 0 ? cooldownMs : Math.max(1, dueAt - event.timeMs);
       timers.set(itemId, {
-        state: reason === 'stamina-retry' ? 'resource-wait' : 'cooldown',
+        state: typeof reason === 'string' && reason.endsWith('-retry') ? 'resource-wait' : 'cooldown',
+        ...(typeof reason === 'string' && reason.endsWith('-retry') && { waitingFor: reason.startsWith('mana-') ? 'mana' : 'stamina' }),
         startAt: event.timeMs,
         dueAt: Math.max(event.timeMs + 1, dueAt),
         durationMs,
@@ -56,6 +58,7 @@ export function deriveItemCombatCues(
     const remainingMs = timer ? Math.max(0, timer.dueAt - renderedTimeMs) : 0;
     cues.set(itemId, {
       state: timer?.state ?? 'activation',
+      ...(timer?.waitingFor && { waitingFor: timer.waitingFor }),
       progress: timer ? Math.max(0, Math.min(1, (renderedTimeMs - timer.startAt) / timer.durationMs)) : 0,
       remainingMs,
       pulse: inPulseWindow,

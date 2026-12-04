@@ -13,7 +13,7 @@ import {
   type MinotaurInterventionRules,
 } from '../autobattler';
 import { applyCommand, createInventoryState, type InventoryState } from '../autobattler/inventory';
-import { floorContent, floorEncounters, initialFloorBoard, simulateFloorEncounter } from '../autobattler/run/play04';
+import { EXPEDITION_RESOURCE_RULES, floorContent, floorEncounters, initialFloorBoard, simulateFloorEncounter } from '../autobattler/run/play04';
 import { deriveCombatVfx } from '../presentation/autobattler/play/combatVfx';
 import { deriveMinotaurHudCue } from '../presentation/autobattler/play/minotaurCue';
 
@@ -53,7 +53,7 @@ function makeContent(
 function snapshot(
   content: ReturnType<typeof makeContent> | typeof floorContent,
   combatantId: string,
-  options: { hp?: number; maxHp?: number; armor?: number; inventory?: InventoryState; physicalDamageBonusMilli?: number } = {},
+  options: { hp?: number; maxHp?: number; armor?: number; mana?: number; inventory?: InventoryState; physicalDamageBonusMilli?: number } = {},
 ): CombatantSnapshot {
   const stats = createDefaultBaseCombatantStats(content.ruleset);
   return must(resolveCombatantSnapshot({
@@ -64,6 +64,7 @@ function snapshot(
       maxHpMilli: options.maxHp ?? stats.maxHpMilli,
       startingHpMilli: options.hp ?? options.maxHp ?? stats.maxHpMilli,
       startingArmorMilli: options.armor ?? 0,
+      ...(options.mana !== undefined && { maxManaMilli: options.mana, startingManaMilli: options.mana }),
       ...(options.physicalDamageBonusMilli !== undefined && { physicalDamageBonusMilli: options.physicalDamageBonusMilli }),
     },
   }, content));
@@ -105,11 +106,13 @@ describe('AB-PLAY05B3 Minotaur intervention', () => {
     const baselineInput = {
       ...R2B_FIXTURE_CONTENT_INPUT,
       contentVersion: `${R2B_FIXTURE_CONTENT_INPUT.contentVersion}-play05b3-unconfigured-baseline`,
+      battleItems:R2B_FIXTURE_CONTENT_INPUT.battleItems.map(item=>floorContent.getBattleItem(item.definitionId)!),
+      ruleset:{...R2B_FIXTURE_CONTENT_INPUT.ruleset,...EXPEDITION_RESOURCE_RULES},
     };
     const baselineContent = must(ContentRegistry.create(baselineInput));
     const buildSpec = must(createBattleSpec(seed,
-      snapshot(baselineContent, 'hoplite', { hp: 64_000, maxHp: 64_000, inventory: initialFloorBoard, physicalDamageBonusMilli: 1_000 }),
-      snapshot(baselineContent, north.id, { hp: north.hp, maxHp: north.hp, inventory: north.inventory }), baselineContent));
+      snapshot(baselineContent, 'hoplite', { hp: 64_000, maxHp: 64_000, mana:15_000, inventory: initialFloorBoard, physicalDamageBonusMilli: 1_000 }),
+      snapshot(baselineContent, north.id, { hp: north.hp, maxHp: north.hp, mana:12_000, inventory: north.inventory }), baselineContent));
     const baseline = must(simulateBattle(buildSpec, baselineContent));
 
     expect(actual.durationMs).toBeLessThan(floorContent.ruleset.minotaurIntervention!.interventionStartMs);

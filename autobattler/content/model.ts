@@ -160,6 +160,8 @@ export interface BattleItemTier {
   readonly cooldownMs?: number;
   readonly initialDelayMs?: number;
   readonly staminaCostMilli?: number;
+  /** Optional separate resource cost; only explicitly classified spell items may use Mana. */
+  readonly manaCostMilli?: number;
   readonly passiveBonuses?: Partial<PassiveBonuses>;
   readonly synergies?: readonly BattleSynergyRule[];
   readonly effects: readonly BattleEffect[];
@@ -176,6 +178,9 @@ export interface BattleRuleset {
   readonly maxHpMilli: number;
   readonly maxStaminaMilli: number;
   readonly staminaRegenerationPerSecondMilli: number;
+  /** Present together only for an explicitly Mana-enabled ruleset. */
+  readonly maxManaMilli?: number;
+  readonly manaRegenerationPerSecondMilli?: number;
   readonly regenerationTickMs: number;
   readonly minCooldownMs: number;
   readonly maxBattleDurationMs: number;
@@ -214,6 +219,9 @@ export interface BaseCombatantStats {
   readonly startingHpMilli: number;
   readonly maxStaminaMilli: number;
   readonly startingStaminaMilli: number;
+  /** Optional pair used only by Mana-enabled, versioned encounters. */
+  readonly maxManaMilli?: number;
+  readonly startingManaMilli?: number;
   readonly staminaRegenerationPerSecondMilli: number;
   readonly startingArmorMilli: number;
   readonly activationRateBps: number;
@@ -238,6 +246,7 @@ export interface ResolvedBattleItem {
   readonly cooldownMs?: number;
   readonly initialDelayMs?: number;
   readonly staminaCostMilli: number;
+  readonly manaCostMilli?: number;
   readonly effects: readonly BattleEffect[];
   /** Present only in the explicitly versioned R2A package. */
   readonly synergyBonuses?: BattleSynergyBonusTotals;
@@ -255,6 +264,8 @@ export interface CombatantSnapshot {
     startingHpMilli: number;
     maxStaminaMilli: number;
     startingStaminaMilli: number;
+    maxManaMilli?: number;
+    startingManaMilli?: number;
     staminaRegenerationPerSecondMilli: number;
     startingArmorMilli: number;
     activationRateBps: number;

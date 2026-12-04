@@ -89,6 +89,8 @@ export interface CombatantEndState {
   readonly maxHpMilli: number;
   readonly staminaMilli: number;
   readonly maxStaminaMilli: number;
+  readonly manaMilli?: number;
+  readonly maxManaMilli?: number;
   readonly armorMilli: number;
   readonly activationRateBps: number;
   readonly statuses: readonly ActiveStatusState[];

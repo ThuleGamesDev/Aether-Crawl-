@@ -19,10 +19,33 @@ export const MINOTAUR_EXPEDITION_RULES = Object.freeze({
   pulseDamageIncreaseMilli: 4_000,
   hardStopMs: 20_000,
 });
+export const EXPEDITION_RESOURCE_RULES = Object.freeze({
+  maxManaMilli: 12_000,
+  manaRegenerationPerSecondMilli: 3_000,
+});
+const expeditionDefinitionById = new Map(R2B_FIXTURE_CONTENT_INPUT.inventoryDefinitions.map(definition => [definition.id, definition]));
+const expeditionBattleItems = R2B_FIXTURE_CONTENT_INPUT.battleItems.map(item => {
+  const definition = expeditionDefinitionById.get(item.definitionId);
+  if (!definition) return item;
+  return {
+    ...item,
+    tiers: item.tiers.map(tier => {
+      if (definition.kind === 'spell' && tier.cooldownMs !== undefined) {
+        return { ...tier, staminaCostMilli: 0, manaCostMilli: tier.staminaCostMilli || 5_000 };
+      }
+      if ((definition.kind === 'weapon' || definition.kind === 'shield') && tier.cooldownMs !== undefined &&
+          (tier.staminaCostMilli ?? 0) === 0) {
+        return { ...tier, staminaCostMilli: definition.kind === 'shield' ? 4_000 : 3_000 };
+      }
+      return tier;
+    }),
+  };
+});
 export const floorContent = value(ContentRegistry.create({
   ...R2B_FIXTURE_CONTENT_INPUT,
-  contentVersion: `${R2B_FIXTURE_CONTENT_INPUT.contentVersion}-play04-minotaur-v1`,
-  ruleset: { ...R2B_FIXTURE_CONTENT_INPUT.ruleset, minotaurIntervention: MINOTAUR_EXPEDITION_RULES },
+  battleItems: expeditionBattleItems,
+  contentVersion: `${R2B_FIXTURE_CONTENT_INPUT.contentVersion}-play04-resources-v1`,
+  ruleset: { ...R2B_FIXTURE_CONTENT_INPUT.ruleset, ...EXPEDITION_RESOURCE_RULES, minotaurIntervention: MINOTAUR_EXPEDITION_RULES },
 }));
 export const FLOOR_WIDTH = 15;
 export const FLOOR_HEIGHT = 11;
