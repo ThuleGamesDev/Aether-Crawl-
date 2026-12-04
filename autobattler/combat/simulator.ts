@@ -2048,9 +2048,9 @@ class BattleEngine {
     pending: PendingAction, baseAmountMilli: number,
   ): Pick<DamageIntent, 'amountMilli'|'criticalChanceBps'|'criticalHit'|'criticalMultiplierBps'|'criticalDamageBonusMilli'> | undefined {
     const rules = this.rules.criticalStrikes;
-    // DEX critical chance is a ranged-attack rule in this Expedition pass.
-    // Explicit melee and spell hits remain direct damage, but do not roll crits.
-    if (!rules || pending.attackStyle !== 'ranged') return { amountMilli: baseAmountMilli };
+    // Only on-activation item hits have an attack style. Status, reactions and
+    // environmental damage never enter the Expedition's critical roll.
+    if (!rules || !pending.attackStyle) return { amountMilli: baseAmountMilli };
     const actor = this.actorById.get(pending.actorId);
     if (!actor) {
       this.fail('INVALID_RUNTIME_STATE', 'A typed attack has no source combatant.', pending.source);

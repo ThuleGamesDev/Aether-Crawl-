@@ -116,18 +116,26 @@ describe('AB-PLAY05B4 Expedition ranged attacks and critical hits', () => {
     const shieldItems = floorContent.getBattleItem('bronze_aspis')!;
     expect(shieldItems.tiers.every(tier=>tier.attackStyle===undefined)).toBe(true);
     const directNonRanged=[
-      {heroId:'stormcaller' as const,definitionId:'bronze_kopis',progress:{...createHeroProgress('stormcaller'),attributes:{...createHeroProgress('stormcaller').attributes,dexterity:55}},board:createHeroStartBoard('stormcaller')},
-      {heroId:'pyromancer' as const,definitionId:'ember_wand',progress:{...createHeroProgress('pyromancer'),attributes:{...createHeroProgress('pyromancer').attributes,dexterity:55}},board:createHeroStartBoard('pyromancer')},
+      {heroId:'stormcaller' as const,definitionId:'bronze_kopis',attackStyle:'melee'},
+      {heroId:'pyromancer' as const,definitionId:'ember_wand',attackStyle:'spell'},
     ];
-    for(const {heroId,definitionId,progress,board} of directNonRanged){
-      const source=snapshot(heroId,board,expeditionBaseStats(progress,floorContent.ruleset));
+    for(const {heroId,definitionId,attackStyle} of directNonRanged){
+      const base = createHeroProgress(heroId);
+      const progress = {...base,attributes:{...base.attributes,dexterity:55,strength:15}};
+      const source=snapshot(heroId,createHeroStartBoard(heroId),expeditionBaseStats(progress,floorContent.ruleset));
       const battle=createBattleSpec(0x55ab,source,longLivedEnemy,floorContent);
       if(!battle.ok)throw new Error(battle.diagnostic);
       const result=simulateBattle(battle.value,floorContent);
       if(!result.ok)throw new Error(result.diagnostic);
-      const hits=result.value.events.filter(event=>event.type==='damage'&&event.source&&'definitionId'in event.source&&event.source.definitionId===definitionId&&event.data.attackStyle=== (definitionId==='ember_wand'?'spell':'melee'));
+      expect(simulateBattle(battle.value,floorContent)).toEqual(result);
+      const hits=result.value.events.filter(event=>event.type==='damage'&&event.source&&'definitionId'in event.source&&event.source.definitionId===definitionId&&event.data.attackStyle===attackStyle);
       expect(hits.length,`${definitionId} makes real direct hits`).toBeGreaterThan(0);
-      expect(hits.every(event=>event.data.criticalHit===false),`${definitionId} does not use the DEX ranged critical roll`).toBe(true);
+      expect(hits.filter(event=>event.data.criticalHit===true).length,`${attackStyle} attacks can crit`).toBeGreaterThan(0);
+      const crits=hits.filter(event=>event.data.criticalHit===true);
+      expect(crits.every(event=>event.data.criticalChanceBps===5_000&&event.data.criticalMultiplierBps===15_000&&event.data.criticalDamageBonusMilli===2_000)).toBe(true);
+      const incidental=result.value.events.filter(event=>event.type==='damage'&&event.source&&'definitionId'in event.source&&event.source.definitionId==='zeus_conduit');
+      if(heroId==='stormcaller')expect(incidental.length).toBeGreaterThan(0);
+      expect(incidental.every(event=>event.data.criticalHit===undefined)).toBe(true);
     }
   });
 

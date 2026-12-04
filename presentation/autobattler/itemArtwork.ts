@@ -36,6 +36,12 @@ export const POLYOMINO_ITEM_ARTWORK: Readonly<Record<string, string>> = Object.f
   bronze_aspis: '/assets/maze/items/polyomino/bronze-aspis.png',
   ambrosia_flask: '/assets/maze/items/polyomino/ambrosia-flask.png',
   r2b_purifying_laurel: '/assets/maze/items/polyomino/purifying-laurel.png',
+  ember_wand: '/assets/maze/items/polyomino/ember-wand.png',
+  cinder_charm: '/assets/maze/items/polyomino/cinder-charm.png',
+  r2b_thunderstone: '/assets/maze/items/polyomino/thunderstone.png',
+  r2b_zeus_conduit: '/assets/maze/items/polyomino/zeus-conduit.png',
+  wind_bell: '/assets/maze/items/polyomino/wind-bell.png',
+  aeolus_token: '/assets/maze/items/polyomino/aeolus-token.png',
 });
 
 export function itemArtworkPath(definitionId: string): string | undefined {

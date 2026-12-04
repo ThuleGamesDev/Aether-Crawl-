@@ -76,7 +76,7 @@ export const floorContent = value(ContentRegistry.create({
   ...R2B_FIXTURE_CONTENT_INPUT,
   inventoryDefinitions: [...R2B_FIXTURE_CONTENT_INPUT.inventoryDefinitions,labyrinthBowDefinition],
   battleItems: [...expeditionBattleItems,labyrinthBowBattleItem],
-  contentVersion: `${R2B_FIXTURE_CONTENT_INPUT.contentVersion}-play04-starter-balance-v2-play05b4-ranged-crit-v1`,
+  contentVersion: `${R2B_FIXTURE_CONTENT_INPUT.contentVersion}-play04-starter-balance-v2-play05b4-allstyle-crit-v2`,
   ruleset: { ...R2B_FIXTURE_CONTENT_INPUT.ruleset, ...EXPEDITION_RESOURCE_RULES, ...EXPEDITION_CRITICAL_RULES, minotaurIntervention: MINOTAUR_EXPEDITION_RULES },
 }));
 export const FLOOR_WIDTH = 15;

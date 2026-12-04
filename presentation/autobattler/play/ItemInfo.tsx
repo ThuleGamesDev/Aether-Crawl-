@@ -110,7 +110,7 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
     data.manaCost && ['Mana',data.manaCost],
   ].filter((row): row is [string,string] => row !== undefined && !/^0(?:\.0+)?$/.test(row[1]));
   const effectLines = compactItemEffects(tier,data.effects,definition.affinities);
-  const card=<aside ref={cardRef} style={position} onPointerLeave={onPointerLeave} className={`play-item-info play-item-info-portal${className ? ` ${className}` : ''}`} role="region" aria-label={`${definition.name} item details`}>
+  const card=<aside ref={cardRef} style={position} onPointerLeave={onPointerLeave} className={`play-item-info play-item-info-portal${className ? ` ${className}` : ''}`} role="region" data-rarity={definition.rarity} aria-label={`${definition.name} item details`}>
     {art ? <img src={asset(art)} alt="" draggable={false}/> : <span className="play-item-info-sigil" aria-hidden="true">◇</span>}
     <div className="play-item-info-body">
       <header><strong>{definition.name}</strong><button type="button" aria-label={`Close ${definition.name} details`} onClick={onClose}>×</button></header>

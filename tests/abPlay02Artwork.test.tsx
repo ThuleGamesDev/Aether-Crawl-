@@ -1,4 +1,7 @@
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import { floorContent } from '../autobattler/run/play04';
+import { itemBoardArtworkPath } from '../presentation/autobattler/itemArtwork';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { applyCommand, createInventoryState, type InventoryState, type Rotation } from '../autobattler/inventory';
@@ -26,6 +29,19 @@ function sixItems(): InventoryState {
 }
 
 describe('AB-PLAY02 polyomino item art', () => {
+  it('ships six new alpha PNGs at the canonical sizes of the playable footprints', () => {
+    for (const id of ['ember_wand','thunderstone','wind_bell','cinder_charm','zeus_conduit','aeolus_token']) {
+      const definition = floorContent.inventoryRegistry.get(id)!;
+      const path = itemBoardArtworkPath(definition.iconAssetId ?? id)!;
+      expect(path).toMatch(/^\/assets\/maze\/items\/polyomino\/.*\.png$/);
+      const bytes = readFileSync(`public${path}`);
+      const size = artworkBounds(definition.footprint)!;
+      expect(bytes.subarray(0,8).toString('hex')).toBe('89504e470d0a1a0a');
+      expect([bytes.readUInt32BE(16),bytes.readUInt32BE(20)]).toEqual([size.width*128,size.height*128]);
+      expect(bytes[25],`${id} PNG color type must have alpha`).toBe(6);
+    }
+  });
+
   it('creates an alpha mask from canonical footprint cells and preserves the L cutout', () => {
     const lShape = [{ x: 1, y: 1 }, { x: 0, y: 0 }, { x: 1, y: 0 }];
     const svg = footprintMaskSvg(lShape)!;

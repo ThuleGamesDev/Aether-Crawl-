@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ahead, bypassEncounter, canBypassEncounter, charonOffers, chooseFirstRoute, encounterResolved, encounterStartingHp, firstRouteStep, collectFloorCache, createFloorProgress, createFloorStartBoard, enemyLootOptions, finishFloor, floorActors,
+  ahead, bypassEncounter, canBypassEncounter, charonCheckpoint, charonOffers, chooseFirstRoute, encounterResolved, encounterStartingHp, firstRouteStep, collectFloorCache, createFloorProgress, createFloorStartBoard, enemyLootOptions, finishFloor, floorActors,
   createHeroStartBoard, expeditionHeroes, floorContent, floorEncounters, floorMap, floorStart, getHeroStartKits, initialFloorBoard, markCheckpoint,
   placeEnemyLoot, purchaseCharonOffer, recordEncounterDefeat, recordEncounterVictory, resolveEncounterLoot, sealedForkCells, simulateFloorEncounter, tierLabel, type ExpeditionHeroId, type FloorProgress,
 } from '../../../autobattler/run/play04';
@@ -16,14 +16,17 @@ import { deriveCombatVfx, deriveTerminalCombatVfx, latestCombatVfxPerTarget, typ
 import { deriveMinotaurHudCue } from './minotaurCue';
 import { deriveCombatResources, type CombatResourceState } from './combatResources';
 import { ItemInfoPeek } from './ItemInfo';
+import { ExpeditionForge, type ForgeChoice } from './ExpeditionForge';
+import { fuseAtForge, listFusionPairs } from '../../../autobattler/run/expeditionFusion';
 import { World, asset } from './World';
 import { getEnemyVisualPath } from '../../../data/assetRegistry';
 import './expedition-ui-art.css';
 import { awardResolvedBattleXp, createHeroProgress, deriveExpeditionStats, expeditionMaxHpMilli, HERO_PROGRESSION_TUNING, xpRequiredForNextLevel, type HeroProgress } from '../../../autobattler/run/heroProgression';
 import './play.css';
 import './expedition-hud.css';
+import './expedition-forge.css';
 
-type Phase = 'hero-select' | 'start-kit' | 'explore' | 'battle' | 'loot' | 'shop' | 'defeat' | 'gameover' | 'complete' | 'battle-problem';
+type Phase = 'hero-select' | 'start-kit' | 'explore' | 'battle' | 'loot' | 'shop' | 'forge' | 'defeat' | 'gameover' | 'complete' | 'battle-problem';
 type Motion = 'Forward' | 'Back' | 'Turn left' | 'Turn right';
 const motions: Motion[] = ['Turn left','Forward','Turn right','Back'];
 const keys: Record<string,Motion> = { w:'Forward', ArrowUp:'Forward', s:'Back', ArrowDown:'Back',
@@ -154,6 +157,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const standingCache = floorActors.find(actor => actor.kind === 'cache' && actor.x === position.x && actor.y === position.y &&
     'requiresClear' in actor && progress.cleared.includes(actor.requiresClear) && !progress.collected.includes(actor.id));
   const nearCharon = Math.abs(position.x - 9) + Math.abs(position.y - 4) === 1;
+  const atForge = position.x === charonCheckpoint.x && position.y === charonCheckpoint.y;
   const exitInReach = next.x === 14 && next.y === 5;
   const sealedCells = sealedForkCells(progress.firstRoute);
   const atFork = position.x === 3 && position.y === 5;
@@ -459,6 +463,20 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     retryCounts.current.set(currentEnemyId,attempt);
     startBattle(currentEnemyId,attempt);
   }
+  function openForge() {
+    if (phaseRef.current !== 'explore' || !atForge) return;
+    clearSettledCombatCue(); stopHold(); select(''); changePhase('forge'); tell('');
+  }
+  function fuseForgeChoice(choice: ForgeChoice) {
+    if (phaseRef.current !== 'forge' || !atForge) return;
+    const fused = fuseAtForge(boardRef.current,choice.keepId,choice.consumeId);
+    if (!fused.ok) { tell(fused.diagnostic); return; }
+    boardRef.current = fused.state;
+    setBoard(fused.state);
+    stagedPlacements.current.delete(choice.consumeId);
+    select('');
+    tell(`${floorContent.inventoryRegistry.get(choice.definitionId)?.name ?? 'Item'} upgraded to ${tierLabel(choice.outputTier)}.`);
+  }
   function openCharon() {
     if (phaseRef.current !== 'explore' || !nearCharon) return;
     clearSettledCombatCue(); stopHold(); select(''); changePhase('shop'); tell('Charon offers fixed wares for this run.');
@@ -703,7 +721,10 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const selectedPlacement = board.placements.find(placement => placement.instanceId === selected);
   const heroHp = formatMilli(phase === 'battle' ? Math.max(0,liveHp(heroId,hp)) : hp);
   const heroCritChance = `${(heroDerivedStats.criticalChanceBps / 100).toFixed(heroDerivedStats.criticalChanceBps % 100 ? 1 : 0)}%`;
-  const hpTooltip = `${selectedHero.name} · ${heroHp} / ${formatMilli(heroMaxHp)} HP\nLevel ${heroProgress.level} · ${heroProgress.xpIntoLevel}/${nextLevelXp} XP to next\nSTR ${heroProgress.attributes.strength} · +${formatMilli(heroDerivedStats.meleeDamageBonusMilli)} melee / +${formatMilli(heroDerivedStats.criticalDamageBonusMilli)} ranged critical damage\nDEX ${heroProgress.attributes.dexterity} · +${formatMilli(heroDerivedStats.rangedDamageBonusMilli)} ranged / ${heroCritChance} ranged critical chance\nINT ${heroProgress.attributes.intelligence} · +${formatMilli(heroDerivedStats.spellDamageBonusMilli)} spell damage / ${formatMilli(heroDerivedStats.maxManaMilli ?? 0)} max Mana\nVIT ${heroProgress.attributes.vitality} · ${formatMilli(heroDerivedStats.maxHpMilli)} max HP / ${formatMilli(heroDerivedStats.maxStaminaMilli)} max Stamina`;
+  const critBaseMultiplier = (floorContent.ruleset.criticalStrikes?.baseDamageMultiplierBps ?? 10_000) / 100;
+  const critBonus = heroDerivedStats.criticalDamageBonusMilli;
+  const critDamageLabel = `${critBaseMultiplier}%${critBonus > 0 ? ` + ${formatMilli(critBonus)}` : ''}`;
+  const hpTooltip = `${selectedHero.name} · ${heroHp} / ${formatMilli(heroMaxHp)} HP\nLevel ${heroProgress.level} · ${heroProgress.xpIntoLevel}/${nextLevelXp} XP to next\nSTR ${heroProgress.attributes.strength} · +${formatMilli(heroDerivedStats.meleeDamageBonusMilli)} melee / +${formatMilli(heroDerivedStats.criticalDamageBonusMilli)} critical damage\nDEX ${heroProgress.attributes.dexterity} · +${formatMilli(heroDerivedStats.rangedDamageBonusMilli)} ranged / ${heroCritChance} critical chance\nINT ${heroProgress.attributes.intelligence} · +${formatMilli(heroDerivedStats.spellDamageBonusMilli)} spell damage / ${formatMilli(heroDerivedStats.maxManaMilli ?? 0)} max Mana\nVIT ${heroProgress.attributes.vitality} · ${formatMilli(heroDerivedStats.maxHpMilli)} max HP / ${formatMilli(heroDerivedStats.maxStaminaMilli)} max Stamina`;
   const dropEncounter = pendingLootId ? floorEncounters.find(candidate => candidate.id === pendingLootId) : undefined;
   const lootOptions = dropEncounter ? enemyLootOptions(dropEncounter) : [];
   const chosenLoot = lootOptions.find(option => option.sourceInstanceId === lootSelection);
@@ -746,7 +767,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const cacheVisible = phase === 'explore' && Boolean(activeCache || standingCache);
   const exitVisible = phase === 'explore' && exitInReach;
   const routeVisible = phase === 'explore' && atFork;
-  const contextVisible = (phase !== 'explore' && phase !== 'loot') || fightVisible || merchantVisible || cacheVisible || exitVisible || routeVisible;
+  const contextVisible = (phase !== 'explore' && phase !== 'loot') || fightVisible || merchantVisible || cacheVisible || exitVisible || routeVisible || (phase === 'explore' && atForge);
   const northEncounter = floorEncounters.find(candidate => candidate.id === 'north-raider');
   const northLoot = northEncounter ? enemyLootOptions(northEncounter).find(option => option.definition.id === 'bronze_xiphos') : undefined;
   const northLootLabel = northLoot ? `${tierLabel(northLoot.instance.tier)} ${northLoot.definition.name}` : 'enemy gear';
@@ -804,6 +825,27 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           aria-pressed={heroDetails} data-tooltip={hpTooltip} data-tooltip-align="left" title={hpTooltip} onClick={() => setHeroDetails(open => !open)}>
           <span aria-hidden="true">♥</span> {heroHp} / {formatMilli(heroMaxHp)} HP <span className="play-progression-readout">· LV {heroProgress.level} · XP {heroProgress.xpIntoLevel}/{nextLevelXp}</span>
         </button>
+        <section className="play-hero-attributes" aria-label="Hero attributes">
+          <div className="play-hero-stat-block">
+            <h3>Base Stats</h3>
+            <dl className="play-hero-base-grid">
+              <div><dt><abbr title="Strength">STR</abbr></dt><dd data-hero-stat="strength">{heroProgress.attributes.strength}</dd></div>
+              <div><dt><abbr title="Dexterity">DEX</abbr></dt><dd data-hero-stat="dexterity">{heroProgress.attributes.dexterity}</dd></div>
+              <div><dt><abbr title="Intelligence">INT</abbr></dt><dd data-hero-stat="intelligence">{heroProgress.attributes.intelligence}</dd></div>
+              <div><dt><abbr title="Vitality">VIT</abbr></dt><dd data-hero-stat="vitality">{heroProgress.attributes.vitality}</dd></div>
+            </dl>
+          </div>
+          <div className="play-hero-stat-block">
+            <h3>Secondary Stats</h3>
+            <dl className="play-hero-derived-grid">
+              <div><dt>Melee</dt><dd data-hero-derived="melee">+{formatMilli(heroDerivedStats.meleeDamageBonusMilli)}</dd></div>
+              <div><dt>Ranged</dt><dd data-hero-derived="ranged">+{formatMilli(heroDerivedStats.rangedDamageBonusMilli)}</dd></div>
+              <div><dt>Spell</dt><dd data-hero-derived="spell">+{formatMilli(heroDerivedStats.spellDamageBonusMilli)}</dd></div>
+              <div><dt>Crit chance</dt><dd data-hero-derived="crit-chance">{heroCritChance}</dd></div>
+              <div><dt>Crit damage</dt><dd data-hero-derived="crit-damage">{critDamageLabel}</dd></div>
+            </dl>
+          </div>
+        </section>
         {phase === 'battle' && <CombatResourceReadout state={heroCombatResources} combatantId={heroId} staminaRegen={floorContent.ruleset.staminaRegenerationPerSecondMilli} manaRegen={floorContent.ruleset.manaRegenerationPerSecondMilli ?? 0}/>}
         <hr/><h3>Your pack</h3>
         <Board state={board} selected={selected} combatCues={heroCombatCues} attackDamageBonuses={{melee:heroDerivedStats.meleeDamageBonusMilli,ranged:heroDerivedStats.rangedDamageBonusMilli,spell:heroDerivedStats.spellDamageBonusMilli}} preview={activePreview} onCell={editable ? useFightCell : undefined} onDragItem={editable ? beginPackDrag : undefined} onDragItemEnd={editable ? endPackDrag : undefined} onLootDragHover={hoverLootDrop} onDropPackItem={editable ? dropPackItem : undefined} onDropLoot={editable ? dropLootItem : undefined} onRotate={editable && !placingLoot ? rotateItem : undefined} onRotatePreview={placingLoot ? rotateLootItem : undefined} onItemHover={setHoveredItem} onCellHover={placingLoot ? setLootHoverCell : draggingPackId ? setPackHoverCell : undefined}/>
@@ -893,6 +935,9 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             <div className="play-actions"><button onClick={fight}>Fight</button>
               {nextEnemy && canBypassEncounter(progress,nextEnemy.id) && <button className="play-overlay-secondary" onClick={passLostEncounter}>Slip past with Ariadne</button>}
             </div></>}
+          {phase === 'explore' && atForge && <><small>SAFE POINT</small><h2>Olympian Forge</h2><button type="button" onClick={openForge}>Open forge</button></>}
+          {phase === 'forge' && <ExpeditionForge choices={listFusionPairs(board)} getDamageBonus={damageBonusForItem} onFuse={fuseForgeChoice}
+            onLeave={()=>{changePhase('explore'); tell(''); root.current?.focus({preventScroll:true});}}/>}
           {phase === 'explore' && merchantVisible && <><small>CHARON’S CROSSING</small><h2>Charon the Ferryman</h2><p>Fixed offers · Drachmas only · no rerolls.</p><button onClick={openCharon}>Talk to Charon</button></>}
           {phase === 'explore' && cacheVisible && <><small>FLOOR CACHE</small><h2>{(activeCache ?? standingCache)?.id === 'south-cache' ? 'Risk-route Drachmas' : 'Safe-route Drachmas'}</h2><p>A one-time floor cache. Backtracking cannot claim it twice.</p><button onClick={collectCache}>Collect Drachmas</button></>}
           {phase === 'explore' && exitVisible && <><small>FLOOR EXIT</small><h2>{progress.cleared.includes('floor-guardian') ? 'The sealed descent' : 'Bronze seal intact'}</h2><p>{progress.cleared.includes('floor-guardian') ? 'The Gatekeeper is defeated. Finish Floor 1.' : 'Defeat the Bronze Gatekeeper to open this exit.'}</p>{progress.cleared.includes('floor-guardian') && <button onClick={finishAtExit}>Finish Floor</button>}</>}
@@ -985,21 +1030,22 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         </section>}
         </section> : <p className="play-opponent-hint">No encounter in reach.</p>}
         <hr/><h3>Floor map</h3>
-        <div className="play-map" role="grid" aria-label="Floor 1 map: north safe passage, south riskier treasury, Charon, guardian and exit">
+        <div className="play-map" role="grid" aria-label="Floor 1 map: north safe passage, south riskier treasury, forge, Charon, guardian and exit">
           {floorMap.flatMap((row,y) => row.map((tile,x) => {
             const key = `${x},${y}`;
             const sealed = sealedCells.some(cell=>cell.x===x && cell.y===y);
+            const forge = x === charonCheckpoint.x && y === charonCheckpoint.y;
             const foe = floorEncounters.find(candidate => candidate.x === x && candidate.y === y && !encounterResolved(progress,candidate.id));
             const actor = floorActors.find(candidate => candidate.x === x && candidate.y === y &&
               (candidate.kind === 'charon' || (candidate.kind === 'cache' && (!('requiresClear' in candidate) || progress.cleared.includes(candidate.requiresClear)) && !progress.collected.includes(candidate.id))));
             const routeClass = safeRoute.has(key) ? 'safe-route' : riskRoute.has(key) ? 'risk-route' : '';
-            const text = position.x === x && position.y === y ? facingGlyph[facing] : sealed ? '▥' : foe ? foe.route === 'guardian' ? '♜' : '◆' : actor?.kind === 'charon' ? '♟' : actor?.kind === 'cache' ? '◈' : tile === 3 ? '⇩' : '';
-            const description = tile === 1 ? 'Wall' : tile === 3 ? 'Floor exit' : sealed ? 'Closed portcullis' : foe ? foe.name : actor?.name ?? (routeClass === 'safe-route' ? 'Safer route' : routeClass === 'risk-route' ? 'Riskier route' : 'Passage');
-            return <span key={key} data-map-cell={key} className={`${tile === 1 ? 'wall' : ''} ${sealed ? 'map-portcullis' : ''} ${routeClass} ${tile === 3 ? 'floor-exit' : ''} ${foe ? 'map-foe' : ''} ${actor?.kind === 'charon' ? 'map-charon' : ''} ${actor?.kind === 'cache' ? 'map-cache' : ''} ${position.x === x && position.y === y ? 'map-player' : ''}`}
+            const text = position.x === x && position.y === y ? facingGlyph[facing] : sealed ? '▥' : forge ? '⚒' : foe ? foe.route === 'guardian' ? '♜' : '◆' : actor?.kind === 'charon' ? '♟' : actor?.kind === 'cache' ? '◈' : tile === 3 ? '⇩' : '';
+            const description = tile === 1 ? 'Wall' : tile === 3 ? 'Floor exit' : sealed ? 'Closed portcullis' : forge ? 'Olympian Forge' : foe ? foe.name : actor?.name ?? (routeClass === 'safe-route' ? 'Safer route' : routeClass === 'risk-route' ? 'Riskier route' : 'Passage');
+            return <span key={key} data-map-cell={key} className={`${tile === 1 ? 'wall' : ''} ${sealed ? 'map-portcullis' : ''} ${forge ? 'map-forge' : ''} ${routeClass} ${tile === 3 ? 'floor-exit' : ''} ${foe ? 'map-foe' : ''} ${actor?.kind === 'charon' ? 'map-charon' : ''} ${actor?.kind === 'cache' ? 'map-cache' : ''} ${position.x === x && position.y === y ? 'map-player' : ''}`}
               title={`${description} · ${x},${y}`} aria-label={`${description} · tile ${x},${y}`}>{text}</span>;
           }))}
         </div>
-        <div className="play-map-legend"><span><i className="safe-key"/> North · safer</span><span><i className="risk-key"/> South · riskier</span><span>♟ Charon · ♜ Guardian · ⇩ Exit</span></div>
+        <div className="play-map-legend"><span><i className="safe-key"/> North · safer</span><span><i className="risk-key"/> South · riskier</span><span>⚒ Forge · ♟ Charon · ♜ Guardian · ⇩ Exit</span></div>
         <p className="play-route-note"><strong>Safe point:</strong> entrance, then Charon’s crossing. A lost Thread returns you with full HP.</p>
       </aside>
     </div>

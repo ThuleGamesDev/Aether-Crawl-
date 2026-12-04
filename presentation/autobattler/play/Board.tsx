@@ -231,7 +231,7 @@ export function Board({state, selected, lootableInstanceIds, combatCues, attackD
     </div>
     {peekItem && <CompactItemInfo definition={peekItem.definition} instance={peekItem.instance} rotation={peekItem.placement.rotation}
       attackDamageBonusMilli={peekAttackBonus}
-      anchor={peekAnchor} className={openPeekId===peekItem.instance.instanceId?'pinned':'hover-card'} onClose={()=>closeInfo(true)}/>}
+      anchor={peekAnchor} className={openPeekId===peekItem.instance.instanceId?'pinned':'hover-card board-hover-card'} onClose={()=>closeInfo(true)}/>}
     {onCell && infoItem && <button type="button" className="play-board-info-trigger" aria-label={`Item details: ${infoItem.definition.name}`} aria-expanded={openPeekId===infoItem.instance.instanceId} onClick={event=>{const next=openPeekId===infoItem.instance.instanceId?undefined:infoItem.instance.instanceId;if(next)openInfo(next,event.currentTarget);else closeInfo();}}>ⓘ Item details</button>}
     {!onCell && view.items.length>0 && <div className="play-board-touch-info-list" aria-label="Inspect enemy gear">{view.items.map(item=><button key={item.instance.instanceId} type="button" aria-label={`Item details: ${item.definition.name}`} aria-expanded={openPeekId===item.instance.instanceId} onClick={event=>{if(openPeekId===item.instance.instanceId)closeInfo();else openInfo(item.instance.instanceId,event.currentTarget);}}>{item.definition.name} ⓘ</button>)}</div>}
   </div>;
