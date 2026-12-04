@@ -228,8 +228,7 @@ async function checkReducedMotion(page) {
   const settled=await canvasHash(page);
   assert.notEqual(immediate,before,'Reduced-motion movement still draws the next tile.');
   assert.equal(immediate,settled,'Reduced-motion movement skips camera interpolation.');
-  await page.locator('.play-controls [data-motion="back"]').click();
-  await page.waitForFunction(()=>document.querySelector('.play-compass')?.innerText.trim()==='→ East · 1,5');
+  await blockedMove(page,'back','Your chosen passage leads onward.','→ East · 2,5');
   await page.emulateMedia({reducedMotion:'no-preference'});
   return {before,immediate,settled};
 }
@@ -659,6 +658,7 @@ async function southFirstRun(page) {
   await fightAndLoot(page,'Ambrosia Flask');
   await move(page,'forward','→ East · 10,5');
   await move(page,'forward','→ East · 11,5');
+  await blockedMove(page,'back','Your chosen passage leads onward.','→ East · 11,5');
   await fightAndFinishGuardian(page,false);
 }
 
@@ -854,6 +854,7 @@ async function makeSafeRoute(page,photos=true) {
   await fightAndLoot(page,'Ambrosia Flask',photos?'05-vault-loot.png':undefined);
   await move(page,'forward','→ East · 10,5');
   await move(page,'forward','→ East · 11,5');
+  await blockedMove(page,'back','Your chosen passage leads onward.','→ East · 11,5');
   await fightAndFinishGuardian(page,photos);
 }
 async function checkCompactAction(page,name) {
@@ -1065,6 +1066,8 @@ async function run() {
   await page.waitForFunction(()=>Object.values(window.__abPlay04DrawSources??{}).some(entry=>entry.calls>0),null,{timeout:10_000});
   await rotateAndCheckInputScope(page);
   const reducedMotion=await checkReducedMotion(page);
+  await page.getByRole('button',{name:'Main menu'}).click();
+  await enterDemo(page,'kopis');
   await page.locator('.play-scene canvas').waitFor({state:'visible'});
   assert.ok(await page.locator('.thread-track .thread-node.available').count()===5,'Five Ariadne Thread nodes are shown at run start.');
   assert.equal(await page.locator('.play-map [data-map-cell="14,5"].floor-exit').count(),1,'The map marks the floor exit.');

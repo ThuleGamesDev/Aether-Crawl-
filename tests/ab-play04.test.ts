@@ -17,6 +17,11 @@ function place(board: typeof starter, definitionId: string, instanceId: string, 
 describe('AB-PLAY04 floor', () => {
   it('commits either fork and keeps it through a thread return', () => {
     const fork = {x:3,y:5};
+    for (const x of [1,2,8,9,10,11,12]) {
+      expect(firstRouteStep(createFloorProgress(),{x,y:5},{x:x+1,y:5})).toBe('allowed');
+      expect(firstRouteStep(createFloorProgress(),{x:x+1,y:5},{x,y:5})).toBe('blocked');
+    }
+    expect(firstRouteStep(createFloorProgress(),{x:10,y:5},{x:10,y:4})).toBe('blocked');
     const north = [{x:3,y:4},{x:3,y:3},{x:4,y:3},{x:5,y:3},{x:6,y:3},{x:7,y:3},{x:7,y:4},{x:7,y:5},{x:8,y:5}];
     const south = [{x:3,y:6},{x:3,y:7},{x:4,y:7},{x:5,y:7},{x:6,y:7},{x:7,y:7},{x:7,y:6},{x:7,y:5},{x:8,y:5}];
     expect(firstRouteStep(createFloorProgress(),fork,north[0])).toBe('choose');
