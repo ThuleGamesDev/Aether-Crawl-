@@ -68,7 +68,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const [progress,setProgress] = useState<FloorProgress>(createFloorProgress);
   const [hp,setHp] = useState(64_000);
   const [phase,setPhase] = useState<Phase>('start-kit');
-  const [compactView,setCompactView] = useState<'world'|'pack'|'enemy'>('world');
+  const [compactView,setCompactView] = useState<'world'|'pack'|'enemy'|'enemy-build'>('world');
   const [startKitId,setStartKitId] = useState('');
   const [selected,select] = useState('');
   const [message,tell] = useState('');
@@ -675,7 +675,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         <button onClick={onExit}>Main menu</button>
       </div>
     </header>
-    <nav className="play-compact-nav" aria-label="Expedition views">{(['world','pack','enemy'] as const).map(view => <button type="button" key={view} aria-pressed={compactView === view} onClick={() => setCompactView(view)}>{view === 'world' ? 'World' : view === 'pack' ? 'Pack' : 'Enemy & map'}</button>)}</nav>
+    <nav className="play-compact-nav" aria-label="Expedition views">{(phase === 'battle' ? (['world','pack','enemy-build','enemy'] as const) : (['world','pack','enemy'] as const)).map(view => <button type="button" key={view} aria-pressed={compactView === view} onClick={() => setCompactView(view)}>{view === 'world' ? 'World' : view === 'pack' ? 'Pack' : view === 'enemy-build' ? 'Enemy build' : 'Enemy & map'}</button>)}</nav>
     <div className="play-layout" data-compact-view={compactView}>
       <aside className="play-pack">
         <img className="play-portrait" src={asset('assets/maze/characters/classes/hoplite.png')} alt="Hoplite portrait"/>
