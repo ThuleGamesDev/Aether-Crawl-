@@ -39,15 +39,15 @@ function texturePixels(image: HTMLImageElement): TexturePixels {
 }
 
 /** World-aligned horizontal floor/ceiling rays; never stretch a floor image over the screen. */
-export function planeRow(width: number, height: number, row: number, transform: PlayerTransform, fov = 0.6) {
-  const distance = height * 0.5 / Math.max(1, Math.abs(row - height * 0.5));
+export function planeRow(width: number, height: number, row: number, transform: PlayerTransform, fov = 0.6, projectionScale = 1) {
+  const distance = height * 0.5 * projectionScale / Math.max(1, Math.abs(row - height * 0.5));
   const dx = Math.cos(transform.angle), dy = Math.sin(transform.angle);
   const px = -dy * fov, py = dx * fov;
   return { distance, x: transform.x + distance * (dx - px), y: transform.y + distance * (dy - py), stepX: distance * 2 * px / width, stepY: distance * 2 * py / width };
 }
 
 export function drawPerspectivePlanes(context: CanvasRenderingContext2D, width: number, height: number,
-  ceiling: HTMLImageElement, floor: HTMLImageElement, transform: PlayerTransform, fov = 0.6): void {
+  ceiling: HTMLImageElement, floor: HTMLImageElement, transform: PlayerTransform, fov = 0.6, projectionScale = 1): void {
   const scale = Math.min(0.5, 480 / width, 360 / height);
   const w = Math.max(1, Math.round(width * scale)), h = Math.max(2, Math.round(height * scale));
   let surface = surfaces.get(context);
@@ -59,7 +59,7 @@ export function drawPerspectivePlanes(context: CanvasRenderingContext2D, width: 
   const ground = texturePixels(floor), roof = texturePixels(ceiling), pixels = surface.image.data;
   for (let row = 0; row < h; row++) {
     const ceilingRow = row < h / 2, texture = ceilingRow ? roof : ground;
-    const ray = planeRow(w, h, row, transform, fov);
+    const ray = planeRow(w, h, row, transform, fov, projectionScale);
     const light = (ceilingRow ? 0.38 : 0.9) / (1 + ray.distance * 0.28);
     let x = ray.x, y = ray.y;
     for (let column = 0; column < w; column++) {
