@@ -102,9 +102,16 @@ async function verifyWorldTexturesAndItem(page) {
     const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
     const colors=new Set(); let nonBlack=0;
     for(let i=0;i<pixels.length;i+=28){colors.add(`${pixels[i]}:${pixels[i+1]}:${pixels[i+2]}`);if(pixels[i]+pixels[i+1]+pixels[i+2]>12)nonBlack++;}
-    return {width:canvas.width,height:canvas.height,colors:colors.size,nonBlack,drawSources:window.__abPlay04DrawSources};
+    const box=canvas.getBoundingClientRect();
+    const fullStage=getComputedStyle(canvas).getPropertyValue('--maze-full-view').trim()==='1';
+    return {width:canvas.width,height:canvas.height,viewAspect:box.width/box.height,fullStage,colors:colors.size,nonBlack,drawSources:window.__abPlay04DrawSources};
   });
-  assert.deepEqual([render.width,render.height],[560,360],'The world canvas is at the expected production dimensions.');
+  assert.equal(render.height,360,'Production keeps the pixel-rendering height.');
+  if(render.fullStage){
+    assert.ok(Math.abs(render.width/render.height-render.viewAspect)<0.004,'The full stage renders at viewport aspect without stretching its source.');
+  }else{
+    assert.equal(render.width,560,'Compact rendering keeps its intrinsic 560px width.');
+  }
   assert.ok(render.colors>100 && render.nonBlack>1000,'The world canvas must contain visible rendered texture detail.');
   for(const [filename,target] of [['minoan_wall_a.png','world'],['minoan_wall_b.png','world'],['minoan_floor.png','offscreen'],['minoan_ceiling.png','offscreen']]){
     const entry=Object.entries(render.drawSources).find(([source])=>new URL(source).pathname.endsWith(filename));
