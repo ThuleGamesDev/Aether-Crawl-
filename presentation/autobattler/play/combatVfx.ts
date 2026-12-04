@@ -1,12 +1,13 @@
 import type { BattleEvent } from '../../../autobattler/combat';
 
-export type CombatVfxKind = 'slash' | 'spell' | 'poison' | 'block' | 'hit';
+export type CombatVfxKind = 'slash' | 'ranged' | 'spell' | 'poison' | 'block' | 'hit';
 
 export interface CombatVfxCue {
   readonly event: BattleEvent;
   readonly kind: CombatVfxKind;
   readonly asset: string;
   readonly label: string;
+  readonly projectile?: boolean;
 }
 
 function causalStatusForDamage(event: BattleEvent, eventsById: ReadonlyMap<string, BattleEvent>): string | undefined {
@@ -38,6 +39,9 @@ export function deriveCombatVfx(events: readonly BattleEvent[]): CombatVfxCue[] 
     if (effective <= 0 && absorbed <= 0) continue;
 
     const status = causalStatusForDamage(event, byId);
+    const attackStyle = typeof event.data.attackStyle === 'string' ? event.data.attackStyle : undefined;
+    const projectile = attackStyle === 'ranged' && (effective > 0 || absorbed > 0);
+    const critical = event.data.criticalHit === true;
     let kind: CombatVfxKind | undefined;
     let asset: string | undefined;
     if (status === 'poison' && effective > 0) {
@@ -46,9 +50,13 @@ export function deriveCombatVfx(events: readonly BattleEvent[]): CombatVfxCue[] 
       kind = 'spell'; asset = 'promethean_flame.png';
     } else if (absorbed > 0) {
       kind = 'block'; asset = 'bronze_impact.png';
-    } else if (event.data.damageType === 'magic') {
+    } else if (absorbed > 0) {
+      kind = 'block'; asset = 'bronze_impact.png';
+    } else if (attackStyle === 'ranged') {
+      kind = 'ranged'; asset = 'bronze_impact.png';
+    } else if (attackStyle === 'spell') {
       kind = 'spell'; asset = 'oracle_spark.png';
-    } else if (event.data.damageType === 'physical') {
+    } else if (attackStyle === 'melee') {
       kind = 'slash'; asset = 'bronze_impact.png';
     } else {
       kind = 'hit'; asset = 'bronze_impact.png';
@@ -56,10 +64,11 @@ export function deriveCombatVfx(events: readonly BattleEvent[]): CombatVfxCue[] 
 
     const hpLabel = effective > 0 ? `−${(effective / 1000).toLocaleString('en-US',{maximumFractionDigits:3})} HP` : '';
     const blockedLabel = absorbed > 0 ? `${(absorbed / 1000).toLocaleString('en-US',{maximumFractionDigits:3})} blocked` : '';
-    const label = kind === 'block'
+    const detail = kind === 'block'
       ? `BLOCK${hpLabel ? ` · ${hpLabel}` : ''}${blockedLabel ? ` · ${blockedLabel}` : ''}`
-      : `${kind === 'slash' ? 'SLASH' : kind === 'poison' ? 'POISON' : kind === 'spell' ? 'SPELL' : 'HIT'}${hpLabel ? ` · ${hpLabel}` : ''}${blockedLabel ? ` · ${blockedLabel}` : ''}`;
-    cues.push({ event, kind, asset, label });
+      : `${kind === 'slash' ? 'SLASH' : kind === 'ranged' ? 'ARROW' : kind === 'poison' ? 'POISON' : kind === 'spell' ? 'SPELL' : 'HIT'}${hpLabel ? ` · ${hpLabel}` : ''}${blockedLabel ? ` · ${blockedLabel}` : ''}`;
+    const label = `${critical ? 'CRIT · ' : ''}${detail}`;
+    cues.push({ event, kind, asset, label, ...(projectile && { projectile }) });
   }
   return cues;
 }

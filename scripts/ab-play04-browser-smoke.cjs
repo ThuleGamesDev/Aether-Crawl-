@@ -808,7 +808,12 @@ async function minotaurStalemateRun(page) {
   const minotaurArt=await page.locator('.play-minotaur-mark').evaluate(image=>({src:image.currentSrc,complete:image.complete,width:image.naturalWidth,height:image.naturalHeight}));
   assert.ok(minotaurArt.complete&&minotaurArt.width>0&&minotaurArt.height>0&&new URL(minotaurArt.src).pathname.startsWith(base),'The existing Bull Relief PNG decodes through the root or subpath asset URL.');
   await capture(page,'19-minotaur-warning-mobile.png');
-  await page.waitForFunction(()=>window.__abPlay05B3MinotaurTrace?.some(event=>event.phase==='active'&&event.pulse===1),null,{timeout:10_000});
+  try {
+    await page.waitForFunction(()=>window.__abPlay05B3MinotaurTrace?.some(event=>event.phase==='active'&&event.pulse===1),null,{timeout:10_000});
+  } catch (error) {
+    const state=await page.locator('.play04').evaluate(run=>({phase:run.dataset.floorPhase,combatTime:run.dataset.combatTime,heroHp:run.dataset.heroCurrentHp,opponent:document.querySelector('.play-opponent')?.innerText.replace(/\s+/g,' ').trim(),cue:document.querySelector('.play-minotaur-cue')?.outerHTML,trace:window.__abPlay05B3MinotaurTrace}));
+    throw new Error(`The normal Expedition Minotaur fight did not record its first pressure cue: ${JSON.stringify(state)}; ${error.message}`);
+  }
   await page.waitForFunction(()=>window.__abPlay05B3MinotaurTrace?.some(event=>event.phase==='absent'),null,{timeout:10_000});
   const minotaurTrace=await page.evaluate(()=>{window.__abPlay05B3MinotaurObserver?.disconnect();return window.__abPlay05B3MinotaurTrace;});
   fs.mkdirSync(artifactRoot,{recursive:true});

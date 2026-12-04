@@ -2,15 +2,17 @@ const assert = require('node:assert/strict');
 const {spawn}=require('node:child_process');
 const {chromium}=require('playwright');
 const cwd=process.cwd();
-const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port','4499','--strictPort','--bypass-lock'],{cwd,stdio:'ignore'});
+const port=Number(process.env.AB_CHARON_PORT||4499);
+const base=`http://127.0.0.1:${port}/`;
+const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port',String(port),'--strictPort','--bypass-lock'],{cwd,stdio:'ignore'});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-async function ready(){for(let i=0;i<40;i++){try{let r=await fetch('http://127.0.0.1:4499/');if(r.ok)return;}catch{}await wait(250)}throw Error('preview failed')}
+async function ready(){for(let i=0;i<40;i++){try{let r=await fetch(base);if(r.ok)return;}catch{}await wait(250)}throw Error('preview failed')}
 async function move(page, motion, expected){await page.locator(`.play-controls [data-motion="${motion}"]`).click();await page.waitForFunction(s=>document.querySelector('.play-compass')?.innerText.trim()===s,expected,{timeout:5000});}
 (async()=>{await ready();const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || chromium.executablePath(),headless:true,args:['--no-sandbox']});
 for(const [width,height] of [[740,360],[740,320]]){
  const run=width;
  const page=await browser.newPage({viewport:{width,height},isMobile:false,hasTouch:false});
- await page.goto('http://127.0.0.1:4499/',{waitUntil:'networkidle'});
+ await page.goto(base,{waitUntil:'networkidle'});
  await page.getByRole('button',{name:'New Expedition'}).click();
  await page.locator('.play04[data-floor-phase="hero-select"]').waitFor({state:'visible'});
  await page.locator('.play-hero-choice button[data-hero-choice="hoplite"]').click();

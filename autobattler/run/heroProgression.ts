@@ -32,8 +32,13 @@ export const HERO_PROGRESSION_TUNING = Object.freeze({
   staminaMilliPerVitality: 1_000,
   baseManaMilli: 10_000,
   manaMilliPerIntelligence: 1_000,
-  physicalDamageMilliPerFiveStrength: 1_000,
-  magicDamageMilliPerFiveIntelligence: 1_000,
+  meleeDamageMilliPerFiveStrength: 1_000,
+  rangedDamageMilliPerFiveDexterity: 1_000,
+  spellDamageMilliPerFiveIntelligence: 1_000,
+  baseCriticalChanceBps: 0,
+  criticalChanceBpsPerDexterity: 250,
+  criticalDamageMilliPerFiveStrength: 1_000,
+  maximumCriticalChanceBps: 5_000,
   baselineAttribute: 5,
   baselineVitality: 10,
   baseHpMilli: 64_000,
@@ -61,9 +66,8 @@ export function createHeroProgress(heroId: ExpeditionHeroId): HeroProgress {
 }
 
 /**
- * Map only stats the current R2B simulator can represent. Direct physical and
- * magic item damage and a separate Intelligence-scaled Mana pool are typed;
- * ranged and critical stats are still outside the current simulator model.
+ * Map Expedition attributes through explicit attack metadata into the R2B
+ * snapshot. Delivery type, not damage type, chooses the damage attribute.
  */
 export function expeditionBaseStats(
   progress: HeroProgress,
@@ -80,20 +84,29 @@ export function expeditionBaseStats(
     staminaRegenerationPerSecondMilli: ruleset.staminaRegenerationPerSecondMilli,
     startingArmorMilli: 0,
     activationRateBps: 0,
-    physicalDamageBonusMilli: derived.physicalDamageBonusMilli,
-    magicDamageBonusMilli: derived.magicDamageBonusMilli,
+    meleeDamageBonusMilli: derived.meleeDamageBonusMilli,
+    rangedDamageBonusMilli: derived.rangedDamageBonusMilli,
+    spellDamageBonusMilli: derived.spellDamageBonusMilli,
+    criticalChanceBps: derived.criticalChanceBps,
+    criticalDamageBonusMilli: derived.criticalDamageBonusMilli,
   };
 }
 
 export function deriveExpeditionStats(progress: HeroProgress, ruleset: BattleRuleset) {
   const vitalityDelta = progress.attributes.vitality - HERO_PROGRESSION_TUNING.baselineVitality;
+  const attributeOffset = (attribute: number) => Math.floor(Math.max(0, attribute - HERO_PROGRESSION_TUNING.baselineAttribute) / 5);
   return {
     maxHpMilli: Math.max(1_000, HERO_PROGRESSION_TUNING.baseHpMilli + vitalityDelta * HERO_PROGRESSION_TUNING.hpMilliPerVitality),
     maxStaminaMilli: Math.max(1_000, ruleset.maxStaminaMilli + vitalityDelta * HERO_PROGRESSION_TUNING.staminaMilliPerVitality),
     ...(ruleset.maxManaMilli !== undefined && { maxManaMilli: Math.max(1_000,
       HERO_PROGRESSION_TUNING.baseManaMilli + progress.attributes.intelligence * HERO_PROGRESSION_TUNING.manaMilliPerIntelligence) }),
-    physicalDamageBonusMilli: Math.floor(Math.max(0, progress.attributes.strength - HERO_PROGRESSION_TUNING.baselineAttribute) / 5) * HERO_PROGRESSION_TUNING.physicalDamageMilliPerFiveStrength,
-    magicDamageBonusMilli: Math.floor(Math.max(0, progress.attributes.intelligence - HERO_PROGRESSION_TUNING.baselineAttribute) / 5) * HERO_PROGRESSION_TUNING.magicDamageMilliPerFiveIntelligence,
+    meleeDamageBonusMilli: attributeOffset(progress.attributes.strength) * HERO_PROGRESSION_TUNING.meleeDamageMilliPerFiveStrength,
+    rangedDamageBonusMilli: attributeOffset(progress.attributes.dexterity) * HERO_PROGRESSION_TUNING.rangedDamageMilliPerFiveDexterity,
+    spellDamageBonusMilli: attributeOffset(progress.attributes.intelligence) * HERO_PROGRESSION_TUNING.spellDamageMilliPerFiveIntelligence,
+    criticalChanceBps: Math.min(ruleset.criticalStrikes?.maximumChanceBps ?? HERO_PROGRESSION_TUNING.maximumCriticalChanceBps,
+      HERO_PROGRESSION_TUNING.baseCriticalChanceBps + Math.max(0, progress.attributes.dexterity - HERO_PROGRESSION_TUNING.baselineAttribute) *
+        HERO_PROGRESSION_TUNING.criticalChanceBpsPerDexterity),
+    criticalDamageBonusMilli: attributeOffset(progress.attributes.strength) * HERO_PROGRESSION_TUNING.criticalDamageMilliPerFiveStrength,
   };
 }
 

@@ -5,6 +5,7 @@ export const FIXTURE_ITEM_ARTWORK: Readonly<Record<string, string>> = Object.fre
   bronze_xiphos: weaponVisuals.sword,
   dory: weaponVisuals.spear,
   bronze_kopis: weaponVisuals.dagger,
+  labyrinth_bow: weaponVisuals.bow,
   ember_wand: weaponVisuals.staff,
   cinder_charm: '/assets/maze/items/preview/cinder-charm.svg',
   bronze_aspis: shieldVisual,
@@ -29,6 +30,7 @@ export const FIXTURE_ITEM_ARTWORK: Readonly<Record<string, string>> = Object.fre
 /** Full-footprint transparent sprites used only by placed inventory items in the playable demo. */
 export const POLYOMINO_ITEM_ARTWORK: Readonly<Record<string, string>> = Object.freeze({
   bronze_kopis: '/assets/maze/items/polyomino/bronze-kopis.png',
+  labyrinth_bow: weaponVisuals.bow,
   bronze_xiphos: '/assets/maze/items/polyomino/bronze-xiphos.png',
   r2b_venom_fang: '/assets/maze/items/polyomino/venom-fang.png',
   bronze_aspis: '/assets/maze/items/polyomino/bronze-aspis.png',

@@ -38,6 +38,8 @@ export interface ItemTooltipResolution {
   readonly resolvedItem?: ResolvedBattleItem;
   readonly globalActivationRateBps?: number;
   readonly effectiveCooldownMs?: number;
+  /** Applied once to explicitly typed direct hits when this item is used by a hero snapshot. */
+  readonly effectiveAttackDamageBonusMilli?: number;
   readonly staged?: boolean;
   readonly statusDefinitions?: readonly BattleStatusDefinition[];
 }
@@ -154,9 +156,11 @@ export function makeItemTooltipData(
   const height = Math.max(...footprint.cells.map(cell => cell.y)) + 1;
   const damage = tier.effects.flatMap(effect => {
     if (effect.action.type !== 'damage') return [];
+    const directTypedHit = tier.attackStyle !== undefined && effect.trigger === 'onActivate' && effect.action.target === 'opponent';
+    const amount = (value: number) => formatMilli(value + (directTypedHit ? resolution?.effectiveAttackDamageBonusMilli ?? 0 : 0));
     return ['amountMilli' in effect.action
-      ? formatMilli(effect.action.amountMilli)
-      : `${formatMilli(effect.action.minAmountMilli)}–${formatMilli(effect.action.maxAmountMilli)}`];
+      ? amount(effect.action.amountMilli)
+      : `${amount(effect.action.minAmountMilli)}–${amount(effect.action.maxAmountMilli)}`];
   });
   const damageTypes = [...new Set(tier.effects.flatMap(effect => effect.action.type === 'damage' ? [effect.action.damageType] : []))];
   const armor = unambiguousArmor(tier);

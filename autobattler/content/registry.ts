@@ -313,7 +313,7 @@ function validateRuleset(value: unknown): ValidationResult<BattleRuleset> {
     return validationFailure('INVALID_RULESET', 'Ruleset fields and version are required.');
   }
   const isR2B = value.version === R2B_RULESET_VERSION;
-  const allowedKeys = isR2B ? [...RULESET_KEYS, 'statusDefinitions', 'minotaurIntervention', 'maxManaMilli', 'manaRegenerationPerSecondMilli'] : RULESET_KEYS;
+  const allowedKeys = isR2B ? [...RULESET_KEYS, 'statusDefinitions', 'minotaurIntervention', 'criticalStrikes', 'maxManaMilli', 'manaRegenerationPerSecondMilli'] : RULESET_KEYS;
   if (!hasOnly(value, allowedKeys)) return validationFailure('INVALID_RULESET', 'Ruleset fields and version are required.');
   const rules = value as unknown as BattleRuleset;
   const positiveKeys: readonly (keyof BattleRuleset)[] = [
@@ -368,6 +368,16 @@ function validateRuleset(value: unknown): ValidationResult<BattleRuleset> {
       hardStopMs: raw.hardStopMs,
     };
   }
+  let criticalStrikes: BattleRuleset['criticalStrikes'];
+  if (value.criticalStrikes !== undefined) {
+    const raw = value.criticalStrikes;
+    if (!isR2B || !isRecord(raw) || !hasOnly(raw, ['maximumChanceBps', 'baseDamageMultiplierBps']) ||
+        !positiveInt(raw.maximumChanceBps) || raw.maximumChanceBps > BASIS_POINT_SCALE ||
+        !positiveInt(raw.baseDamageMultiplierBps) || raw.baseDamageMultiplierBps < BASIS_POINT_SCALE) {
+      return validationFailure('INVALID_RULESET', 'Critical hits require a bounded deterministic R2B chance cap and multiplier of at least 1×.');
+    }
+    criticalStrikes = { maximumChanceBps: raw.maximumChanceBps, baseDamageMultiplierBps: raw.baseDamageMultiplierBps };
+  }
   let statusDefinitions: BattleStatusDefinition[] | undefined;
   if (isR2B) {
     if (!Array.isArray(value.statusDefinitions) || value.statusDefinitions.length !== 6) {
@@ -404,6 +414,7 @@ function validateRuleset(value: unknown): ValidationResult<BattleRuleset> {
     maxSchedulerWork: rules.maxSchedulerWork,
     ...(statusDefinitions && { statusDefinitions }),
     ...(minotaurIntervention && { minotaurIntervention }),
+    ...(criticalStrikes && { criticalStrikes }),
   });
 }
 
@@ -442,7 +453,7 @@ function validateSynergy(value: unknown): ValidationResult<BattleSynergyRule> {
 function validateTier(
   value: unknown, maxTier: number, allowSynergies: boolean, allowR2B: boolean, sourceDefinition: InventoryItemDefinition,
 ): ValidationResult<BattleItemTier> {
-  if (!isRecord(value) || !hasOnly(value, ['tier', 'cooldownMs', 'initialDelayMs', 'staminaCostMilli', 'manaCostMilli', 'passiveBonuses', 'synergies', 'effects']) ||
+  if (!isRecord(value) || !hasOnly(value, ['tier', 'attackStyle', 'cooldownMs', 'initialDelayMs', 'staminaCostMilli', 'manaCostMilli', 'passiveBonuses', 'synergies', 'effects']) ||
       !positiveInt(value.tier) || value.tier > maxTier || !Array.isArray(value.effects)) {
     return validationFailure('INVALID_BATTLE_ITEM', 'A tier requires a supported tier number and effect list.');
   }
@@ -460,6 +471,12 @@ function validateTier(
   }
   if ((value.staminaCostMilli ?? 0) > 0 && (value.manaCostMilli ?? 0) > 0) {
     return validationFailure('INVALID_BATTLE_ITEM', 'An activation may spend Stamina or Mana, never both.');
+  }
+  if (value.attackStyle !== undefined && (!allowR2B ||
+      !member(['melee', 'ranged', 'spell'] as const, value.attackStyle) ||
+      (value.attackStyle !== 'spell' && sourceDefinition.kind !== 'weapon') ||
+      (value.attackStyle === 'spell' && sourceDefinition.kind !== 'spell'))) {
+    return validationFailure('INVALID_BATTLE_ITEM', 'Attack style must be explicitly declared on an R2B weapon or spell item.');
   }
   let passiveBonuses: Partial<{ activationRateBps: number; startingArmorMilli: number }> | undefined;
   if (value.passiveBonuses !== undefined) {
@@ -509,6 +526,7 @@ function validateTier(
 
   return validationSuccess({
     tier: tierNumber,
+    ...(value.attackStyle !== undefined && { attackStyle: value.attackStyle as 'melee' | 'ranged' | 'spell' }),
     ...(isTimed && { cooldownMs: value.cooldownMs as number, initialDelayMs: (value.initialDelayMs as number | undefined) ?? 0 }),
     staminaCostMilli: (value.staminaCostMilli as number | undefined) ?? 0,
     ...(value.manaCostMilli !== undefined && { manaCostMilli: value.manaCostMilli as number }),

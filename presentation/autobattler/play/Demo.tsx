@@ -142,6 +142,12 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const currentEnemy = currentEnemyId ? floorEncounters.find(candidate => candidate.id === currentEnemyId) : undefined;
   const selectedHero = expeditionHeroes.find(candidate => candidate.id === heroId) ?? expeditionHeroes[0];
   const heroDerivedStats = deriveExpeditionStats(heroProgress,floorContent.ruleset);
+  const damageBonusForItem = (definitionId:string,tier:number,stats=heroDerivedStats) => {
+    const attackStyle=floorContent.getBattleItem(definitionId)?.tiers.find(entry=>entry.tier===tier)?.attackStyle;
+    return attackStyle==='melee'?stats.meleeDamageBonusMilli
+      :attackStyle==='ranged'?stats.rangedDamageBonusMilli
+        :attackStyle==='spell'?stats.spellDamageBonusMilli:0;
+  };
   const heroMaxHp = expeditionMaxHpMilli(heroProgress);
   const nextLevelXp = xpRequiredForNextLevel(heroProgress.level);
   const panelEnemy = phase === 'explore' ? nextEnemy :
@@ -688,7 +694,8 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   }).slice(-3);
   const selectedPlacement = board.placements.find(placement => placement.instanceId === selected);
   const heroHp = formatMilli(phase === 'battle' ? Math.max(0,liveHp(heroId,hp)) : hp);
-  const hpTooltip = `${selectedHero.name} · ${heroHp} / ${formatMilli(heroMaxHp)} HP\nLevel ${heroProgress.level} · ${heroProgress.xpIntoLevel}/${nextLevelXp} XP to next\nSTR ${heroProgress.attributes.strength} · +${formatMilli(heroDerivedStats.physicalDamageBonusMilli)} direct physical item damage\nDEX ${heroProgress.attributes.dexterity} · ranged / critical mappings are not in this simulator yet\nINT ${heroProgress.attributes.intelligence} · +${formatMilli(heroDerivedStats.magicDamageBonusMilli)} direct magic item damage / ${formatMilli(heroDerivedStats.maxManaMilli ?? 0)} max Mana\nVIT ${heroProgress.attributes.vitality} · ${formatMilli(heroDerivedStats.maxHpMilli)} max HP / ${formatMilli(heroDerivedStats.maxStaminaMilli)} max Stamina`;
+  const heroCritChance = `${(heroDerivedStats.criticalChanceBps / 100).toFixed(heroDerivedStats.criticalChanceBps % 100 ? 1 : 0)}%`;
+  const hpTooltip = `${selectedHero.name} · ${heroHp} / ${formatMilli(heroMaxHp)} HP\nLevel ${heroProgress.level} · ${heroProgress.xpIntoLevel}/${nextLevelXp} XP to next\nSTR ${heroProgress.attributes.strength} · +${formatMilli(heroDerivedStats.meleeDamageBonusMilli)} melee / +${formatMilli(heroDerivedStats.criticalDamageBonusMilli)} ranged critical damage\nDEX ${heroProgress.attributes.dexterity} · +${formatMilli(heroDerivedStats.rangedDamageBonusMilli)} ranged / ${heroCritChance} ranged critical chance\nINT ${heroProgress.attributes.intelligence} · +${formatMilli(heroDerivedStats.spellDamageBonusMilli)} spell damage / ${formatMilli(heroDerivedStats.maxManaMilli ?? 0)} max Mana\nVIT ${heroProgress.attributes.vitality} · ${formatMilli(heroDerivedStats.maxHpMilli)} max HP / ${formatMilli(heroDerivedStats.maxStaminaMilli)} max Stamina`;
   const dropEncounter = pendingLootId ? floorEncounters.find(candidate => candidate.id === pendingLootId) : undefined;
   const lootOptions = dropEncounter ? enemyLootOptions(dropEncounter) : [];
   const chosenLoot = lootOptions.find(option => option.sourceInstanceId === lootSelection);
@@ -750,7 +757,8 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     data-hero-attributes={`${heroProgress.attributes.strength},${heroProgress.attributes.dexterity},${heroProgress.attributes.intelligence},${heroProgress.attributes.vitality}`}
     data-hero-current-hp={phase === 'battle' ? Math.max(0,liveHp(heroId,hp)) : hp}
     data-hero-max-hp={heroMaxHp} data-hero-max-stamina={heroDerivedStats.maxStaminaMilli} data-hero-max-mana={heroDerivedStats.maxManaMilli}
-    data-hero-physical-bonus={heroDerivedStats.physicalDamageBonusMilli} data-hero-magic-bonus={heroDerivedStats.magicDamageBonusMilli}
+    data-hero-melee-bonus={heroDerivedStats.meleeDamageBonusMilli} data-hero-ranged-bonus={heroDerivedStats.rangedDamageBonusMilli} data-hero-spell-bonus={heroDerivedStats.spellDamageBonusMilli}
+    data-hero-critical-chance-bps={heroDerivedStats.criticalChanceBps} data-hero-critical-damage-bonus={heroDerivedStats.criticalDamageBonusMilli}
     data-last-xp-award={xpFeedback?.xp} data-last-level-gain={xpFeedback?.levelsGained || undefined}
     data-hero-activation={heroActivation && 'definitionId' in heroActivation ? heroActivation.definitionId : undefined} data-checkpoint={`${progress.checkpoint.x},${progress.checkpoint.y}`} data-drachmas={progress.drachmas} data-threads={progress.threads}
     data-cleared={progress.cleared.join(',')} data-claimed={progress.claimedLoot.join(',')} data-collected={progress.collected.join(',')} data-purchases={progress.purchases.join(',')}>
@@ -772,7 +780,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         <div className="play-hero-choice-main"><img className="play-hero-choice-portrait" src={asset(hero.portrait)} alt={`${hero.name} portrait`} draggable={false}/>
           <div><h3>{hero.name}</h3><p>{hero.role}</p></div></div>
         <div className="play-hero-starter-items" aria-label={`${hero.name} starting equipment`}>
-          {hero.starterItems.map((item,index) => { const definition=floorContent.inventoryRegistry.get(item.definitionId); if(!definition)return null; const instance={instanceId:`preview-${hero.id}-${index+1}`,definitionId:item.definitionId,tier:item.tier}; const art=itemBoardArtworkPath(definition.iconAssetId??definition.id); return <ItemInfoPeek key={instance.instanceId} definition={definition} instance={instance} className="play-hero-starter-peek"><div className="play-hero-starter-item" data-start-hero-item={definition.id}>
+          {hero.starterItems.map((item,index) => { const definition=floorContent.inventoryRegistry.get(item.definitionId); if(!definition)return null; const instance={instanceId:`preview-${hero.id}-${index+1}`,definitionId:item.definitionId,tier:item.tier}; const art=itemBoardArtworkPath(definition.iconAssetId??definition.id); const previewStats=deriveExpeditionStats(createHeroProgress(hero.id),floorContent.ruleset); return <ItemInfoPeek key={instance.instanceId} definition={definition} instance={instance} attackDamageBonusMilli={damageBonusForItem(definition.id,item.tier,previewStats)} className="play-hero-starter-peek"><div className="play-hero-starter-item" data-start-hero-item={definition.id}>
             {art?<img src={asset(art)} alt="" draggable={false}/>:<span aria-hidden="true">◇</span>}<span>{definition.name} · T{item.tier}</span>
           </div></ItemInfoPeek>; })}
         </div>
@@ -789,12 +797,12 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         </button>
         {phase === 'battle' && <CombatResourceReadout state={heroCombatResources} combatantId={heroId} staminaRegen={floorContent.ruleset.staminaRegenerationPerSecondMilli} manaRegen={floorContent.ruleset.manaRegenerationPerSecondMilli ?? 0}/>}
         <hr/><h3>Your pack</h3>
-        <Board state={board} selected={selected} combatCues={heroCombatCues} preview={activePreview} onCell={editable ? useFightCell : undefined} onDragItem={editable ? beginPackDrag : undefined} onDragItemEnd={editable ? endPackDrag : undefined} onLootDragHover={hoverLootDrop} onDropPackItem={editable ? dropPackItem : undefined} onDropLoot={editable ? dropLootItem : undefined} onRotate={editable && !placingLoot ? rotateItem : undefined} onRotatePreview={placingLoot ? rotateLootItem : undefined} onItemHover={setHoveredItem} onCellHover={placingLoot ? setLootHoverCell : draggingPackId ? setPackHoverCell : undefined}/>
+        <Board state={board} selected={selected} combatCues={heroCombatCues} attackDamageBonuses={{melee:heroDerivedStats.meleeDamageBonusMilli,ranged:heroDerivedStats.rangedDamageBonusMilli,spell:heroDerivedStats.spellDamageBonusMilli}} preview={activePreview} onCell={editable ? useFightCell : undefined} onDragItem={editable ? beginPackDrag : undefined} onDragItemEnd={editable ? endPackDrag : undefined} onLootDragHover={hoverLootDrop} onDropPackItem={editable ? dropPackItem : undefined} onDropLoot={editable ? dropLootItem : undefined} onRotate={editable && !placingLoot ? rotateItem : undefined} onRotatePreview={placingLoot ? rotateLootItem : undefined} onItemHover={setHoveredItem} onCellHover={placingLoot ? setLootHoverCell : draggingPackId ? setPackHoverCell : undefined}/>
         {stagedItems.length > 0 && <section className="play-staging" aria-label="Staged items, inactive in combat">
           <div className="play-staging-heading"><strong>STAGING</strong><span>Inactive · tap an item, then a pack tile</span></div>
           <div className="play-staging-items">{stagedItems.map(({instance,definition}) => {
             const art = itemBoardArtworkPath(definition.iconAssetId ?? definition.id);
-            return <ItemInfoPeek key={instance.instanceId} definition={definition} instance={instance} className="play-staging-peek"><button type="button" data-staged-item-id={instance.instanceId}
+            return <ItemInfoPeek key={instance.instanceId} definition={definition} instance={instance} attackDamageBonusMilli={damageBonusForItem(definition.id,instance.tier)} className="play-staging-peek"><button type="button" data-staged-item-id={instance.instanceId}
               disabled={!editable || placingLoot} aria-pressed={selected === instance.instanceId} aria-label={`Return ${definition.name}, Tier ${instance.tier}, from staging to the pack`}
               onClick={() => { select(instance.instanceId); announce(`${definition.name} selected. Choose a pack tile to return it.`); }}>
               {art ? <img src={asset(art)} alt="" draggable={false}/> : <span aria-hidden="true">◇</span>}
@@ -827,11 +835,13 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
                   : `Pulse ${minotaurCue.pulse ?? 0} · ${formatMilli(minotaurCue.damageMilli ?? 0)} true damage each`}</small></span>
           </div>}
           {worldVfx.length > 0 && <div className="play-world-vfx" aria-hidden="true" data-vfx-count={worldVfx.length}>
-            {worldVfx.map(({event,kind,asset:assetName,label}) => <div key={event.eventId}
-              className={`play-world-vfx-cue ${kind}${event.targetCombatantId === heroId ? ' to-hero' : ' to-enemy'}${settledCombatCue?.cue.event.eventId === event.eventId ? ' is-final' : ''}`}
-              data-event-id={event.eventId} data-vfx-kind={kind} data-source-id={event.source && 'definitionId' in event.source ? event.source.definitionId : event.source && 'systemId' in event.source ? event.source.systemId : ''}
+            {worldVfx.map(({event,kind,asset:assetName,label,projectile}) => <div key={event.eventId}
+              className={`play-world-vfx-cue ${kind}${event.data.criticalHit===true?' critical':''}${event.targetCombatantId === heroId ? ' to-hero' : ' to-enemy'}${settledCombatCue?.cue.event.eventId === event.eventId ? ' is-final' : ''}`}
+              data-event-id={event.eventId} data-vfx-kind={kind} data-critical={event.data.criticalHit===true||undefined} data-source-id={event.source && 'definitionId' in event.source ? event.source.definitionId : event.source && 'systemId' in event.source ? event.source.systemId : ''}
               data-target-id={event.targetCombatantId} data-time-ms={event.timeMs} data-final={settledCombatCue?.cue.event.eventId === event.eventId || undefined} title={label}>
-              <img src={asset(`/assets/maze/vfx/${assetName}`)} alt="" draggable={false}/><span>{label}</span>
+              {projectile && <span className="play-arrow-projectile" data-projectile-source={event.source && 'definitionId' in event.source ? event.source.definitionId : ''}
+                style={{backgroundImage:`url("${asset('assets/maze/hands/offhand_bow_draw.png')}")`}}/>}
+              <img src={asset(`/assets/maze/vfx/${assetName}`)} alt="" draggable={false}/><span className="play-vfx-label">{label}</span>
             </div>)}
           </div>}
           <span className="play-compass" aria-label={`Facing ${facingName[facing]}; tile ${position.x}, ${position.y}`}>
@@ -884,7 +894,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             return <div key={event.eventId} data-activation-source={src?.definitionId}>{src?.combatantId === heroId ? selectedHero.name : currentEnemy?.name} · {floorContent.inventoryRegistry.get(src?.definitionId ?? '')?.name ?? 'An item'}</div>;
           })}</>}
           {phase === 'shop' && <><small>CHARON’S MARKET</small><h2>Charon · {progress.drachmas} ◈</h2>
-            <div className="play-charon-offers">{charonOffers.map((offer,index)=>{const definition=floorContent.inventoryRegistry.get(offer.item.definitionId);if(!definition)return null;const art=itemBoardArtworkPath(definition.iconAssetId ?? definition.id);const sold=progress.purchases.includes(offer.id);return <div key={offer.id} className="play-charon-offer-page" data-offer-id={offer.id} data-active={index===shopPage}><ItemInfoPeek definition={definition} instance={offer.item} className="play-charon-peek"><button type="button" disabled={sold||progress.drachmas<offer.cost} onClick={()=>buyCharon(offer.id)}>{art&&<img src={asset(art)} alt=""/>}<span>{offer.name} · {sold?'Sold':`Buy · ${offer.cost} ◈`}</span></button></ItemInfoPeek></div>})}</div>
+            <div className="play-charon-offers">{charonOffers.map((offer,index)=>{const definition=floorContent.inventoryRegistry.get(offer.item.definitionId);if(!definition)return null;const art=itemBoardArtworkPath(definition.iconAssetId ?? definition.id);const sold=progress.purchases.includes(offer.id);return <div key={offer.id} className="play-charon-offer-page" data-offer-id={offer.id} data-active={index===shopPage}><ItemInfoPeek definition={definition} instance={offer.item} attackDamageBonusMilli={damageBonusForItem(definition.id,offer.item.tier)} className="play-charon-peek"><button type="button" disabled={sold||progress.drachmas<offer.cost} onClick={()=>buyCharon(offer.id)}>{art&&<img src={asset(art)} alt=""/>}<span>{offer.name} · {sold?'Sold':`Buy · ${offer.cost} ◈`}</span></button></ItemInfoPeek></div>})}</div>
             <div className="play-charon-nav"><button type="button" onClick={()=>setShopPage((shopPage+charonOffers.length-1)%charonOffers.length)} aria-label="Previous offer">‹</button><span>{shopPage+1} / {charonOffers.length}</span><button type="button" onClick={()=>setShopPage((shopPage+1)%charonOffers.length)} aria-label="Next offer">›</button><button className="play-overlay-secondary" onClick={() => { changePhase('explore'); tell(''); }}>Leave Charon</button></div></>}
           {phase === 'defeat' && <><small>THREAD FRAYED · {progress.threads} NODES REMAIN</small><h2>Defeat</h2><p>Returning to safe point {progress.checkpoint.x},{progress.checkpoint.y} with full HP. Cleared encounters, claimed loot and paid Drachmas remain.</p></>}
           {phase === 'gameover' && <><small>NO THREAD NODES REMAIN</small><h2>Run ended</h2><p>Nothing from this run changes FPS saves. Start a fresh floor to try again.</p><button onClick={restart}>Restart Floor 1</button></>}
@@ -900,7 +910,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
               {lootOptions.map(option => {
                 const art = itemBoardArtworkPath(option.definition.iconAssetId ?? option.definition.id);
                 const tooltip = inventoryItemTooltip(option.definition,option.instance);
-                return <ItemInfoPeek key={option.sourceInstanceId} definition={option.definition} instance={option.instance} className="play-loot-peek"><button type="button" draggable data-loot-option={option.sourceInstanceId}
+                return <ItemInfoPeek key={option.sourceInstanceId} definition={option.definition} instance={option.instance} attackDamageBonusMilli={damageBonusForItem(option.definition.id,option.instance.tier)} className="play-loot-peek"><button type="button" draggable data-loot-option={option.sourceInstanceId}
                   aria-label={`Choose ${tooltip}. Carried in enemy ${option.sourceLocation}.`}
                   onClick={() => {if(suppressLootDragClick.current){suppressLootDragClick.current=false;return;}chooseLootItem(option.sourceInstanceId);}}
                   onDragStart={event=>{suppressLootDragClick.current=true;cancelledLootDrag.current=false;activeLootDragId.current=option.sourceInstanceId;event.dataTransfer.effectAllowed='copy';event.dataTransfer.setData('application/x-motm-loot-item',option.sourceInstanceId);setTransparentDragImage(event.dataTransfer);setDraggingLootId(option.sourceInstanceId);setDragLootHoverCell(undefined);}}
@@ -914,7 +924,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             <div className="play-loot-tray-footer"><span>Currency is already credited · caches and the Bronze Seal are separate</span><button type="button" className="play-overlay-secondary" onClick={skipLoot}>Skip item</button></div>
           </> : <>
             <div className="play-loot-place-row">
-              <ItemInfoPeek definition={chosenLoot.definition} instance={chosenLoot.instance} className="play-loot-selected-peek"><div className="play-loot-selected">
+              <ItemInfoPeek definition={chosenLoot.definition} instance={chosenLoot.instance} attackDamageBonusMilli={damageBonusForItem(chosenLoot.definition.id,chosenLoot.instance.tier)} className="play-loot-selected-peek"><div className="play-loot-selected">
                 {itemBoardArtworkPath(chosenLoot.definition.iconAssetId ?? chosenLoot.definition.id) &&
                   <img src={asset(itemBoardArtworkPath(chosenLoot.definition.iconAssetId ?? chosenLoot.definition.id)!)} alt="" draggable={false}/>}
                 <div><small>FROM {dropEncounter.name.toUpperCase()}</small><strong>{chosenLoot.definition.name}</strong><span>{tierLabel(chosenLoot.instance.tier)} · {lootShapeLabel(chosenLoot.definition.footprint)} · {chosenLoot.sourceLocation}</span></div>
