@@ -749,6 +749,9 @@ async function minotaurStalemateRun(page) {
   await page.mouse.move(0,0);
   await page.locator('body > .play-item-info-portal').waitFor({state:'hidden'});
   await page.locator('.play-hero-choice button[data-hero-choice="stormcaller"]').click();
+  await page.locator('.play04[data-floor-phase="start-kit"]').waitFor({state:'visible'});
+  // Preserve the original equipped loadout and guardian pressure timing.
+  await page.locator('[data-start-kit="storm-base"]').click();
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
   await move(page,'forward','→ East · 2,5');
   await move(page,'forward','→ East · 3,5');
