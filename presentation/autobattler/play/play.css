@@ -372,7 +372,7 @@
 }
 @media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
  .play04[data-floor-phase="battle"] .play-compact-nav{display:flex}
- .play04[data-floor-phase="battle"] .play-compact-nav button{min-height:32px}
+ .play04[data-floor-phase="battle"] .play-compact-nav button{min-height:44px}
  .play04[data-floor-phase="battle"] .play-enemy-reserve,.play04[data-floor-phase="battle"] .play-map,.play04[data-floor-phase="battle"] .play-map-legend,.play04[data-floor-phase="battle"] .play-route-note{display:none}
  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-enemy-reserve,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-map,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-map-legend{display:block}
  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-enemy .play-board{display:none}
@@ -385,4 +385,14 @@
 @media (orientation:landscape) and (max-height:520px) and (max-width:1000px){
  .play04:is([data-floor-phase="shop"],[data-floor-phase="battle-problem"],[data-floor-phase="gameover"],[data-floor-phase="complete"]) .play-scene canvas{max-height:20dvh}
  .play04:is([data-floor-phase="shop"],[data-floor-phase="battle-problem"],[data-floor-phase="gameover"],[data-floor-phase="complete"]) .play-overlay button{min-height:44px}
+}
+
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="battle"] .play04-header{min-height:32px;padding-bottom:0}
+ .play04[data-floor-phase="battle"] .play04-header h1{font-size:15px;margin:0}
+ .play04[data-floor-phase="battle"] .play04-header small{display:none}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"]{display:block}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"]>.play-pack,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"]>.play-center{display:none}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-enemy .play-map{display:grid;max-height:calc(100dvh - 130px);width:auto;max-width:280px}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-enemy-reserve,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-map-legend{display:none}
 }
