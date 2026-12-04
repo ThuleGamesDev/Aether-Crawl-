@@ -14,18 +14,23 @@
 .play04 .play-hero-choice[data-hero-choice-card="hoplite"] {background-color:#291f16}
 .play04 .play-hero-choice[data-hero-choice-card="stormcaller"] {background-color:#142630}
 .play04 .play-hero-choice[data-hero-choice-card="pyromancer"] {background-color:#321e18}
-.play04 .play-opponent h2 {display:flex;align-items:center;gap:8px}
+.play04 .play-opponent h2,.play04 .play-charon-title {position:relative}
+.play04 .play-opponent h2 {padding-inline-end:32px}
+.play04 .play-charon-title {padding-inline-start:30px}
 .play04 .play-opponent-art,.play04 .play-charon-portrait {
-  width:36px;height:36px;flex:none;object-fit:contain;image-rendering:pixelated;
+  position:absolute;top:50%;transform:translateY(-50%);
+  width:24px;height:24px;object-fit:contain;image-rendering:pixelated;
   background:#101a16;border:1px solid #7e693e;border-radius:4px;
 }
-.play04 .play-charon-title {display:flex;align-items:center;gap:8px}
+.play04 .play-opponent-art {inset-inline-end:0}
+.play04 .play-charon-portrait {inset-inline-start:0}
 @media (max-height:520px), (max-width:760px) {
   .play04 :is(.play-hero-choice,.play-pack,.play-enemy,.play-overlay,.play-loot-tray,.play-hero-choice-button,.play-start-kits>button,.play-interact,.play-compact-nav>button) {
     border-image-width:5px;
   }
-  .play04 .play-opponent h2,.play04 .play-charon-title {gap:4px}
-  .play04 .play-opponent-art,.play04 .play-charon-portrait {width:20px;height:20px}
+  .play04 .play-opponent h2 {padding-inline-end:21px}
+  .play04 .play-charon-title {padding-inline-start:22px}
+  .play04 .play-opponent-art,.play04 .play-charon-portrait {width:17px;height:17px}
 }
 @media (forced-colors:active) {
   .expedition-menu .expedition-menu-actions>button,.expedition-menu .expedition-menu-guide,
