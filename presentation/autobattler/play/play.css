@@ -466,3 +466,4 @@
 @media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
  .play04[data-floor-phase="battle"] .play-layout[data-compact-view="pack"] .play-hero-stats{min-height:36px;padding:2px}
 }
+.play-charon-offers{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}.play-charon-offers .play-charon-peek>button:first-child{display:flex;align-items:center;gap:4px;min-height:44px}.play-charon-offers img{width:30px;height:38px;object-fit:contain;image-rendering:pixelated}

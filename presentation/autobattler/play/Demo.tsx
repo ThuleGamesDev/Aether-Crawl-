@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ahead, charonOffer, collectFloorCache, createFloorProgress, createFloorStartBoard, enemyLootOptions, finishFloor, floorActors,
+  ahead, charonOffers, collectFloorCache, createFloorProgress, createFloorStartBoard, enemyLootOptions, finishFloor, floorActors,
   floorContent, floorEncounters, floorMap, floorStart, floorStartKits, initialFloorBoard, loseOneThread, markCheckpoint,
   placeEnemyLoot, purchaseCharonOffer, recordEncounterVictory, resolveEncounterLoot, simulateFloorEncounter, tierLabel, type FloorProgress,
 } from '../../../autobattler/run/play04';
@@ -394,9 +394,9 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     if (phaseRef.current !== 'explore' || !nearCharon) return;
     clearSettledCombatCue(); stopHold(); select(''); changePhase('shop'); tell('Charon keeps one fixed offer for this run.');
   }
-  function buyCharon() {
+  function buyCharon(offerId: string) {
     if (phaseRef.current !== 'shop') return;
-    const purchase = purchaseCharonOffer(progressRef.current,boardRef.current);
+    const purchase = purchaseCharonOffer(progressRef.current,boardRef.current,offerId);
     if (!purchase.ok) {
       const reasons = {
         'already-purchased':'Charon’s single offer has already been bought.',
@@ -408,7 +408,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
       return;
     }
     boardRef.current = purchase.board; setBoard(purchase.board); updateProgress(purchase.progress);
-    select(charonOffer.item.instanceId); announce('Bronze Aspis added to your pack. The offer is now closed.');
+    const offer=charonOffers.find(entry=>entry.id===offerId)!; select(offer.item.instanceId); announce(`${offer.name} added to your pack.`);
   }
   function collectCache() {
     const cache = activeCache ?? standingCache;
@@ -615,7 +615,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const dropEncounter = pendingLootId ? floorEncounters.find(candidate => candidate.id === pendingLootId) : undefined;
   const lootOptions = dropEncounter ? enemyLootOptions(dropEncounter) : [];
   const chosenLoot = lootOptions.find(option => option.sourceInstanceId === lootSelection);
-  const charonOfferDefinition = floorContent.inventoryRegistry.get(charonOffer.item.definitionId);
+
   const lootPreviewResult = placingLoot && chosenLoot && lootHoverCell
     ? applyCommand(board,{type:'Place',instance:chosenLoot.instance,anchor:lootHoverCell,rotation:lootRotation},floorContent.inventoryRegistry,floorContent.inventoryRules)
     : undefined;
@@ -771,9 +771,8 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
             const src = event.source && 'combatantId' in event.source ? event.source : undefined;
             return <div key={event.eventId}>{src?.combatantId === 'hoplite' ? 'Hoplite' : currentEnemy?.name} · {floorContent.inventoryRegistry.get(src?.definitionId ?? '')?.name ?? 'An item'}</div>;
           })}</>}
-          {phase === 'shop' && <><small>CHARON’S MARKET</small><h2>One fixed offer</h2><p>{charonOffer.name} · {charonOffer.cost} Drachmas</p><p className="shop-balance">Your purse · {progress.drachmas} Drachmas</p>
-            {progress.purchases.includes(charonOffer.id) ? <p className="shop-closed">Offer sold · Charon does not restock.</p> :
-              charonOfferDefinition && <ItemInfoPeek definition={charonOfferDefinition} instance={charonOffer.item} className="play-charon-peek"><button disabled={progress.drachmas < charonOffer.cost} onClick={buyCharon}>Buy Bronze Aspis · {charonOffer.cost}</button></ItemInfoPeek>}
+          {phase === 'shop' && <><small>CHARON’S MARKET</small><h2>Charon · {progress.drachmas} ◈</h2>
+            <div className="play-charon-offers">{charonOffers.map(offer=>{const definition=floorContent.inventoryRegistry.get(offer.item.definitionId);if(!definition)return null;const art=itemBoardArtworkPath(definition.iconAssetId ?? definition.id);const sold=progress.purchases.includes(offer.id);return <ItemInfoPeek key={offer.id} definition={definition} instance={offer.item} className="play-charon-peek"><button type="button" disabled={sold||progress.drachmas<offer.cost} onClick={()=>buyCharon(offer.id)}>{art&&<img src={asset(art)} alt=""/>}<span>{offer.name} · {sold?'Sold':`${offer.cost} ◈`}</span></button></ItemInfoPeek>})}</div>
             <button className="play-overlay-secondary" onClick={() => { changePhase('explore'); tell(''); }}>Leave Charon</button></>}
           {phase === 'defeat' && <><small>THREAD FRAYED · {progress.threads} NODES REMAIN</small><h2>Defeat</h2><p>Returning to safe point {progress.checkpoint.x},{progress.checkpoint.y} with full HP. Cleared encounters, claimed loot and paid Drachmas remain.</p></>}
           {phase === 'gameover' && <><small>NO THREAD NODES REMAIN</small><h2>Run ended</h2><p>Nothing from this run changes FPS saves. Start a fresh floor to try again.</p><button onClick={restart}>Restart Floor 1</button></>}
