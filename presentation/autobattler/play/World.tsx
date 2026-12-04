@@ -25,13 +25,17 @@ type Actor = { id: string; x: number; y: number; kind: 'enemy' | 'charon' | 'cac
 const MOVE_MS = 190;
 const ease = (progress: number) => progress * progress * (3 - 2 * progress);
 
-export function World({position,facing,cleared,collected,teleportToken}: {
-  position: Cell; facing: number; cleared: readonly string[]; collected: readonly string[]; teleportToken: number;
+export function World({position,facing,cleared,collected,teleportToken,animatedActorId,hitEventId}: {
+  position: Cell; facing: number; cleared: readonly string[]; collected: readonly string[]; teleportToken: number; animatedActorId?: string; hitEventId?: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const camera = useRef<Camera>({x:position.x + 0.5,y:position.y + 0.5,angle:0});
   const initialized = useRef(false);
   const lastTeleportToken = useRef(teleportToken);
+  const impact = useRef<{ actorId?: string; time: number }>({time:-Infinity});
+  useEffect(() => {
+    if (hitEventId) impact.current = {actorId:animatedActorId,time:performance.now()};
+  },[animatedActorId,hitEventId]);
   const [images,setImages] = useState<HTMLImageElement[]>([]);
   const [failed,setFailed] = useState(false);
   useEffect(() => {
@@ -61,7 +65,7 @@ export function World({position,facing,cleared,collected,teleportToken}: {
         (actor.kind === 'cache' && 'requiresClear' in actor && cleared.includes(actor.requiresClear) && !collected.includes(actor.id)))
         .map(actor => ({id:actor.id,x:actor.x,y:actor.y,kind:actor.kind,scale:actor.kind === 'charon' ? 0.82 : 0.5})),
     ];
-    const drawActor = (view: Camera,actor: Actor,spriteDepth: Float32Array,wallDepth: Float32Array) => {
+    const drawActor = (view: Camera,actor: Actor,spriteDepth: Float32Array,wallDepth: Float32Array,now: number) => {
       const lookX = Math.cos(view.angle),lookY = Math.sin(view.angle);
       const ex = actor.x + 0.5 - view.x,ey = actor.y + 0.5 - view.y;
       const depth = ex * lookX + ey * lookY;
@@ -71,16 +75,25 @@ export function World({position,facing,cleared,collected,teleportToken}: {
       const image = actor.kind === 'charon' ? charonImage : actor.kind === 'cache' ? cacheImage
         : enemyImages[floorEncounters.findIndex(enemy => enemy.id === actor.id)];
       if (!image) return;
+      const pulse = Number.isFinite(now) && actor.id === animatedActorId;
+      const hitAge = now - impact.current.time;
+      const recoil = pulse && actor.id === impact.current.actorId && hitAge >= 0 && hitAge < 220
+        ? 0.075 * Math.sin(Math.PI * hitAge / 220) : 0;
+      const breath = pulse ? 0.012 * Math.sin(2 * Math.PI * now / 2600) : 0;
+      const spriteHeight = size * (1 + breath - recoil);
       for (let x = Math.max(0,Math.ceil(left)); x < Math.min(width,left + size); x++) {
         if (depth >= wallDepth[x] || depth >= spriteDepth[x]) continue;
         const sourceX = Math.max(0,Math.min(image.width - 1,Math.floor((x - left) / size * image.width)));
         const bottom = height / 2 + height / (2 * depth);
-        ctx.drawImage(image,sourceX,0,1,image.height,x,bottom - size,1,size);
+        ctx.drawImage(image,sourceX,0,1,image.height,x,bottom - spriteHeight,1,spriteHeight);
         spriteDepth[x] = depth;
       }
     };
-    const draw = (view: Camera) => {
-      ctx.canvas.dataset.cameraTile = `${Math.floor(view.x)},${Math.floor(view.y)}`;
+    const draw = (view: Camera,now = -Infinity) => {
+      const tile = `${Math.floor(view.x)},${Math.floor(view.y)}`;
+      if (ctx.canvas.dataset.cameraTile !== tile) ctx.canvas.dataset.cameraTile = tile;
+      const pose = `${view.x.toFixed(4)},${view.y.toFixed(4)},${view.angle.toFixed(4)}`;
+      if (ctx.canvas.dataset.cameraPose !== pose) ctx.canvas.dataset.cameraPose = pose;
       ctx.imageSmoothingEnabled = false;
       drawPerspectivePlanes(ctx,width,height,ceiling,floor,{x:view.x,y:view.y,angle:view.angle});
       const lookX = Math.cos(view.angle),lookY = Math.sin(view.angle);
@@ -91,28 +104,40 @@ export function World({position,facing,cleared,collected,teleportToken}: {
         const distance = (actor: Actor) => Math.hypot(actor.x + 0.5 - view.x,actor.y + 0.5 - view.y);
         return distance(second) - distance(first);
       });
-      for (const actor of sorted) drawActor(view,actor,spriteDepth,wallDepth);
+      for (const actor of sorted) drawActor(view,actor,spriteDepth,wallDepth,now);
       drawDungeonAtmosphere(ctx,width,height,0);
     };
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
     const from = {...camera.current};
     const delta = Math.atan2(Math.sin(target.angle - from.angle),Math.cos(target.angle - from.angle));
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const teleported = lastTeleportToken.current !== teleportToken;
+    const snap = !initialized.current || motionPreference.matches || teleported;
+    const active = actors.some(actor => actor.id === animatedActorId);
     lastTeleportToken.current = teleportToken;
-    if (!initialized.current || reduced || teleported) {
-      initialized.current = true; camera.current = target; draw(target); return;
-    }
+    initialized.current = true;
     const started = performance.now();
-    let frame = 0;
+    let lastIdlePaint = started, frame = 0;
     const animate = (now: number) => {
-      const progress = Math.min(1,(now - started) / MOVE_MS);
-      const mix = ease(progress);
-      const view = {x:from.x + (target.x - from.x) * mix,y:from.y + (target.y - from.y) * mix,angle:from.angle + delta * mix};
-      camera.current = view; draw(view);
-      if (progress < 1) frame = requestAnimationFrame(animate); else camera.current = target;
+      if (motionPreference.matches) {
+        camera.current = target; draw(target); return;
+      }
+      const progress = snap ? 1 : Math.min(1,(now - started) / MOVE_MS);
+      if (progress < 1) {
+        const mix = ease(progress);
+        camera.current = {x:from.x + (target.x - from.x)*mix,y:from.y + (target.y - from.y)*mix,angle:from.angle + delta*mix};
+        draw(camera.current,now);
+      } else {
+        const moved = camera.current.x !== target.x || camera.current.y !== target.y || camera.current.angle !== target.angle;
+        camera.current = target;
+        if (moved || (active && now - lastIdlePaint >= 70 && ctx.canvas.getClientRects().length > 0)) {
+          draw(target,active ? now : undefined); lastIdlePaint = now;
+        }
+      }
+      if (progress < 1 || active) frame = requestAnimationFrame(animate);
     };
-    frame = requestAnimationFrame(animate);
+    if (snap) { camera.current = target; draw(target); }
+    if (!snap || (active && !motionPreference.matches)) frame = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(frame);
-  },[images,position,facing,cleared,collected,teleportToken]);
+  },[images,position,facing,cleared,collected,teleportToken,animatedActorId]);
   return <><canvas aria-label="First-person labyrinth" ref={canvas} width={560} height={360}/>{failed && <p role="alert">Dungeon artwork failed to load.</p>}</>;
 }

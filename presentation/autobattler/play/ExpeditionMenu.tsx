@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { resolveAssetUrl } from '../../../services/assetUrl';
 import './expedition-menu.css';
+import './expedition-ui-art.css';
 
 const menuArt = (name: string) => resolveAssetUrl(`assets/maze/menu/${name}`);
 
 export default function ExpeditionMenu({onStart}:{onStart:()=>void}){
   const [help,setHelp]=useState(false);
   return (
-    <main className="expedition-menu" aria-labelledby="maze-menu-title">
+    <main className="expedition-menu" style={{'--expedition-frame': `url("${resolveAssetUrl('assets/maze/ui/bronze-plaque.png')}")`} as CSSProperties} aria-labelledby="maze-menu-title">
       <picture aria-hidden="true" className="expedition-menu-scene">
         <source srcSet={menuArt('knossos-main-menu.webp')} type="image/webp"/>
         <img src={menuArt('knossos-main-menu.png')} alt="" draggable={false} fetchPriority="high"/>

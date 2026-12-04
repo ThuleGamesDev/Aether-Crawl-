@@ -29,6 +29,10 @@ for(const [width,height] of [[740,360],[740,320]]){
  await page.getByRole('button',{name:'Skip item'}).click();
  for(const [motion,expected] of [['forward','→ East · 5,3'],['forward','→ East · 6,3'],['forward','→ East · 7,3'],['turn-right','↓ South · 7,3'],['forward','↓ South · 7,4'],['forward','↓ South · 7,5'],['turn-left','→ East · 7,5'],['forward','→ East · 8,5'],['forward','→ East · 9,5'],['turn-left','↑ North · 9,5']]) { await move(page,motion,expected); if(expected==='→ East · 6,3') await page.getByRole('button',{name:'Collect Drachmas'}).click(); }
  await page.getByRole('button',{name:'Talk to Charon'}).click(); await page.locator('.play04[data-floor-phase="shop"]').waitFor();
+ const portrait=page.locator('[data-charon-portrait]');
+ await portrait.waitFor({state:'visible'});
+ assert.ok(await portrait.evaluate(async img=>{await img.decode();return img.naturalWidth>0&&new URL(img.src).pathname.endsWith('/characters/charon/charon_portrait.png');}),'Charon has his own existing portrait in the shop.');
+
  for(let index=0;index<3;index++){
   const active=page.locator('.play-charon-offer-page[data-active="true"]');const buy=active.locator('button').first();const info=active.locator('.play-item-info-trigger');
   for(const control of [buy,info,page.getByRole('button',{name:'Next offer'}),page.getByRole('button',{name:'Leave Charon'})]){const check=await control.evaluate(e=>{const r=e.getBoundingClientRect(),root=document.querySelector('.play04');return {r:r.toJSON(),hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),height:root.scrollHeight,client:root.clientHeight,scroll:root.scrollTop}});assert.ok(check.r.height>=44&&check.r.left>=0&&check.r.right<=width&&check.r.top>=0&&check.r.bottom<=height&&check.hit,JSON.stringify({width,height,index,check}));assert.equal(check.height,check.client);assert.equal(check.scroll,0);}
