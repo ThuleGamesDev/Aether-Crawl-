@@ -65,7 +65,7 @@ async function viewportMatrix(browser){
     await context.close();
   }
 }
-async function choose(page,id,expectedItems,runItems=expectedItems){
+async function choose(page,id,expectedItems,runItems=expectedItems,kitId){
   await noScroll(page,`${id} hero selection`);
   const cards=page.locator('.play-hero-choice');
   assert.equal(await page.locator('.play-hero-choice button[data-hero-choice]').count(),3,'All three starter choices are present.');
@@ -73,10 +73,11 @@ async function choose(page,id,expectedItems,runItems=expectedItems){
   assert.equal(portraits.length,3);assert.ok(portraits.every(image=>image.width>0&&image.height>0),`All choice portraits decode: ${JSON.stringify(portraits)}`);
   for(const item of expectedItems)assert.ok(await cards.locator(`[data-start-hero-item="${item}"]`).count(),`${id} preview declares ${item}`);
   await tap(page,page.locator(`.play-hero-choice button[data-hero-choice="${id}"]`),`choose ${id}`);
-    if(id==='hoplite'){
-    await page.locator('.play04[data-floor-phase="start-kit"]').waitFor({state:'visible'});
-    await tap(page,page.locator('.play-start-kits button[data-start-kit="aspis"]'),'Hoplite weapon and shield floor kit');
-  }
+  const kits={hoplite:'aspis',stormcaller:'storm-wind-bell',pyromancer:'fire-aspis'};
+  await page.locator('.play04[data-floor-phase="start-kit"]').waitFor({state:'visible'});
+  assert.equal(await page.locator('.play-start-kits button[data-start-kit]').count(),3,`${id} has three start options.`);
+  await noScroll(page,`${id} optional gear before the first move`);
+  await tap(page,page.locator(`.play-start-kits button[data-start-kit="${kitId??kits[id]}"]`),`${id} optional start item`);
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
   assert.equal(await page.locator('.play04').getAttribute('data-hero-id'),id,`${id} remains the run combatant`);
   const starts={hoplite:{attributes:'10,5,5,10',hp:'64000',stamina:'60000',mana:'15000'},stormcaller:{attributes:'5,10,8,7',hp:'61000',stamina:'57000',mana:'18000'},pyromancer:{attributes:'4,5,13,8',hp:'62000',stamina:'58000',mana:'23000'}}[id];
@@ -155,8 +156,11 @@ async function safeFirstFight(page,id,activationItems,{atFork=false,routeChosen=
   assert.ok(resourceSamples.length>0,`${id} resource HUD was sampled during real combat.`);
   assert.ok(resourceSamples.every(sample=>sample.scroll[0]<=sample.scroll[1]+1&&sample.scroll[2]<=sample.scroll[3]+1),`${id} resource HUD never caused page/expedition scroll during the battle.`);
   const samplesForHero=resourceSamples.flatMap(sample=>sample.rows.filter(row=>row.id===id).map(row=>({time:sample.combatTime,resources:row.resources})));
-  const startedStamina=samplesForHero.some(sample=>sample.resources.find(resource=>resource.type==='stamina')?.current===sample.resources.find(resource=>resource.type==='stamina')?.max);
-  assert.ok(startedStamina,`${id} starts a battle with the recorded starting Stamina value visible.`);
+  // A time-zero activation can spend before the first painted frame; verify
+  // the actual HUD capacity and resource bounds rather than requiring a full frame.
+  const expectedStamina={hoplite:60_000,stormcaller:57_000,pyromancer:58_000}[id];
+  const staminaSamples=samplesForHero.map(sample=>sample.resources.find(resource=>resource.type==='stamina')).filter(Boolean);
+  assert.ok(staminaSamples.length>0&&staminaSamples.every(resource=>resource.max===expectedStamina&&resource.current>=0&&resource.current<=resource.max),`${id} displays the correct live Stamina capacity and bounds.`);
   if(id==='hoplite')assert.ok(samplesForHero.some(sample=>{const r=sample.resources.find(resource=>resource.type==='stamina');return r&&r.current<r.max;}),'Hoplite weapon/shield activation visibly spends Stamina during the fight.');
   if(id==='pyromancer')assert.ok(samplesForHero.some(sample=>{const r=sample.resources.find(resource=>resource.type==='mana');return r&&r.current<r.max;}),'Pyromancer Ember Wand activation visibly spends Mana during the fight.');
   const run=page.locator('.play04');
@@ -205,8 +209,8 @@ async function safeFirstFight(page,id,activationItems,{atFork=false,routeChosen=
   page.on('console',message=>{if(message.type()==='error')console.error('BROWSER_CONSOLE',message.text())});page.on('requestfailed',request=>console.error('BROWSER_REQUEST',request.url(),request.failure()?.errorText));
   const heroes=[
     {id:'hoplite',items:['bronze_kopis'],runItems:['bronze_kopis','bronze_aspis'],activationItems:['bronze_kopis','bronze_aspis']},
-    {id:'stormcaller',items:['zeus_conduit','thunderstone','bronze_kopis'],activationItems:['zeus_conduit','thunderstone','bronze_kopis']},
-    {id:'pyromancer',items:['ember_wand','cinder_charm'],activationItems:['ember_wand','cinder_charm']},
+    {id:'stormcaller',items:['zeus_conduit','thunderstone','bronze_kopis'],runItems:['zeus_conduit','thunderstone','bronze_kopis','wind_bell'],activationItems:['zeus_conduit','thunderstone','bronze_kopis']},
+    {id:'pyromancer',items:['ember_wand','cinder_charm'],runItems:['ember_wand','cinder_charm','bronze_aspis'],activationItems:['ember_wand','cinder_charm']},
   ];
   for(let index=0;index<heroes.length;index++){
     const hero=heroes[index];
@@ -222,7 +226,7 @@ async function safeFirstFight(page,id,activationItems,{atFork=false,routeChosen=
   }
   const desktop=await browser.newContext({viewport:{width:1366,height:768},deviceScaleFactor:1});
   const desktopPage=await desktop.newPage();
-  await enter(desktopPage);await choose(desktopPage,'pyromancer',['ember_wand','cinder_charm']);
+  await enter(desktopPage);await choose(desktopPage,'pyromancer',['ember_wand','cinder_charm'],['ember_wand','cinder_charm','bronze_aspis'],'fire-aspis');
   await safeFirstFight(desktopPage,'pyromancer',['ember_wand','cinder_charm']);
   await desktopPage.screenshot({path:path.join(evidence,'pyromancer-first-loot-1366x768.png')});
   await desktop.close();

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ahead, charonOffers, chooseFirstRoute, firstRouteStep, collectFloorCache, createFloorProgress, createFloorStartBoard, enemyLootOptions, finishFloor, floorActors,
-  createHeroStartBoard, expeditionHeroes, floorContent, floorEncounters, floorMap, floorStart, floorStartKits, initialFloorBoard, loseOneThread, markCheckpoint,
+  createHeroStartBoard, expeditionHeroes, floorContent, floorEncounters, floorMap, floorStart, getHeroStartKits, initialFloorBoard, loseOneThread, markCheckpoint,
   placeEnemyLoot, purchaseCharonOffer, recordEncounterVictory, resolveEncounterLoot, simulateFloorEncounter, tierLabel, type ExpeditionHeroId, type FloorProgress,
 } from '../../../autobattler/run/play04';
 import { applyCommand, type Cell, type InventoryCommand, type Rotation } from '../../../autobattler/inventory';
@@ -345,10 +345,10 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   }
   function chooseStartKit(id: string) {
     if (phaseRef.current !== 'start-kit') return;
-    const kit = floorStartKits.find(candidate => candidate.id === id);
+    const kit = getHeroStartKits(heroId).find(candidate => candidate.id === id);
     if (!kit) return;
     try {
-      const startBoard = createFloorStartBoard(kit.id);
+      const startBoard = createFloorStartBoard(kit.id, heroId);
       boardRef.current = startBoard;
       setBoard(startBoard);
     } catch (error) { announce(error instanceof Error ? error.message : String(error)); return; }
@@ -367,18 +367,11 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     setHp(expeditionMaxHpMilli(initialHeroProgress));
     setXpFeedback(undefined);
     setStartKitId(id);
-    if (id === 'hoplite') {
-      boardRef.current = initialFloorBoard;
-      setBoard(initialFloorBoard);
-      changePhase('start-kit');
-      announce('Hoplite selected. Choose an optional floor kit.');
-      return;
-    }
-    const startBoard = createHeroStartBoard(id);
+    const startBoard = id === 'hoplite' ? initialFloorBoard : createHeroStartBoard(id);
     boardRef.current = startBoard;
     setBoard(startBoard);
-    changePhase('explore');
-    announce(`${hero.name} selected. ${hero.starterItems.length} registered starter items are ready.`);
+    changePhase('start-kit');
+    announce(`${hero.name} selected. Choose an optional floor kit.`);
   }
   function choose(cell: Cell,id?: string) {
     const currentPhase = phaseRef.current;
@@ -863,12 +856,13 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
           {exitVisible && progress.cleared.includes('floor-guardian') && <button type="button" className="play-interact" onClick={finishAtExit}>Exit · E</button>}
         </div>
         {contextVisible && <div className={`play-overlay${phase === 'battle' ? ' battle-overlay' : ''}`}>
-          {phase === 'start-kit' && <><small>PREPARE BEFORE THE FORK</small><h2>Choose starting gear</h2><p>The South treasury is winnable from a fresh run with its shield kit, but leaves little margin.</p>
-            <div className="play-start-kits">{floorStartKits.map(kit => {
-              const itemName = kit.item ? floorContent.inventoryRegistry.get(kit.item.definitionId)?.name ?? 'Gear' : 'Bronze Kopis only';
+          {phase === 'start-kit' && <><small>PREPARE BEFORE THE FORK</small><h2>Choose starting gear</h2><p>Take one extra item, or keep your current kit for a tougher start.</p>
+            <div className="play-start-kits">{getHeroStartKits(heroId).map(kit => {
+              const itemName = kit.item ? floorContent.inventoryRegistry.get(kit.item.definitionId)?.name ?? 'Gear' : heroId === 'hoplite' ? 'Bronze Kopis only' : 'Base gear only';
               const itemTier = kit.item ? ` · ${tierLabel(kit.item.tier)}` : '';
+              const art = kit.item && itemBoardArtworkPath(kit.item.definitionId);
               return <button key={kit.id} type="button" data-start-kit={kit.id} onClick={() => chooseStartKit(kit.id)}>
-                <strong>{itemName}{itemTier}</strong><span>{kit.description}</span>
+                <strong className="play-start-kit-title">{art && <img className="play-start-kit-art" src={asset(art)} alt="" draggable={false}/>}<span>{itemName}{itemTier}</span></strong><span>{kit.description}</span>
               </button>;
             })}</div>
           </>}

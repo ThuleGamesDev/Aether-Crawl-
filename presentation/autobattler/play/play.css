@@ -685,3 +685,10 @@
   }
   .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-enemy-reserve-peek>div:first-child>span{display:grid;gap:2px}
 }
+
+.play-start-kit-title{display:flex;align-items:center;gap:4px}
+.play-start-kits button .play-start-kit-title span{font:inherit;color:inherit}
+.play-start-kit-art{width:22px;height:22px;object-fit:contain;image-rendering:pixelated;flex:none}
+@media (max-height:420px){.play-start-kit-art{width:18px;height:18px}}
+
+.play04[data-floor-phase="start-kit"] .play-controls{display:none}
