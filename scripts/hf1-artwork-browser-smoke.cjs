@@ -34,7 +34,7 @@ function writeReport() {
 async function startVite(port, base = '/') {
   const { createServer } = await import(path.join(repositoryRoot, 'node_modules/vite/dist/node/index.js'));
   const server = await createServer({
-    root: repositoryRoot,
+    root: repositoryRoot, mode: 'legacy-fps-qa',
     base,
     server: { host: '127.0.0.1', port, strictPort: true },
   });

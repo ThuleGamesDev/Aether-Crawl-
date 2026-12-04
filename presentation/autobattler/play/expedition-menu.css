@@ -1,0 +1,20 @@
+.expedition-menu{position:relative;isolation:isolate;display:grid;align-items:center;min-height:100vh;min-height:100dvh;background:#140f19;color:#f8eaca;padding:clamp(16px,5vw,96px);box-sizing:border-box;font-family:Georgia,serif}
+.expedition-menu-scene,.expedition-menu::before{position:absolute;inset:0;pointer-events:none}
+.expedition-menu-scene{z-index:-2}
+.expedition-menu-scene img{display:block;width:100%;height:100%;object-fit:cover;object-position:72% 54%}
+.expedition-menu::before{z-index:-1;content:"";background:linear-gradient(90deg,#120e19ed 0%,#120e199e 37%,#120e1914 73%)}
+.expedition-menu-content{width:min(100%,36rem)}
+.expedition-menu-kicker{color:#ebc484;font:700 clamp(.75rem,1.3vw,.9rem)/1.2 system-ui,sans-serif;letter-spacing:.18em;margin:0 0 .65rem}
+.expedition-menu h1{font-size:clamp(2.5rem,6.7vw,6.5rem);line-height:.9;letter-spacing:-.05em;margin:0;text-shadow:0 3px 14px #100914}
+.expedition-menu h1 span{display:block;color:#ffca87}
+.expedition-menu-lead{font-size:clamp(.94rem,1.4vw,1.2rem);line-height:1.35;margin:.9rem 0 1.1rem;max-width:34ch}
+.expedition-menu-actions{display:flex;flex-wrap:wrap;gap:.45rem}
+.expedition-menu-actions button{display:inline-flex;align-items:center;gap:.5rem;min-height:44px;background:#1f1823;border:1px solid #a4774d;border-radius:4px;padding:.3rem .9rem;color:#f8eaca;cursor:pointer;font:700 1rem/1.1 system-ui,sans-serif}
+.expedition-menu-actions .expedition-menu-start{background:#e2af6c;color:#26161a;border-color:#ffdc96}
+.expedition-menu-actions button:hover{border-color:#ffdb9c}
+.expedition-menu-actions button:focus-visible{outline:2px solid #96dae2;outline-offset:3px}
+.expedition-menu-actions img,.expedition-menu-guide img{width:26px;height:26px;object-fit:contain;image-rendering:pixelated}
+.expedition-menu-guide:not([hidden]){display:flex;align-items:flex-start;gap:.55rem;width:min(100%,30rem);margin:.65rem 0 0;padding:.6rem;background:#1a1424ee;border:1px solid #77543f;color:#f8eaca}
+.expedition-menu-guide p{font-size:.875rem;line-height:1.35;margin:0}
+@media (max-width:520px) and (orientation:portrait){.expedition-menu{align-items:end;padding-block-end:max(1.4rem,env(safe-area-inset-bottom))}.expedition-menu-scene img{object-position:81% 51%}.expedition-menu::before{background:linear-gradient(0deg,#120e19 0%,#120e19cc 38%,#120e1930 95%)}}
+@media (orientation:landscape) and (max-height:420px){.expedition-menu{padding-block:.65rem}.expedition-menu h1{font-size:clamp(2.15rem,6.3vw,3.8rem)}.expedition-menu-lead{margin:.5rem 0 .65rem}.expedition-menu-guide:not([hidden]){padding:.35rem;margin-top:.4rem}}

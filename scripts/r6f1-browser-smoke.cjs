@@ -233,7 +233,7 @@ async function verifyLegacyFallback(viewport) {
   fs.mkdirSync(outputDirectory, { recursive: true });
   if (skipForMissingBrowser()) return;
   const { createServer } = await import(path.join(repositoryRoot, 'node_modules/vite/dist/node/index.js'));
-  server = await createServer({ root: repositoryRoot, server: { host: '127.0.0.1', port, strictPort: true } });
+  server = await createServer({ root: repositoryRoot, mode: 'legacy-fps-qa', server: { host: '127.0.0.1', port, strictPort: true } });
   await server.listen();
   browser = await chromium.launch({
     headless: true,

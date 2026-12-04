@@ -72,7 +72,7 @@ async function canvasHash(page) {
   });
 }
 async function enterDemo(page,kit='kopis',choiceScreenshot) {
-  await page.getByRole('button',{name:'Play Autobattler Demo'}).click();
+  await page.getByRole('button',{name:'New Expedition'}).click();
   await page.locator('.play04').waitFor({state:'visible',timeout:10_000});
   await page.getByRole('heading',{name:'The Gatekeeper’s Floor'}).waitFor({state:'visible'});
   await page.locator('.play04[data-floor-phase="hero-select"]').waitFor({state:'visible'});
@@ -741,7 +741,7 @@ async function observeMinotaurCue(page) {
 }
 
 async function minotaurStalemateRun(page) {
-  await page.getByRole('button',{name:'Play Autobattler Demo'}).click();
+  await page.getByRole('button',{name:'New Expedition'}).click();
   await page.locator('.play04[data-floor-phase="hero-select"]').waitFor({state:'visible'});
   // The old menu button can land beneath a different hero's starter-item
   // hover target on the newly rendered selection screen. Move deliberately
@@ -1155,7 +1155,7 @@ async function run() {
   const saveBefore=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(key=>/maze_of_the_minotaur|aether_save|aether_fps|aether_crawl_fps/i.test(key)).sort().map(key=>[key,localStorage.getItem(key)])));
   await southFirstRun(page);
   await page.getByRole('button',{name:'Main menu'}).click();
-  await page.getByRole('button',{name:'Play Autobattler Demo'}).waitFor({state:'visible'});
+  await page.getByRole('button',{name:'New Expedition'}).waitFor({state:'visible'});
   await enterDemo(page,'kopis');
   await page.locator('.play-scene canvas').waitFor({state:'visible'});
   await page.setViewportSize({width:1920,height:1080});
@@ -1188,15 +1188,15 @@ async function run() {
   assert.ok(rootVfx.loaded>0,'At least one themed combat PNG was decoded and rendered.');
   const textureEvidence=await verifyWorldTexturesAndItem(page);
   await page.getByRole('button',{name:'Main menu'}).click();
-  await page.getByRole('button',{name:'Play Autobattler Demo'}).waitFor({state:'visible'});
+  await page.getByRole('button',{name:'New Expedition'}).waitFor({state:'visible'});
   const saveAfter=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(key=>/maze_of_the_minotaur|aether_save|aether_fps|aether_crawl_fps/i.test(key)).sort().map(key=>[key,localStorage.getItem(key)])));
   assert.deepEqual(saveAfter,saveBefore,'The floor run must not write, migrate or clear FPS saves.');
   await checkpointPersistenceRun(page);
   await page.getByRole('button',{name:'Main menu'}).click();
-  await page.getByRole('button',{name:'Play Autobattler Demo'}).waitFor({state:'visible'});
+  await page.getByRole('button',{name:'New Expedition'}).waitFor({state:'visible'});
   await minotaurStalemateRun(page);
   await page.getByRole('button',{name:'Main menu'}).click();
-  await page.getByRole('button',{name:'Play Autobattler Demo'}).waitFor({state:'visible'});
+  await page.getByRole('button',{name:'New Expedition'}).waitFor({state:'visible'});
   await riskThreadRun(page);
   await context.close();
 
