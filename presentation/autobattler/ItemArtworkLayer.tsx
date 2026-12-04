@@ -110,7 +110,7 @@ function ArtworkImage({ item, path, mask, position }: {
       style={imageStyle}
     />}
     {item.combatCue && cueStyle && <div className={`ab-item-cooldown ${item.combatCue.state}`} style={cueStyle}>
-      <span className="ab-item-cooldown-label">{item.combatCue.state === 'resource-wait' ? 'STA WAIT' : item.combatCue.state === 'activation' ? 'ACTIVATED' : `${(item.combatCue.remainingMs / 1000).toFixed(1)}s`}</span>
+      <span className="ab-item-cooldown-label">{item.combatCue.state === 'resource-wait' ? `${item.combatCue.waitingFor === 'mana' ? 'MANA' : 'STA'} WAIT` : item.combatCue.state === 'activation' ? 'ACTIVATED' : `${(item.combatCue.remainingMs / 1000).toFixed(1)}s`}</span>
       {item.combatCue.state !== 'activation' && <span className="ab-item-cooldown-track" aria-hidden="true"><span style={{ width: `${item.combatCue.progress * 100}%` }}/></span>}
     </div>}
   </div>;

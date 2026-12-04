@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { InventoryItemDefinition, ItemInstance, Rotation } from '../../../autobattler/inventory';
-import { content } from '../../../autobattler/run/play01';
+import { floorContent } from '../../../autobattler/run/play04';
 import { makeItemTooltipData } from '../itemTooltipData';
 import { itemBoardArtworkPath } from '../itemArtwork';
 import { asset } from './World';
@@ -73,7 +73,7 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
       window.visualViewport?.removeEventListener('scroll',positionCard);
     };
   },[anchor]);
-  const tier = content.getBattleItem(definition.id)?.tiers.find(entry => entry.tier === instance.tier);
+  const tier = floorContent.getBattleItem(definition.id)?.tiers.find(entry => entry.tier === instance.tier);
   if (!tier) return <aside className="play-item-info" role="status">Item details unavailable</aside>;
   const data = makeItemTooltipData(definition,tier,rotation);
   const art = itemBoardArtworkPath(definition.iconAssetId ?? definition.id);
@@ -82,7 +82,8 @@ export function CompactItemInfo({definition, instance, rotation = 0, onClose, cl
     data.armor && ['Block',data.armor],
     data.healing && ['Healing',data.healing],
     data.cooldown && ['Cooldown',data.cooldown],
-    data.staminaCost && ['Energy',data.staminaCost],
+    data.staminaCost && ['Stamina',data.staminaCost],
+    data.manaCost && ['Mana',data.manaCost],
   ].filter((row): row is [string,string] => row !== undefined && !/^0(?:\.0+)?$/.test(row[1]));
   const effectLines = [...new Set([
     ...data.effects,

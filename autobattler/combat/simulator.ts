@@ -61,8 +61,10 @@ interface RuntimeActor {
   readonly itemById: ReadonlyMap<string, ResolvedBattleItem>;
   hpMilli: number;
   staminaMilli: number;
+  manaMilli?: number;
   armorMilli: number;
   readonly regenRemainder: { value: bigint };
+  readonly manaRegenRemainder: { value: bigint };
   nextRegenerationMs: number;
   readonly statuses: Map<string, RuntimeStatus>;
   readonly modifiers: Map<string, RuntimeModifier>;
@@ -169,6 +171,7 @@ interface ScheduledEventLog {
   readonly item: ResolvedBattleItem;
   readonly dueAtMs: number;
   readonly retry: boolean;
+  readonly resource?: 'stamina' | 'mana';
   readonly parentEventId: string;
 }
 
@@ -327,6 +330,10 @@ class BattleEngine {
               maxHpMilli: actor.snapshot.resolvedStats.maxHpMilli,
               staminaMilli: actor.staminaMilli,
               maxStaminaMilli: actor.snapshot.resolvedStats.maxStaminaMilli,
+              ...(actor.manaMilli !== undefined && {
+                manaMilli: actor.manaMilli,
+                maxManaMilli: actor.snapshot.resolvedStats.maxManaMilli,
+              }),
               armorMilli: actor.armorMilli,
               activationRateBps: actor.snapshot.resolvedStats.activationRateBps,
             },
@@ -362,6 +369,10 @@ class BattleEngine {
               maxHpMilli: actor.snapshot.resolvedStats.maxHpMilli,
               staminaMilli: actor.staminaMilli,
               maxStaminaMilli: actor.snapshot.resolvedStats.maxStaminaMilli,
+              ...(actor.manaMilli !== undefined && {
+                manaMilli: actor.manaMilli,
+                maxManaMilli: actor.snapshot.resolvedStats.maxManaMilli,
+              }),
               armorMilli: actor.armorMilli,
               activationRateBps: actor.snapshot.resolvedStats.activationRateBps,
             },
@@ -468,8 +479,10 @@ class BattleEngine {
       itemById,
       hpMilli: snapshot.resolvedStats.startingHpMilli,
       staminaMilli: snapshot.resolvedStats.startingStaminaMilli,
+      ...(snapshot.resolvedStats.startingManaMilli !== undefined && { manaMilli: snapshot.resolvedStats.startingManaMilli }),
       armorMilli: snapshot.resolvedStats.startingArmorMilli,
       regenRemainder: { value: 0n },
+      manaRegenRemainder: { value: 0n },
       nextRegenerationMs: this.rules.regenerationTickMs,
       statuses: new Map(),
       modifiers: new Map(),
@@ -612,8 +625,10 @@ class BattleEngine {
       const actor = this.actorById.get(timer.actorId)!;
       const timers = this.timers.get(timer.actorId)!;
       timers.delete(timer.item.instanceId);
-      const cost = timer.item.staminaCostMilli;
-      if (actor.staminaMilli < cost) {
+      const resourceType = timer.item.manaCostMilli !== undefined ? 'mana' : 'stamina';
+      const cost = resourceType === 'mana' ? timer.item.manaCostMilli! : timer.item.staminaCostMilli;
+      const available = resourceType === 'mana' ? (actor.manaMilli ?? 0) : actor.staminaMilli;
+      if (available < cost) {
         const retryAtMs = this.safeTimeAdd(this.timeMs, this.rules.regenerationTickMs, itemSource);
         if (retryAtMs === undefined) return;
         timer.dueAtMs = retryAtMs;
@@ -621,24 +636,31 @@ class BattleEngine {
         const failed = this.emit({
           phase: 'activation', type: 'activationRejected', source: itemSource,
           targetCombatantId: timer.actorId, tags: ['regular-activation'],
-          data: { activationKind: 'regular', reason: 'insufficientStamina', requiredMilli: cost, availableMilli: actor.staminaMilli, retryAtMs },
+          data: { activationKind: 'regular', reason: resourceType === 'mana' ? 'insufficientMana' : 'insufficientStamina',
+            ...(resourceType === 'mana' && { resource: 'mana' }),
+            requiredMilli: cost, availableMilli: available, retryAtMs },
         });
         if (failed) {
           const stats = actor.itemStats.get(timer.item.instanceId)!;
           if (!this.incrementStat(stats, 'failedActivationAttempts', 1, itemSource)) return;
-          pendingScheduleLogs.push({ actorId: timer.actorId, item: timer.item, dueAtMs: retryAtMs, retry: true, parentEventId: failed.eventId });
+          pendingScheduleLogs.push({ actorId: timer.actorId, item: timer.item, dueAtMs: retryAtMs, retry: true, resource: resourceType, parentEventId: failed.eventId });
         }
         continue;
       }
-      actor.staminaMilli -= cost;
+      if (resourceType === 'mana') actor.manaMilli = available - cost;
+      else actor.staminaMilli = available - cost;
+      const current = available - cost;
       const resource = this.emit({
         phase: 'activation', type: 'resourceChanged', source: itemSource, targetCombatantId: timer.actorId,
-        data: { resource: 'stamina', reason: 'activationCost', amountMilli: -cost, staminaMilli: actor.staminaMilli },
+        data: { resource: resourceType, reason: 'activationCost', amountMilli: -cost,
+          ...(resourceType === 'mana' ? { manaMilli: current } : { staminaMilli: current }) },
       });
       const activation = this.emit({
         phase: 'activation', type: 'activation', source: itemSource, targetCombatantId: timer.actorId,
         parentEventId: resource?.eventId, tags: ['regular-activation'],
-        data: { activationKind: 'regular', staminaCostMilli: cost, staminaMilli: actor.staminaMilli },
+        data: { activationKind: 'regular', ...(resourceType === 'mana'
+          ? { manaCostMilli: cost, manaMilli: current }
+          : { staminaCostMilli: cost, staminaMilli: current }) },
       });
       if (!activation) return;
       const stats = actor.itemStats.get(timer.item.instanceId)!;
@@ -677,7 +699,7 @@ class BattleEngine {
       this.emit({
         phase: 'scheduler', type: 'itemTimerScheduled', source: this.itemSource(scheduled.actorId, scheduled.item),
         parentEventId: scheduled.parentEventId,
-        data: { dueAtMs: scheduled.dueAtMs, reason: scheduled.retry ? 'stamina-retry' : 'activation' },
+        data: { dueAtMs: scheduled.dueAtMs, reason: scheduled.retry ? `${scheduled.resource ?? 'stamina'}-retry` : 'activation' },
       });
       if (!this.consumeWork(this.itemSource(scheduled.actorId, scheduled.item))) return;
     }
@@ -1209,11 +1231,13 @@ class BattleEngine {
       // request cannot retry within this causal root.
       if (!duplicateTarget) reservedTargets.add(targetKey);
 
-      const staminaBefore = actor.staminaMilli;
-      const insufficientStamina = !duplicateTarget && staminaBefore < request.targetItem.staminaCostMilli;
-      const result = duplicateTarget || insufficientStamina ? 'rejected' : 'accepted';
+      const resourceType = request.targetItem.manaCostMilli !== undefined ? 'mana' : 'stamina';
+      const resourceCost = resourceType === 'mana' ? request.targetItem.manaCostMilli! : request.targetItem.staminaCostMilli;
+      const resourceBefore = resourceType === 'mana' ? (actor.manaMilli ?? 0) : actor.staminaMilli;
+      const insufficientResource = !duplicateTarget && resourceBefore < resourceCost;
+      const result = duplicateTarget || insufficientResource ? 'rejected' : 'accepted';
       const reason = duplicateTarget ? 'targetAlreadyActivatedForRoot' :
-        insufficientStamina ? 'insufficientStamina' : undefined;
+        insufficientResource ? (resourceType === 'mana' ? 'insufficientMana' : 'insufficientStamina') : undefined;
       const requested = this.emit({
         phase: 'reaction', type: 'extraActivationRequested', source,
         targetCombatantId: request.ownerId,
@@ -1223,8 +1247,9 @@ class BattleEngine {
         data: {
           targetItemInstanceId: request.targetItem.instanceId,
           targetDefinitionId: request.targetItem.definitionId,
-          staminaCostMilli: request.targetItem.staminaCostMilli,
-          staminaBeforeMilli: staminaBefore,
+          ...(resourceType === 'mana'
+            ? { resource: 'mana', manaCostMilli: resourceCost, manaBeforeMilli: resourceBefore }
+            : { staminaCostMilli: resourceCost, staminaBeforeMilli: resourceBefore }),
           result,
           ...(reason && { reason }),
         },
@@ -1248,8 +1273,9 @@ class BattleEngine {
           data: {
             activationKind: 'extra',
             reason: 'targetAlreadyActivatedForRoot',
-            requiredMilli: request.targetItem.staminaCostMilli,
-            availableMilli: staminaBefore,
+            requiredMilli: resourceCost,
+            availableMilli: resourceBefore,
+            ...(resourceType === 'mana' && { resource: 'mana' }),
             retry: false,
           },
         });
@@ -1258,7 +1284,7 @@ class BattleEngine {
         continue;
       }
 
-      if (insufficientStamina) {
+      if (insufficientResource) {
         const rejected = this.emit({
           phase: 'reaction', type: 'activationRejected', source: targetSource,
           targetCombatantId: request.ownerId,
@@ -1267,9 +1293,10 @@ class BattleEngine {
           tags: ['extra-activation'],
           data: {
             activationKind: 'extra',
-            reason: 'insufficientStamina',
-            requiredMilli: request.targetItem.staminaCostMilli,
-            availableMilli: staminaBefore,
+            reason: resourceType === 'mana' ? 'insufficientMana' : 'insufficientStamina',
+            requiredMilli: resourceCost,
+            availableMilli: resourceBefore,
+            ...(resourceType === 'mana' && { resource: 'mana' }),
             retry: false,
           },
         });
@@ -1278,15 +1305,17 @@ class BattleEngine {
         continue;
       }
 
-      actor.staminaMilli -= request.targetItem.staminaCostMilli;
+      if (resourceType === 'mana') actor.manaMilli = resourceBefore - resourceCost;
+      else actor.staminaMilli = resourceBefore - resourceCost;
+      const resourceCurrent = resourceBefore - resourceCost;
       const resource = this.emit({
         phase: 'reaction', type: 'resourceChanged', source: targetSource,
         targetCombatantId: request.ownerId, rootEventId: rootId, parentEventId: requested.eventId,
         tags: ['extra-activation'],
         data: {
-          resource: 'stamina', reason: 'extraActivationCost',
-          amountMilli: -request.targetItem.staminaCostMilli,
-          staminaMilli: actor.staminaMilli,
+          resource: resourceType, reason: 'extraActivationCost',
+          amountMilli: -resourceCost,
+          ...(resourceType === 'mana' ? { manaMilli: resourceCurrent } : { staminaMilli: resourceCurrent }),
         },
       });
       const activation = this.emit({
@@ -1296,8 +1325,9 @@ class BattleEngine {
         tags: ['extra-activation'],
         data: {
           activationKind: 'extra',
-          staminaCostMilli: request.targetItem.staminaCostMilli,
-          staminaMilli: actor.staminaMilli,
+          ...(resourceType === 'mana'
+            ? { manaCostMilli: resourceCost, manaMilli: resourceCurrent }
+            : { staminaCostMilli: resourceCost, staminaMilli: resourceCurrent }),
           triggerRequestEventId: requested.eventId,
         },
       });
@@ -1476,6 +1506,34 @@ class BattleEngine {
         targetCombatantId: actor.snapshot.combatantId,
         data: { amountMilli: gain, staminaMilli: actor.staminaMilli, nextAtMs: this.timeMs + this.rules.regenerationTickMs },
       });
+      const manaMax = actor.snapshot.resolvedStats.maxManaMilli;
+      if (actor.manaMilli !== undefined && manaMax !== undefined) {
+        const manaRate = this.rules.manaRegenerationPerSecondMilli ?? 0;
+        let manaGain = 0;
+        if (actor.manaMilli < manaMax) {
+          const numerator = BigInt(manaRate) * BigInt(this.rules.regenerationTickMs) + actor.manaRegenRemainder.value;
+          const whole = numerator / 1_000n;
+          actor.manaRegenRemainder.value = numerator % 1_000n;
+          const wholeNumber = safeNumber(whole);
+          if (wholeNumber === undefined) {
+            this.fail('ARITHMETIC_OVERFLOW', 'Mana regeneration exceeded fixed-point representation.', { combatantId: actor.snapshot.combatantId });
+            return;
+          }
+          manaGain = Math.min(wholeNumber, manaMax - actor.manaMilli);
+          if (manaGain < wholeNumber) actor.manaRegenRemainder.value = 0n;
+          actor.manaMilli += manaGain;
+        } else {
+          actor.manaRegenRemainder.value = 0n;
+        }
+        if (manaGain > 0) {
+          this.emit({
+            phase: 'regeneration', type: 'resourceChanged', source: { combatantId: actor.snapshot.combatantId },
+            targetCombatantId: actor.snapshot.combatantId,
+            data: { resource: 'mana', reason: 'regeneration', amountMilli: manaGain, manaMilli: actor.manaMilli, maxManaMilli: manaMax,
+              nextAtMs: this.timeMs + this.rules.regenerationTickMs },
+          });
+        }
+      }
       const next = this.safeTimeAdd(this.timeMs, this.rules.regenerationTickMs, { combatantId: actor.snapshot.combatantId });
       if (next === undefined) return;
       actor.nextRegenerationMs = next;
@@ -2285,6 +2343,10 @@ class BattleEngine {
       maxHpMilli: actor.snapshot.resolvedStats.maxHpMilli,
       staminaMilli: actor.staminaMilli,
       maxStaminaMilli: actor.snapshot.resolvedStats.maxStaminaMilli,
+      ...(actor.manaMilli !== undefined && actor.snapshot.resolvedStats.maxManaMilli !== undefined && {
+        manaMilli: actor.manaMilli,
+        maxManaMilli: actor.snapshot.resolvedStats.maxManaMilli,
+      }),
       armorMilli: actor.armorMilli,
       activationRateBps: rate,
       statuses,
@@ -2444,6 +2506,10 @@ export function simulateBattle(input: unknown, content: ContentRegistry): Battle
         maxHpMilli: snapshot.resolvedStats.maxHpMilli,
         staminaMilli: snapshot.resolvedStats.startingStaminaMilli,
         maxStaminaMilli: snapshot.resolvedStats.maxStaminaMilli,
+        ...(snapshot.resolvedStats.startingManaMilli !== undefined && snapshot.resolvedStats.maxManaMilli !== undefined && {
+          manaMilli: snapshot.resolvedStats.startingManaMilli,
+          maxManaMilli: snapshot.resolvedStats.maxManaMilli,
+        }),
         armorMilli: snapshot.resolvedStats.startingArmorMilli,
         activationRateBps: snapshot.resolvedStats.activationRateBps,
         statuses: [],

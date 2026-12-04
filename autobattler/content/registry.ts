@@ -313,7 +313,7 @@ function validateRuleset(value: unknown): ValidationResult<BattleRuleset> {
     return validationFailure('INVALID_RULESET', 'Ruleset fields and version are required.');
   }
   const isR2B = value.version === R2B_RULESET_VERSION;
-  const allowedKeys = isR2B ? [...RULESET_KEYS, 'statusDefinitions', 'minotaurIntervention'] : RULESET_KEYS;
+  const allowedKeys = isR2B ? [...RULESET_KEYS, 'statusDefinitions', 'minotaurIntervention', 'maxManaMilli', 'manaRegenerationPerSecondMilli'] : RULESET_KEYS;
   if (!hasOnly(value, allowedKeys)) return validationFailure('INVALID_RULESET', 'Ruleset fields and version are required.');
   const rules = value as unknown as BattleRuleset;
   const positiveKeys: readonly (keyof BattleRuleset)[] = [
@@ -328,6 +328,11 @@ function validateRuleset(value: unknown): ValidationResult<BattleRuleset> {
   }
   if (rules.wrathStartMs > rules.maxBattleDurationMs) {
     return validationFailure('INVALID_RULESET', 'Wrath must begin by the timeout and deterministic budgets must be positive.');
+  }
+  if ((rules.maxManaMilli === undefined) !== (rules.manaRegenerationPerSecondMilli === undefined) ||
+      (rules.maxManaMilli !== undefined && (!isR2B || !positiveInt(rules.maxManaMilli))) ||
+      (rules.manaRegenerationPerSecondMilli !== undefined && (!isR2B || !nonnegativeInt(rules.manaRegenerationPerSecondMilli)))) {
+    return validationFailure('INVALID_RULESET', 'Mana capacity and regeneration must be configured together as positive/nonnegative R2B values.');
   }
   if (isR2B && (rules.maxEventsPerBattle > DEFAULT_BATTLE_RULESET.maxEventsPerBattle ||
       rules.maxReactionsPerRoot > DEFAULT_BATTLE_RULESET.maxReactionsPerRoot ||
@@ -385,6 +390,8 @@ function validateRuleset(value: unknown): ValidationResult<BattleRuleset> {
     maxHpMilli: rules.maxHpMilli,
     maxStaminaMilli: rules.maxStaminaMilli,
     staminaRegenerationPerSecondMilli: rules.staminaRegenerationPerSecondMilli,
+    ...(rules.maxManaMilli !== undefined && { maxManaMilli: rules.maxManaMilli }),
+    ...(rules.manaRegenerationPerSecondMilli !== undefined && { manaRegenerationPerSecondMilli: rules.manaRegenerationPerSecondMilli }),
     regenerationTickMs: rules.regenerationTickMs,
     minCooldownMs: rules.minCooldownMs,
     maxBattleDurationMs: rules.maxBattleDurationMs,
@@ -435,7 +442,7 @@ function validateSynergy(value: unknown): ValidationResult<BattleSynergyRule> {
 function validateTier(
   value: unknown, maxTier: number, allowSynergies: boolean, allowR2B: boolean, sourceDefinition: InventoryItemDefinition,
 ): ValidationResult<BattleItemTier> {
-  if (!isRecord(value) || !hasOnly(value, ['tier', 'cooldownMs', 'initialDelayMs', 'staminaCostMilli', 'passiveBonuses', 'synergies', 'effects']) ||
+  if (!isRecord(value) || !hasOnly(value, ['tier', 'cooldownMs', 'initialDelayMs', 'staminaCostMilli', 'manaCostMilli', 'passiveBonuses', 'synergies', 'effects']) ||
       !positiveInt(value.tier) || value.tier > maxTier || !Array.isArray(value.effects)) {
     return validationFailure('INVALID_BATTLE_ITEM', 'A tier requires a supported tier number and effect list.');
   }
@@ -447,6 +454,12 @@ function validateTier(
   }
   if (value.staminaCostMilli !== undefined && !nonnegativeInt(value.staminaCostMilli)) {
     return validationFailure('INVALID_BATTLE_ITEM', 'Stamina cost must be a nonnegative fixed-point integer.');
+  }
+  if (value.manaCostMilli !== undefined && (!allowR2B || !nonnegativeInt(value.manaCostMilli) || sourceDefinition.kind !== 'spell')) {
+    return validationFailure('INVALID_BATTLE_ITEM', 'Mana cost requires an explicitly classified R2B spell and a nonnegative fixed-point value.');
+  }
+  if ((value.staminaCostMilli ?? 0) > 0 && (value.manaCostMilli ?? 0) > 0) {
+    return validationFailure('INVALID_BATTLE_ITEM', 'An activation may spend Stamina or Mana, never both.');
   }
   let passiveBonuses: Partial<{ activationRateBps: number; startingArmorMilli: number }> | undefined;
   if (value.passiveBonuses !== undefined) {
@@ -486,8 +499,8 @@ function validateTier(
     }
   }
   const isTimed = value.cooldownMs !== undefined;
-  if (!isTimed && (value.initialDelayMs !== undefined || (value.staminaCostMilli ?? 0) !== 0 || effects.length > 0)) {
-    return validationFailure('INVALID_BATTLE_ITEM', 'Passive items have no timer, stamina cost, or triggered effects.');
+  if (!isTimed && (value.initialDelayMs !== undefined || (value.staminaCostMilli ?? 0) !== 0 || (value.manaCostMilli ?? 0) !== 0 || effects.length > 0)) {
+    return validationFailure('INVALID_BATTLE_ITEM', 'Passive items have no timer, resource cost, or triggered effects.');
   }
   if (isTimed && effects.some(effect => effect.trigger === 'onActivate' && effect.action.type === 'modifyStat' && effect.action.durationMs <= 0)) {
     return validationFailure('INVALID_BATTLE_ITEM', 'Timed item modifiers must have positive durations.');
@@ -498,6 +511,7 @@ function validateTier(
     tier: tierNumber,
     ...(isTimed && { cooldownMs: value.cooldownMs as number, initialDelayMs: (value.initialDelayMs as number | undefined) ?? 0 }),
     staminaCostMilli: (value.staminaCostMilli as number | undefined) ?? 0,
+    ...(value.manaCostMilli !== undefined && { manaCostMilli: value.manaCostMilli as number }),
     ...(passiveBonuses && { passiveBonuses }),
     ...(value.synergies !== undefined && { synergies: synergies.sort((left, right) => compareStableIds(left.id, right.id)) }),
     effects: effects.sort((left, right) => compareStableIds(left.id, right.id)),
@@ -569,6 +583,9 @@ export class ContentRegistry {
       const definitionCandidate = typeof sourceId === 'string' ? canonicalInventory.get(sourceId) : undefined;
       const item = validateBattleItem(raw, inventoryRules.maxTier, allowSynergies, isR2B, definitionCandidate);
       if (!item.ok) return item;
+      if (rulesetResult.value.maxManaMilli === undefined && item.value.tiers.some(tier => tier.manaCostMilli !== undefined)) {
+        return validationFailure('INVALID_BATTLE_ITEM', 'Mana-cost items require a ruleset with an explicit Mana pool.');
+      }
       if (!canonicalInventory.has(item.value.definitionId)) {
         return validationFailure('UNKNOWN_DEFINITION', 'Battle item references an unknown inventory definition: ' + item.value.definitionId + '.');
       }

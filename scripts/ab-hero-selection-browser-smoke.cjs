@@ -16,7 +16,7 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 async function ready(){for(let i=0;i<80;i++){if(server.exitCode!==null)throw Error(`This smoke's preview exited before binding port ${port}.`);try{const response=await fetch(`${origin}${base}`);if(response.ok)return;}catch{}await wait(250);}throw Error(`Preview did not start at ${origin}${base}`);}
 async function noScroll(page,label){
-  const g=await page.evaluate(()=>{const root=document.querySelector('.play04');return {viewport:[innerWidth,innerHeight],document:[document.documentElement.scrollWidth,document.documentElement.clientWidth,document.documentElement.scrollHeight,document.documentElement.clientHeight],root:root&&[root.scrollWidth,root.clientWidth,root.scrollHeight,root.clientHeight,root.scrollTop],overflow:[...document.querySelectorAll('.play04 *')].map(el=>({tag:el.tagName,cls:typeof el.className==='string'?el.className:'',text:el.textContent?.trim().slice(0,50),r:el.getBoundingClientRect().toJSON()})).filter(item=>item.r.width&&item.r.height&&(item.r.bottom>innerHeight+1||item.r.right>innerWidth+1)).slice(0,12)};});
+  const g=await page.evaluate(()=>{const root=document.querySelector('.play04');const box=el=>{const r=el.getBoundingClientRect();return{cls:typeof el.className==='string'?el.className:el.tagName,x:r.x,y:r.y,w:r.width,h:r.height,b:r.bottom,scroll:[el.scrollHeight,el.clientHeight]}};const enemy=document.querySelector('.play-enemy');return {viewport:[innerWidth,innerHeight],document:[document.documentElement.scrollWidth,document.documentElement.clientWidth,document.documentElement.scrollHeight,document.documentElement.clientHeight],root:root&&[root.scrollWidth,root.clientWidth,root.scrollHeight,root.clientHeight,root.scrollTop],columns:[...document.querySelectorAll('.play-layout>*')].map(box),enemyChildren:enemy?[...enemy.children].map(box):[],boards:[...document.querySelectorAll('.play-board,.play-scene,.play-controls,.play-overlay,.play-map')].map(box),overflow:[...document.querySelectorAll('.play04 *')].map(el=>({tag:el.tagName,cls:typeof el.className==='string'?el.className:'',text:el.textContent?.trim().slice(0,50),r:el.getBoundingClientRect().toJSON()})).filter(item=>item.r.width&&item.r.height&&(item.r.bottom>innerHeight+1||item.r.right>innerWidth+1)).slice(0,12)};});
   assert.deepEqual(g.document.slice(0,2),[g.document[1],g.document[1]],`${label}: document width ${JSON.stringify(g)}`);
   assert.ok(g.document[2]<=g.document[3]+1,`${label}: document height ${JSON.stringify(g)}`);
   assert.ok(g.root&&g.root[0]<=g.root[1]+1&&g.root[2]<=g.root[3]+1&&g.root[4]===0,`${label}: expedition must fit without scroll ${JSON.stringify(g)}`);
@@ -54,16 +54,18 @@ async function viewportMatrix(browser){
     await page.keyboard.press('Escape');await details.waitFor({state:'hidden'});
     if(width===740&&height===320){
       await tap(page,controls.nth(0),'Hoplite at short landscape');await page.locator('.play04[data-floor-phase="start-kit"]').waitFor();
-      await tap(page,page.locator('[data-start-kit="kopis"]'),'Hoplite base pack at short landscape');await noScroll(page,'740×320 explore');
+      await tap(page,page.locator('[data-start-kit="aspis"]'),'Hoplite weapon and shield at short landscape');await noScroll(page,'740×320 explore');
       await move(page,'forward','→ East · 2,5');await move(page,'forward','→ East · 3,5');
       await inViewportAndHit(page,page.getByRole('button',{name:'North · safer'}),'740×320 first route action');
+      await tap(page,page.getByRole('button',{name:'North · safer'}),'740×320 safe route');
+      await safeFirstFight(page,'hoplite',['bronze_kopis','bronze_aspis'],{atFork:true,routeChosen:true});
     }
     if(width===1366)fs.mkdirSync(evidence,{recursive:true}),await page.screenshot({path:path.join(evidence,'hero-select-1366x768.png')});
     if(width===390){fs.mkdirSync(evidence,{recursive:true});await page.screenshot({path:path.join(evidence,'hero-select-390x844.png')});}
     await context.close();
   }
 }
-async function choose(page,id,expectedItems){
+async function choose(page,id,expectedItems,runItems=expectedItems){
   await noScroll(page,`${id} hero selection`);
   const cards=page.locator('.play-hero-choice');
   assert.equal(await page.locator('.play-hero-choice button[data-hero-choice]').count(),3,'All three starter choices are present.');
@@ -71,40 +73,92 @@ async function choose(page,id,expectedItems){
   assert.equal(portraits.length,3);assert.ok(portraits.every(image=>image.width>0&&image.height>0),`All choice portraits decode: ${JSON.stringify(portraits)}`);
   for(const item of expectedItems)assert.ok(await cards.locator(`[data-start-hero-item="${item}"]`).count(),`${id} preview declares ${item}`);
   await tap(page,page.locator(`.play-hero-choice button[data-hero-choice="${id}"]`),`choose ${id}`);
-  if(id==='hoplite'){
+    if(id==='hoplite'){
     await page.locator('.play04[data-floor-phase="start-kit"]').waitFor({state:'visible'});
-    await tap(page,page.locator('.play-start-kits button[data-start-kit="kopis"]'),'Hoplite balanced floor kit');
+    await tap(page,page.locator('.play-start-kits button[data-start-kit="aspis"]'),'Hoplite weapon and shield floor kit');
   }
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
   assert.equal(await page.locator('.play04').getAttribute('data-hero-id'),id,`${id} remains the run combatant`);
-  const starts={hoplite:{attributes:'10,5,5,10',hp:'64000',stamina:'60000'},stormcaller:{attributes:'5,10,8,7',hp:'61000',stamina:'57000'},pyromancer:{attributes:'4,5,13,8',hp:'62000',stamina:'58000'}}[id];
+  const starts={hoplite:{attributes:'10,5,5,10',hp:'64000',stamina:'60000',mana:'15000'},stormcaller:{attributes:'5,10,8,7',hp:'61000',stamina:'57000',mana:'18000'},pyromancer:{attributes:'4,5,13,8',hp:'62000',stamina:'58000',mana:'23000'}}[id];
   assert.equal(await page.locator('.play04').getAttribute('data-hero-level'),'1',`${id} starts at level one.`);
   assert.equal(await page.locator('.play04').getAttribute('data-hero-xp'),'0',`${id} starts with no carried-over XP.`);
   assert.equal(await page.locator('.play04').getAttribute('data-hero-xp-next'),'40');
   assert.equal(await page.locator('.play04').getAttribute('data-hero-attributes'),starts.attributes,`${id} uses its actual GDD start attributes.`);
   assert.equal(await page.locator('.play04').getAttribute('data-hero-max-hp'),starts.hp,`${id} VIT maps to its real maximum HP.`);
   assert.equal(await page.locator('.play04').getAttribute('data-hero-max-stamina'),starts.stamina,`${id} VIT maps to its real maximum stamina.`);
+  assert.equal(await page.locator('.play04').getAttribute('data-hero-max-mana'),starts.mana,`${id} INT maps to a distinct real maximum Mana pool.`);
   const portrait=page.locator('.play-pack img[data-hero-portrait]');
   assert.equal(await portrait.getAttribute('data-hero-portrait'),id);
   assert.ok((await portrait.getAttribute('src')).endsWith(`/classes/${id}.png`),`${id} portrait is rendered in the run`);
   const packItems=await page.locator('.play-pack .play-board button[data-item-id]').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')));
-  const itemNames={bronze_kopis:'Bronze Kopis',zeus_conduit:"Zeus' Conduit",thunderstone:'Thunderstone',wind_bell:'Wind Bell',ember_wand:'Ember Wand',cinder_charm:'Cinder Charm'};
-  for(const item of expectedItems)assert.ok(packItems.some(label=>label?.startsWith(itemNames[item]??item)),`${id} actual board contains ${itemNames[item]??item}: ${packItems}`);
+  const itemNames={bronze_kopis:'Bronze Kopis',bronze_aspis:'Bronze Aspis',zeus_conduit:"Zeus' Conduit",thunderstone:'Thunderstone',wind_bell:'Wind Bell',ember_wand:'Ember Wand',cinder_charm:'Cinder Charm'};
+  for(const item of runItems)assert.ok(packItems.some(label=>label?.startsWith(itemNames[item]??item)),`${id} actual board contains ${itemNames[item]??item}: ${packItems}`);
   const uniqueNames=[...new Set(packItems.map(label=>label?.split('. ')[0]).filter(Boolean))].sort();
-  assert.deepEqual(uniqueNames,expectedItems.map(item=>itemNames[item]??item).sort(),`${id} start has no gear left over from another hero run.`);
+  assert.deepEqual(uniqueNames,runItems.map(item=>itemNames[item]??item).sort(),`${id} start has no gear left over from another hero run.`);
   await noScroll(page,`${id} loaded pack`);
 }
-async function safeFirstFight(page,id,activationItems){
-  await move(page,'forward','→ East · 2,5');await move(page,'forward','→ East · 3,5');
-  await tap(page,page.getByRole('button',{name:'North · safer'}),'safe route');
+async function safeFirstFight(page,id,activationItems,{atFork=false,routeChosen=false}={}){
+  const packTab=page.getByRole('button',{name:'Pack',exact:true});
+  if(await packTab.isVisible())await tap(page,packTab,`${id} inspect pack costs`);
+  const itemLabels=[...new Set(await page.locator('.play-pack .play-board button[data-item-id]').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')||'')))];
+  if(id==='hoplite'){
+    assert.ok(itemLabels.some(label=>/Bronze Kopis.*Stamina 2/.test(label)),`The Hoplite weapon has its actual Stamina cost: ${itemLabels}`);
+    assert.ok(itemLabels.some(label=>/Bronze Aspis.*Stamina 4/.test(label)),`The active Hoplite shield has its actual Stamina cost: ${itemLabels}`);
+  }
+  if(id==='stormcaller')assert.ok(itemLabels.some(label=>/Thunderstone.*Stamina 3/.test(label)),`The storm weapon remains a Stamina action: ${itemLabels}`);
+  if(id==='pyromancer')assert.ok(itemLabels.some(label=>/Ember Wand.*Mana 5/.test(label)),`The registered Ember Wand is a Mana action: ${itemLabels}`);
+  if(await packTab.isVisible()){
+    await tap(page,page.getByRole('button',{name:'World',exact:true}),`${id} return to world`);
+    await noScroll(page,`${id} return to battle exploration`);
+  }
+  if(!atFork){await move(page,'forward','→ East · 2,5');await move(page,'forward','→ East · 3,5');}
+  if(!routeChosen)await tap(page,page.getByRole('button',{name:'North · safer'}),'safe route');
   await move(page,'turn-left','↑ North · 3,5');await move(page,'forward','↑ North · 3,4');await move(page,'forward','↑ North · 3,3');
   await move(page,'turn-right','→ East · 3,3');await move(page,'forward','→ East · 4,3');
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),'north-raider','The first visible enemy is the safe-route Raider.');
+  if(page.viewportSize().width>1000){
+    const map=page.locator('.play-enemy .play-map');const mapBox=await map.boundingBox();
+    assert.ok(await map.isVisible()&&mapBox&&mapBox.y>=0&&mapBox.y+mapBox.height<=page.viewportSize().height+1,`The current desktop minimap is visible without scrolling: ${JSON.stringify(mapBox)}`);
+  }
+  await page.evaluate(()=>{
+    window.__abResourceSamples=[];
+    const sample=()=>{
+      const run=document.querySelector('.play04[data-floor-phase="battle"]');if(!run)return;
+      const rows=[...document.querySelectorAll('.play-combat-resources')].map(row=>({id:row.getAttribute('data-combatant-id'),resources:[...row.querySelectorAll('[data-resource]')].map(item=>({type:item.getAttribute('data-resource'),current:Number(item.getAttribute('data-current')),max:Number(item.getAttribute('data-max'))}))}));
+      window.__abResourceSamples.push({phase:run.dataset.floorPhase,combatTime:Number(run.dataset.combatTime),rows,scroll:[document.documentElement.scrollHeight,document.documentElement.clientHeight,run.scrollHeight,run.clientHeight]});
+    };
+    window.__abResourceObserver=new MutationObserver(sample);window.__abResourceObserver.observe(document.body,{subtree:true,childList:true,attributes:true});
+    window.__abResourceTimer=window.setInterval(sample,15);sample();
+  });
   const fight=page.getByRole('button',{name:'Fight',exact:true});await tap(page,fight,'Fight');
   await page.locator('.play04[data-floor-phase="battle"]').waitFor({state:'visible'});
   await page.waitForFunction(({id,activationItems})=>{const run=document.querySelector('.play04');return run?.dataset.heroId===id&&activationItems.includes(run.dataset.heroActivation||'');},{id,activationItems},{timeout:8_000});
+  const spentResource=id==='pyromancer'?'mana':'stamina';
+  await page.waitForFunction(({id,type})=>{const row=document.querySelector(`.play-combat-resources[data-combatant-id="${id}"] [data-resource="${type}"]`);return row&&Number(row.getAttribute('data-current'))<Number(row.getAttribute('data-max'));},{id,type:spentResource},{timeout:8_000});
+  fs.mkdirSync(evidence,{recursive:true});
+  await page.screenshot({path:path.join(evidence,`${id}-battle-resources-${page.viewportSize().width}x${page.viewportSize().height}.png`)});
   await noScroll(page,`${id} first battle`);
+  const activeResources=page.locator(`.play-combat-resources[data-combatant-id="${id}"]`);
+  const enemyResources=page.locator('.play-combat-resources[data-combatant-id="north-raider"]');
+  assert.ok(await activeResources.isVisible(),`${id} has a visible own live-resource row in battle.`);
+  assert.ok(await enemyResources.isVisible(),'The actual current opponent has a visible live-resource row.');
+  for(const row of [activeResources,enemyResources]){
+    assert.equal(await row.locator('[data-resource="stamina"]').count(),1,'Stamina is a separate visible meter.');
+    assert.equal(await row.locator('[data-resource="mana"]').count(),1,'Mana is a separate visible meter.');
+    const bounds=await row.boundingBox();
+    assert.ok(bounds&&bounds.y>=0&&bounds.y+bounds.height<=page.viewportSize().height+1,`The actual ${await row.getAttribute('data-combatant-id')} resource values are fully in the viewport: ${JSON.stringify(bounds)}`);
+  }
+  const camera=await page.locator('.play-scene canvas').evaluate(canvas=>({rendered:canvas.getBoundingClientRect().width/canvas.getBoundingClientRect().height,intrinsic:canvas.width/canvas.height}));
+  assert.ok(Math.abs(camera.rendered-camera.intrinsic)<.03,`The compact battle canvas retains its source camera aspect ratio: ${JSON.stringify(camera)}`);
   await page.locator('.play04[data-floor-phase="loot"]').waitFor({state:'visible',timeout:25_000});
+  const resourceSamples=await page.evaluate(()=>{window.clearInterval(window.__abResourceTimer);window.__abResourceObserver?.disconnect();return window.__abResourceSamples;});
+  assert.ok(resourceSamples.length>0,`${id} resource HUD was sampled during real combat.`);
+  assert.ok(resourceSamples.every(sample=>sample.scroll[0]<=sample.scroll[1]+1&&sample.scroll[2]<=sample.scroll[3]+1),`${id} resource HUD never caused page/expedition scroll during the battle.`);
+  const samplesForHero=resourceSamples.flatMap(sample=>sample.rows.filter(row=>row.id===id).map(row=>({time:sample.combatTime,resources:row.resources})));
+  const startedStamina=samplesForHero.some(sample=>sample.resources.find(resource=>resource.type==='stamina')?.current===sample.resources.find(resource=>resource.type==='stamina')?.max);
+  assert.ok(startedStamina,`${id} starts a battle with the recorded starting Stamina value visible.`);
+  if(id==='hoplite')assert.ok(samplesForHero.some(sample=>{const r=sample.resources.find(resource=>resource.type==='stamina');return r&&r.current<r.max;}),'Hoplite weapon/shield activation visibly spends Stamina during the fight.');
+  if(id==='pyromancer')assert.ok(samplesForHero.some(sample=>{const r=sample.resources.find(resource=>resource.type==='mana');return r&&r.current<r.max;}),'Pyromancer Ember Wand activation visibly spends Mana during the fight.');
   const run=page.locator('.play04');
   assert.equal(await run.getAttribute('data-hero-id'),id);
   assert.ok((await run.getAttribute('data-cleared')).includes('north-raider'),`${id} must win the safe first fight`);
@@ -118,21 +172,26 @@ async function safeFirstFight(page,id,activationItems){
   assert.equal(await run.getAttribute('data-hero-attributes'),startAttributes.map(value=>value+1).join(','),`${id} gains one of every attribute on level-up.`);
   const hp={hoplite:'65000',stormcaller:'62000',pyromancer:'63000'}[id];
   const stamina={hoplite:'61000',stormcaller:'58000',pyromancer:'59000'}[id];
+  const mana={hoplite:'16000',stormcaller:'19000',pyromancer:'24000'}[id];
   assert.equal(await run.getAttribute('data-hero-max-hp'),hp,`${id} level-up VIT increases the next combat's maximum HP.`);
   assert.equal(await run.getAttribute('data-hero-max-stamina'),stamina,`${id} level-up VIT increases maximum stamina.`);
+  assert.equal(await run.getAttribute('data-hero-max-mana'),mana,`${id} level-up INT increases maximum Mana.`);
   assert.equal(await run.getAttribute('data-hero-current-hp'),hp,`${id} victory restores actual, attribute-derived maximum HP.`);
   const stats=page.locator('.play-hero-stats');
-  await stats.tap();
-  assert.ok(await stats.evaluate(button=>button.classList.contains('details-open')),'Touch opens the compact attribute explanation without committing a game action.');
-  const statDetails=await stats.evaluate(button=>{const pseudo=getComputedStyle(button,'::after');return {label:button.getAttribute('aria-label'),content:pseudo.content,position:pseudo.position,top:pseudo.top,maxHeight:pseudo.maxHeight,overflow:pseudo.overflow}});
+  if(await page.evaluate(()=>navigator.maxTouchPoints>0)){
+    await tap(page,stats,`${id} compact hero stat details`);
+    assert.ok(await stats.evaluate(button=>button.classList.contains('details-open')),'Touch opens the compact attribute explanation without committing a game action.');
+  }else{await stats.focus();await page.keyboard.press('Enter');assert.ok(await stats.evaluate(button=>button.classList.contains('details-open')),'Keyboard activation opens the effective attribute details.');}
+  const statDetails=await stats.evaluate(button=>{const pseudo=getComputedStyle(button,'::after');return {label:button.getAttribute('aria-label'),className:button.className,parent:button.closest('.play04')?.className,matches:button.matches('.play04 button.play-hero-stats.details-open'),content:pseudo.content,position:pseudo.position,top:pseudo.top,maxHeight:pseudo.maxHeight,overflow:pseudo.overflow}});
   assert.match(statDetails.label||'',/STR \d+[\s\S]*direct physical item damage/);
   assert.match(statDetails.label||'',/DEX \d+[\s\S]*not in this simulator yet/);
-  assert.match(statDetails.label||'',/INT \d+[\s\S]*direct magic item damage/);
-  assert.match(statDetails.label||'',/VIT \d+[\s\S]*max HP \/ [\s\S]*max energy/);
-  assert.notEqual(statDetails.content,'none','Touch-visible tooltip explains effective bonuses.');
+  assert.match(statDetails.label||'',/INT \d+[\s\S]*direct magic item damage \/ [\s\S]*max Mana/);
+  assert.match(statDetails.label||'',/VIT \d+[\s\S]*max HP \/ [\s\S]*max Stamina/);
+  assert.notEqual(statDetails.content,'none',`The accessible attribute tooltip explains effective bonuses: ${JSON.stringify(statDetails)}.`);
   assert.equal(statDetails.position,'fixed','Attribute detail tooltip is positioned against the viewport, not clipped above a compact panel.');
   assert.ok(parseFloat(statDetails.top)>=0&&statDetails.maxHeight!=='none'&&statDetails.overflow==='auto',`Compact attribute details must fit within the viewport: ${JSON.stringify(statDetails)}.`);
-  await stats.tap();
+  if(await page.evaluate(()=>navigator.maxTouchPoints>0))await tap(page,stats,`${id} close hero stat details`);
+  else await page.keyboard.press('Escape');
   await noScroll(page,`${id} first-fight loot`);
 }
 
@@ -145,7 +204,7 @@ async function safeFirstFight(page,id,activationItems){
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   page.on('console',message=>{if(message.type()==='error')console.error('BROWSER_CONSOLE',message.text())});page.on('requestfailed',request=>console.error('BROWSER_REQUEST',request.url(),request.failure()?.errorText));
   const heroes=[
-    {id:'hoplite',items:['bronze_kopis'],activationItems:['bronze_kopis']},
+    {id:'hoplite',items:['bronze_kopis'],runItems:['bronze_kopis','bronze_aspis'],activationItems:['bronze_kopis','bronze_aspis']},
     {id:'stormcaller',items:['zeus_conduit','thunderstone','bronze_kopis'],activationItems:['zeus_conduit','thunderstone','bronze_kopis']},
     {id:'pyromancer',items:['ember_wand','cinder_charm'],activationItems:['ember_wand','cinder_charm']},
   ];
@@ -153,7 +212,7 @@ async function safeFirstFight(page,id,activationItems){
     const hero=heroes[index];
     await enter(page);
     if(index===0){fs.mkdirSync(evidence,{recursive:true});await page.screenshot({path:path.join(evidence,'hero-select-740x360.png')});}
-    await choose(page,hero.id,hero.items);
+    await choose(page,hero.id,hero.items,hero.runItems||hero.items);
     await safeFirstFight(page,hero.id,hero.activationItems);
     await page.screenshot({path:path.join(evidence,`${hero.id}-first-loot-740x360.png`)});
     if(index<heroes.length-1){
@@ -161,6 +220,12 @@ async function safeFirstFight(page,id,activationItems){
       await page.getByRole('button',{name:'Play Autobattler Demo'}).waitFor({state:'visible'});
     }
   }
+  const desktop=await browser.newContext({viewport:{width:1366,height:768},deviceScaleFactor:1});
+  const desktopPage=await desktop.newPage();
+  await enter(desktopPage);await choose(desktopPage,'pyromancer',['ember_wand','cinder_charm']);
+  await safeFirstFight(desktopPage,'pyromancer',['ember_wand','cinder_charm']);
+  await desktopPage.screenshot({path:path.join(evidence,'pyromancer-first-loot-1366x768.png')});
+  await desktop.close();
   assert.deepEqual(errors,[],'No runtime errors while selecting and playing the three class builds.');
   await browser.close();server.kill('SIGTERM');
   console.log(JSON.stringify({entry:`Main menu → Play Autobattler Demo`,base,viewports:['740×320 touch','740×360 touch','390×844 touch portrait','1366×768 desktop'],heroes:heroes.map(hero=>hero.id),firstEncounter:'North Raider victory and loot',evidence,result:'passed'},null,2));

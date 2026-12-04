@@ -18,6 +18,7 @@ export interface ItemTooltipData {
   readonly cooldown?: string;
   readonly initialDelay?: string;
   readonly staminaCost?: string;
+  readonly manaCost?: string;
   readonly armor?: string;
   readonly healing?: string;
   readonly effects: readonly string[];
@@ -203,6 +204,7 @@ export function makeItemTooltipData(
     ...(tier.cooldownMs !== undefined && { cooldown: seconds(tier.cooldownMs) }),
     ...(tier.initialDelayMs !== undefined && { initialDelay: seconds(tier.initialDelayMs) }),
     ...(tier.staminaCostMilli !== undefined && { staminaCost: formatMilli(tier.staminaCostMilli) }),
+    ...(tier.manaCostMilli !== undefined && { manaCost: formatMilli(tier.manaCostMilli) }),
     ...(armor !== undefined && { armor: formatMilli(armor) }),
     ...(healing !== undefined && { healing: formatMilli(healing) }),
     effects: tier.effects.map(effect => describeAction(effect, resolution?.statusDefinitions)),
