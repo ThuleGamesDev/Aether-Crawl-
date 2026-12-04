@@ -60,10 +60,14 @@ async function testPhone(width,height,name) {
     const reads=await page.evaluate(()=>[...document.querySelectorAll('.play-pack,.play-center,.play-enemy')].map(el=>el.getBoundingClientRect().x));
     assert.ok(reads[0]<reads[1]&&reads[1]<reads[2],`${name}: both combat inventories flank the scene`);
     for(const view of ['Pack','Enemy build','Enemy & map','World']) { const tab=page.getByRole('button',{name:view,exact:true});const hit=await tab.evaluate(e=>{const r=e.getBoundingClientRect();return r.height>=44&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))});assert.ok(hit,`${view}: battle tab is reachable`);await tab.tap(); if(view==='Enemy & map') await page.locator('.play-map').waitFor({state:'visible'}); else if(view==='Pack'||view==='Enemy build'){const board=page.locator(view==='Pack'?'.play-pack .play-board':'.play-enemy .play-board');await board.waitFor({state:'visible'});const rect=await board.boundingBox();assert.ok(rect&&rect.width>=180&&rect.y+rect.height<=height,`${view} readable: ${JSON.stringify(rect)}`);} else {await page.locator('.play-pack .play-board').waitFor({state:'visible'});await page.locator('.play-enemy .play-board').waitFor({state:'visible'});} const state=await page.locator('.play04').evaluate(e=>({top:e.scrollTop,height:e.scrollHeight,client:e.clientHeight}));assert.equal(state.top,0);assert.ok(state.height<=state.client+1,`${view}: no overflow ${JSON.stringify(state)} ${JSON.stringify(await page.evaluate(()=>({phase:document.querySelector('.play04').dataset.floorPhase,boxes:[...document.querySelectorAll('.play04 *')].map(e=>({selector:e.tagName+'.'+(typeof e.className==='string'?e.className.replaceAll(' ','.'):''),rect:e.getBoundingClientRect().toJSON()})).filter(x=>x.rect.width>0&&x.rect.bottom>innerHeight).sort((a,b)=>b.rect.bottom-a.rect.bottom).slice(0,8)})))}`); }
+    await page.getByRole('button',{name:'Enemy build',exact:true}).tap();
+    const battleTime=Number(await page.locator('.play04').getAttribute('data-combat-time'));
+    await page.waitForFunction(t=>Number(document.querySelector('.play04')?.dataset.combatTime)>t,battleTime,{timeout:3000});
     await screenshot(page,`${name}-battle.png`);
   }
   await page.locator('.play04[data-floor-phase="loot"]').waitFor({timeout:20000});
   assert.equal(await page.locator('.play-scene .play-overlay').count(),0,`${name}: loot does not cover the scene with an overlay`);
+  assert.equal(await page.locator('.play-layout').getAttribute('data-compact-view'),'world','Battle settlement resets the exclusive view');
   const tray=page.locator('.play-loot-tray');
   assert.ok(await tray.isVisible(),`${name}: loot tray is accessible`);
   const choice=tray.locator('[data-loot-option="north-raider-reserve-1"]');

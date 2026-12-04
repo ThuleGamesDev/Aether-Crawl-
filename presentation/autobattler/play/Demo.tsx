@@ -127,6 +127,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     setProgress(nextProgress);
   }
   function changePhase(nextPhase: Phase) {
+    if (phaseRef.current !== nextPhase) setCompactView('world');
     phaseRef.current = nextPhase;
     setPhase(nextPhase);
   }
