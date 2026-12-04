@@ -302,3 +302,167 @@
   .play04 .play-loot-tray .play-loot-options .play-loot-peek>button:first-child>img{width:34px;height:42px}
   .play04 .play-loot-tray .play-loot-options .play-item-info-trigger{display:inline-grid;grid-template-columns:none;min-width:44px;min-height:44px}
 }
+
+/* Compact views keep navigation, inventory and map explicitly selectable. */
+.play-compact-nav{display:none}
+@media (max-width:520px){
+  .play04 .play-compact-nav{display:flex;gap:4px}
+  .play04 .play-compact-nav button{flex:1;min-height:44px}
+  .play04 .play-layout[data-compact-view="world"]>.play-pack,.play04 .play-layout[data-compact-view="world"]>.play-enemy,
+  .play04 .play-layout[data-compact-view="pack"]>.play-center,.play04 .play-layout[data-compact-view="pack"]>.play-enemy,
+  .play04 .play-layout[data-compact-view="enemy"]>.play-center,.play04 .play-layout[data-compact-view="enemy"]>.play-pack{display:none}
+}
+
+/* Loot decision: show the pack beside the decision on short screens. */
+@media (max-width:520px), (orientation:landscape) and (max-height:520px){
+  .play04[data-floor-phase="loot"]{box-sizing:border-box;height:100dvh;padding:4px}
+  .play04[data-floor-phase="loot"] .play04-header{padding:0;min-height:44px}
+  .play04[data-floor-phase="loot"] .play04-header h1{font-size:16px;margin:0}
+  .play04[data-floor-phase="loot"] .play04-header small,.play04[data-floor-phase="loot"] .play04-header p,.play04[data-floor-phase="loot"] .play-compact-nav{display:none}
+  .play04[data-floor-phase="loot"] .play-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px;padding:0}
+  .play04[data-floor-phase="loot"] .play-layout>.play-center{display:contents}
+  .play04[data-floor-phase="loot"] .play-layout>.play-pack{display:block;grid-column:1;grid-row:1;padding:4px;order:initial}
+  .play04[data-floor-phase="loot"] .play-layout>.play-enemy,.play04[data-floor-phase="loot"] .play-scene,.play04[data-floor-phase="loot"] .play-controls,.play04[data-floor-phase="loot"] .play-status{display:none}
+  .play04[data-floor-phase="loot"] .play-loot-tray{grid-column:2;grid-row:1;margin:0;padding:4px}
+  .play04[data-floor-phase="loot"] .play-pack .play-board{width:min(100%,calc((100dvh - 140px)*1.2));max-width:none}
+  .play04[data-floor-phase="loot"] .play-pack .play-portrait,.play04[data-floor-phase="loot"] .play-pack hr,.play04[data-floor-phase="loot"] .play-pack-hint{display:none}
+  .play04[data-floor-phase="loot"] .play-pack h2,.play04[data-floor-phase="loot"] .play-pack h3{font-size:14px;margin:0}
+  .play04[data-floor-phase="loot"] .play-loot-options{grid-template-columns:1fr;max-height:none;overflow:visible}
+  .play04[data-floor-phase="loot"] .play-loot-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}
+  .play04[data-floor-phase="loot"] .play-loot-actions button{min-height:44px;margin:0;padding:3px;font-size:11px}
+  .play04[data-floor-phase="loot"] .play-loot-place-row{gap:2px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .play04[data-floor-phase="loot"] .play-layout{padding-bottom:0}
+  .play04[data-floor-phase="loot"] .play-pack .play-hero-stats{min-height:36px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .play04[data-floor-phase="loot"] .play-loot-tray-heading{margin-bottom:0}
+  .play04[data-floor-phase="loot"] .play-loot-place-row{gap:0}
+  .play04[data-floor-phase="loot"] .play-loot-selected-peek>.play-item-info-trigger{margin-top:0}
+}
+
+/* Short landscape screens use the same explicit views as portrait. */
+@media (orientation:landscape) and (max-height:520px) and (max-width:1000px){
+  .play04:not([data-floor-phase="loot"]){box-sizing:border-box;height:100dvh;padding:4px}
+  .play04:not([data-floor-phase="loot"]) .play-compact-nav{display:flex;gap:4px}
+  .play04 .play-compact-nav button{flex:1;min-height:44px}
+  .play04:not([data-floor-phase="loot"]) .play-layout{display:block;padding:0}
+  .play04 .play-layout[data-compact-view="world"]>.play-pack,.play04 .play-layout[data-compact-view="world"]>.play-enemy,
+  .play04 .play-layout[data-compact-view="pack"]>.play-center,.play04 .play-layout[data-compact-view="pack"]>.play-enemy,
+  .play04 .play-layout[data-compact-view="enemy"]>.play-center,.play04 .play-layout[data-compact-view="enemy"]>.play-pack{display:none}
+  .play04:not([data-floor-phase="loot"]) .play-scene canvas{max-height:30dvh}
+  .play04:not([data-floor-phase="loot"]) .play-controls{margin:2px 0}
+  .play04:not([data-floor-phase="loot"]) .play-overlay{margin:2px 0;padding:3px}
+  .play04:not([data-floor-phase="loot"]) .play-overlay p,.play04:not([data-floor-phase="loot"]) .play-overlay small{display:none}
+}
+@media (min-width:1001px) and (max-height:800px){
+  .play04[data-floor-phase="start-kit"] .play-scene canvas{max-height:34dvh;object-fit:contain}
+}
+
+/* Combat keeps both actual inventories alongside the world in wide landscape. */
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+  .play04[data-floor-phase="battle"] .play-compact-nav{display:none}
+  .play04[data-floor-phase="battle"] .play-layout{display:grid;grid-template-columns:minmax(0,27fr) minmax(0,46fr) minmax(0,27fr);gap:4px}
+  .play04[data-floor-phase="battle"] .play-layout>.play-pack,.play04[data-floor-phase="battle"] .play-layout>.play-center,.play04[data-floor-phase="battle"] .play-layout>.play-enemy{display:block;grid-row:1;padding:3px;min-width:0}
+  .play04[data-floor-phase="battle"] .play-pack{grid-column:1}.play04[data-floor-phase="battle"] .play-center{grid-column:2}.play04[data-floor-phase="battle"] .play-enemy{grid-column:3}
+  .play04[data-floor-phase="battle"] .play-portrait,.play04[data-floor-phase="battle"] .play-pack hr,.play04[data-floor-phase="battle"] .play-lock{display:none}
+  .play04[data-floor-phase="battle"] .play-pack h2,.play04[data-floor-phase="battle"] .play-pack h3,.play04[data-floor-phase="battle"] .play-enemy h2,.play04[data-floor-phase="battle"] .play-enemy h3{font-size:12px;margin:0}
+  .play04[data-floor-phase="battle"] .play-scene canvas{max-height:36dvh}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="battle"] .play-compact-nav{display:flex}
+ .play04[data-floor-phase="battle"] .play-compact-nav button{min-height:44px}
+ .play04[data-floor-phase="battle"] .play-enemy-reserve,.play04[data-floor-phase="battle"] .play-map,.play04[data-floor-phase="battle"] .play-map-legend,.play04[data-floor-phase="battle"] .play-route-note{display:none}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-enemy-reserve,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-map,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-map-legend{display:block}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-enemy .play-board{display:none}
+ .play04[data-floor-phase="loot"] .play-layout[data-compact-view]>.play-pack{display:block}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="battle"] .play-enemy>hr,.play04[data-floor-phase="battle"] .play-enemy>h3{display:none}
+ .play04[data-floor-phase="battle"] .play-enemy .play-board{width:min(100%,calc((100dvh - 245px)*1.2))}
+}
+@media (orientation:landscape) and (max-height:520px) and (max-width:1000px){
+ .play04:is([data-floor-phase="shop"],[data-floor-phase="battle-problem"],[data-floor-phase="gameover"],[data-floor-phase="complete"]) .play-scene canvas{max-height:20dvh}
+ .play04:is([data-floor-phase="shop"],[data-floor-phase="battle-problem"],[data-floor-phase="gameover"],[data-floor-phase="complete"]) .play-overlay button{min-height:44px}
+}
+
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="battle"] .play04-header{min-height:32px;padding-bottom:0}
+ .play04[data-floor-phase="battle"] .play04-header h1{font-size:15px;margin:0}
+ .play04[data-floor-phase="battle"] .play04-header small{display:none}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"]{display:block}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"]>.play-pack,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"]>.play-center{display:none}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-enemy .play-map{display:grid;max-height:calc(100dvh - 130px);width:auto;max-width:280px}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-enemy-reserve,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-map-legend{display:none}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-map{width:min(100%,160px)}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-map-legend,.play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-route-note{display:none}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-enemy .play-map{width:160px;max-width:100%}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy"] .play-opponent{display:none}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="battle"] .play-pack .play-board,.play04[data-floor-phase="battle"] .play-enemy .play-board{width:min(100%,calc((100dvh - 290px)*1.2))}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"]>.play-pack{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,2fr);grid-auto-rows:min-content;column-gap:8px;align-content:start}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-board-wrap{grid-column:2;grid-row:1 / span 8;justify-self:start}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-board{width:min(100%,calc((100dvh - 170px)*1.2));max-width:none}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-pack hr{display:none}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-pack h2,.play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-pack h3{display:block;margin:0;font-size:14px}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-portrait{width:32px;height:32px}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"]>.play-enemy{display:grid;grid-template-columns:minmax(0,1fr) minmax(160px,1fr);gap:4px;align-content:start}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-map{grid-column:2;grid-row:1 / span 5;width:min(100%,160px)}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-map-legend,.play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-route-note{display:block;font-size:10px;margin:0}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-board-wrap{width:min(100%,calc((100dvh - 170px)*1.2))}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-board{width:100%}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-enemy{padding:3px;gap:0}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-enemy>hr{display:none}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-enemy>h3{margin:0;font-size:12px}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-opponent-hint{margin:0}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-map{grid-row:1 / span 4}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="world"] .play-board-touch-info-list{display:none}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="world"] .play-pack .play-board,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="world"] .play-enemy .play-board{width:min(100%,calc((100dvh - 230px)*1.2))}
+ .play04[data-floor-phase="battle"] .play-layout:is([data-compact-view="pack"],[data-compact-view="enemy-build"]){display:block}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="pack"]>.play-center,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="pack"]>.play-enemy,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"]>.play-pack,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"]>.play-center{display:none}
+ .play04[data-floor-phase="battle"] .play-layout:is([data-compact-view="pack"],[data-compact-view="enemy-build"]) .play-board{width:min(220px,calc((100dvh - 160px)*1.2))}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-enemy-reserve{display:block}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="battle"] .play-layout:is([data-compact-view="pack"],[data-compact-view="enemy-build"]) .play-board-wrap{display:grid;grid-template-columns:minmax(0,220px) 1fr;gap:8px;align-items:start}
+ .play04[data-floor-phase="battle"] .play-layout:is([data-compact-view="pack"],[data-compact-view="enemy-build"]) .play-board-touch-info-list{margin:0}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-opponent{display:grid;grid-template-columns:220px 1fr;grid-auto-rows:min-content;column-gap:8px}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-board-wrap{grid-column:1;grid-row:1 / span 5}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-board-wrap{grid-column:1 / -1;grid-row:auto}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-board-wrap{grid-column:1 / -1;grid-row:1;grid-template-columns:minmax(0,220px) 1fr}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-opponent>small,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-opponent>h2,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-opponent>strong,.play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-opponent>h3{grid-column:2}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-opponent{position:relative}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-enemy-reserve{position:absolute;top:0;right:0;width:180px;margin:0;padding:4px}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-enemy-reserve img{width:28px;height:38px;object-fit:contain}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-opponent>small{position:absolute;left:235px;top:0}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-opponent>h2{position:absolute;left:235px;top:18px}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-opponent>strong{position:absolute;left:235px;top:36px}
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="enemy-build"] .play-opponent>h3{position:absolute;left:235px;top:55px}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="battle"] .play-layout[data-compact-view="pack"] .play-hero-stats{min-height:36px;padding:2px}
+}

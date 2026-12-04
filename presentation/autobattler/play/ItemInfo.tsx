@@ -114,12 +114,14 @@ export function ItemInfoPeek({definition, instance, rotation = 0, children, clas
   const returnFocusRef=useRef<HTMLElement|null>(null);
   const pointerFocusRef=useRef(false);
   const suppressNextFocusRef=useRef(false);
+  const suppressHoverRef=useRef(false);
   const show = (returnTarget?:HTMLElement) => {
     if(returnTarget)returnFocusRef.current=returnTarget;
     window.dispatchEvent(new CustomEvent('motm:item-info-open',{detail:id}));
     setOpen(true);
   };
   const dismiss = (restoreFocus=false) => {
+    if (restoreFocus) suppressHoverRef.current=true;
     setOpen(false);
     if(restoreFocus){
       const target=returnFocusRef.current??triggerRef.current;
@@ -144,8 +146,8 @@ export function ItemInfoPeek({definition, instance, rotation = 0, children, clas
   return <div ref={wrapperRef} className={`play-item-peek${className ? ` ${className}` : ''}`} data-item-peek={id}
     onPointerDown={event=>{const target=event.target instanceof Element?event.target:undefined;if(target?.closest('.play-item-info'))return;pointerFocusRef.current=true;window.setTimeout(()=>{pointerFocusRef.current=false;},120);if(event.pointerType==='mouse')returnFocusRef.current=document.activeElement instanceof HTMLElement?document.activeElement:null;}}
     onPointerUp={event=>{const target=event.target instanceof Element?event.target:undefined;if(target?.closest('.play-item-info'))return;window.setTimeout(()=>{pointerFocusRef.current=false;},0);}}
-    onPointerEnter={event=>{if(event.pointerType === 'mouse')show();}}
-    onPointerLeave={event=>{if(event.pointerType !== 'mouse')return;const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(target?.closest('.play-item-info'))return;setOpen(false);}}
+    onPointerEnter={event=>{if(event.pointerType === 'mouse' && !suppressHoverRef.current)show();}}
+    onPointerLeave={event=>{if(event.pointerType !== 'mouse')return;suppressHoverRef.current=false;const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(target?.closest('.play-item-info'))return;setOpen(false);}}
     onFocus={event=>{const target=event.target instanceof Element?event.target:undefined;if(target?.closest('.play-item-info')||target?.closest('.play-item-info-trigger'))return;if(suppressNextFocusRef.current){suppressNextFocusRef.current=false;event.stopPropagation();return;}if(!pointerFocusRef.current)show(event.target instanceof HTMLElement?event.target:undefined);}}
     onBlur={event=>{const target=event.relatedTarget instanceof Element?event.relatedTarget:undefined;if(target?.closest('.play-item-info'))return;if(!event.currentTarget.contains(event.relatedTarget as Node|null))setOpen(false);}}>
     {children}

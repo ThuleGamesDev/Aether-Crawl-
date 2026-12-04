@@ -68,6 +68,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const [progress,setProgress] = useState<FloorProgress>(createFloorProgress);
   const [hp,setHp] = useState(64_000);
   const [phase,setPhase] = useState<Phase>('start-kit');
+  const [compactView,setCompactView] = useState<'world'|'pack'|'enemy'|'enemy-build'>('world');
   const [startKitId,setStartKitId] = useState('');
   const [selected,select] = useState('');
   const [message,tell] = useState('');
@@ -126,6 +127,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     setProgress(nextProgress);
   }
   function changePhase(nextPhase: Phase) {
+    if (phaseRef.current !== nextPhase) setCompactView('world');
     phaseRef.current = nextPhase;
     setPhase(nextPhase);
   }
@@ -487,17 +489,6 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
     });
     return () => window.cancelAnimationFrame(frame);
   },[phase,lootSelection]);
-  useEffect(() => {
-    if (phase !== 'loot') return;
-    const frame = window.requestAnimationFrame(() => {
-      const firstOption = root.current?.querySelector('[data-loot-option]');
-      const rect = firstOption?.getBoundingClientRect();
-      if (rect && (rect.top < 0 || rect.bottom > window.innerHeight)) {
-        firstOption?.scrollIntoView({block:'nearest',behavior:'instant'});
-      }
-    });
-    return () => window.cancelAnimationFrame(frame);
-  },[phase]);
   useEffect(() => () => {
     stopHold();
     if (defeatTimer.current !== undefined) window.clearTimeout(defeatTimer.current);
@@ -671,7 +662,7 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
   const southLootLabel = southLoot.map(option => option.definition.name).join(' or ') || 'enemy gear';
 
   return <main className="play01 play04" ref={root} tabIndex={-1} data-floor-phase={phase} data-start-gear={startKitId}
-    data-teleport-token={teleportToken} data-combat-time={phase === 'battle' ? elapsed : undefined}
+    data-loot-placement={phase === 'loot' && Boolean(lootSelection) ? 'true' : undefined} data-teleport-token={teleportToken} data-combat-time={phase === 'battle' ? elapsed : undefined}
     data-checkpoint={`${progress.checkpoint.x},${progress.checkpoint.y}`} data-drachmas={progress.drachmas} data-threads={progress.threads}
     data-cleared={progress.cleared.join(',')} data-claimed={progress.claimedLoot.join(',')} data-collected={progress.collected.join(',')} data-purchases={progress.purchases.join(',')}>
     <header className="play04-header">
@@ -685,7 +676,8 @@ function Expedition({restart,onExit}: {restart: () => void; onExit: () => void})
         <button onClick={onExit}>Main menu</button>
       </div>
     </header>
-    <div className="play-layout">
+    <nav className="play-compact-nav" aria-label="Expedition views">{(phase === 'battle' ? (['world','pack','enemy-build','enemy'] as const) : (['world','pack','enemy'] as const)).map(view => <button type="button" key={view} aria-pressed={compactView === view} onClick={() => setCompactView(view)}>{view === 'world' ? 'World' : view === 'pack' ? 'Pack' : view === 'enemy-build' ? 'Enemy build' : 'Enemy & map'}</button>)}</nav>
+    <div className="play-layout" data-compact-view={compactView}>
       <aside className="play-pack">
         <img className="play-portrait" src={asset('assets/maze/characters/classes/hoplite.png')} alt="Hoplite portrait"/>
         <h2>Hoplite</h2>

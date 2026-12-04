@@ -13,7 +13,7 @@ const output = process.env.AB_MOBILE_OUT_DIR || '/tmp/maze-mobile-evidence';
 let server;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function start() {
-  server = spawn(process.execPath, [viteCli, 'preview', '--host', host, '--port', String(port), '--strictPort', '--outDir', 'dist'], {stdio:'ignore'});
+  server = spawn(process.execPath, [viteCli, 'preview', '--host', host, '--port', String(port), '--strictPort', '--outDir', 'dist', '--bypass-lock'], {stdio:'ignore'});
   for (let i=0;i<80;i++) { try { const r=await fetch(base); if (r.ok) return; } catch {} await wait(250); }
   throw new Error('Production preview did not start.');
 }
@@ -26,9 +26,7 @@ async function layout(page, label, stacked=false) {
   });
   assert.equal(result.documentWidth,result.clientWidth,`${label}: no horizontal overflow`);
   assert.ok(result.forward.h>=44,`${label}: movement hit area is at least 44px`);
-  assert.ok(result.cell>=34,`${label}: inventory cells remain usable (${result.cell}px)`);
-  if (stacked) assert.ok(result.pack.y>=result.scene.y+result.scene.h-1, `${label}: portrait panels stack below the scene`);
-  else assert.ok(result.scene.x+result.scene.w<=result.pack.x+1 || result.pack.x+result.pack.w<=result.scene.x+1,`${label}: scene and pack are separate columns`);
+  assert.ok(result.pageHeight<=result.viewport[1]+1,`${label}: no vertical overflow (${result.pageHeight})`);
   return result;
 }
 async function enter(page) {
@@ -44,6 +42,9 @@ async function testPhone(width,height,name) {
   const page=await context.newPage();
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await enter(page);
+  for(const [name,selector] of [['Pack','.play-pack .play-board button'],['Enemy & map','.play-map'],['World','.play-controls [data-motion="forward"]']]){
+    const tab=page.getByRole('button',{name,exact:true});const box=await tab.boundingBox();assert.ok(box&&box.height>=44,`${name}: tab target`);const hit=await tab.evaluate(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))});assert.ok(hit,`${name}: tab is hittable`);await tab.tap();await page.locator(selector).first().waitFor({state:'visible'});const rootBounds=await page.locator('.play04').evaluate(e=>({scroll:e.scrollHeight,client:e.clientHeight,top:e.scrollTop}));assert.ok(rootBounds.scroll<=rootBounds.client+1&&rootBounds.top===0,`${name}: no scroll ${JSON.stringify(rootBounds)} ${JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll(".play04 *")].map(e=>({c:e.className,r:e.getBoundingClientRect().toJSON()})).filter(x=>x.r.width&&x.r.bottom>innerHeight).slice(0,8)))}`);if(name==='Pack'){const board=page.locator('.play-pack .play-board');const bb=await board.boundingBox();assert.ok(bb&&bb.y+bb.height<=height&&bb.width>=180,`complete usable pack ${JSON.stringify(bb)}`);const cell=page.locator('.play-pack .play-board button[data-cell="1,1"]');const snapshot=()=>cell.evaluate(e=>{const r=e.getBoundingClientRect();return {rect:r.toJSON(),hit:document.elementsFromPoint(r.x+r.width/2,r.y+r.height/2).map(n=>n.tagName+'.'+n.className),active:document.activeElement?.outerHTML,cell:e.outerHTML,phase:document.querySelector('.play04').dataset.floorPhase,view:document.querySelector('.play-layout').dataset.compactView,selected:[...document.querySelectorAll('.play-board button.selected')].map(n=>n.outerHTML)}});await page.evaluate(()=>{window.__tapEvents=[];for(const type of ['pointerdown','touchstart','pointerup','touchend','click','focusin'])for(const capture of [true,false])document.addEventListener(type,e=>{const target=e.target;window.__tapEvents.push({type,capture,target:target instanceof Element?target.outerHTML.slice(0,240):String(target),prevented:e.defaultPrevented,active:document.activeElement?.outerHTML,selected:document.querySelectorAll('.play-board .selected').length,portal:document.querySelector('body > .play-item-info-portal')?.getAttribute('aria-label'),scroll:document.querySelector('.play04')?.scrollTop});},capture)});const before=await snapshot();await cell.tap();try {await page.locator('.play-pack .play-board button[data-cell="1,1"].selected').waitFor({state:'visible',timeout:3000});}catch(e){console.error('TAP_DIAG',JSON.stringify({width,height,before,after:await snapshot(),events:await page.evaluate(()=>window.__tapEvents)}));throw e;} console.log('TAP_TRACE',JSON.stringify({width,height,before,after:await snapshot()}));} const visibleBox=await page.locator(selector).first().boundingBox();assert.ok(visibleBox&&visibleBox.x>=0&&visibleBox.y>=0&&visibleBox.x+visibleBox.width<=width+1&&visibleBox.y+visibleBox.height<=height+1,`${name}: view fits viewport ${JSON.stringify(visibleBox)} in ${width}x${height}`);assert.equal(await page.locator('.play04').evaluate(e=>e.scrollTop),0);
+  }
   const before=await layout(page,name+' explore');
   assert.ok(before.canvas.h<=height*.53+2,`${name}: scene image respects short viewport height`);
   assert.ok(before.forward.y>=0&&before.forward.y+before.forward.h<=height, `${name}: movement starts inside the visible viewport`);
@@ -58,10 +59,15 @@ async function testPhone(width,height,name) {
   if(width>=700){
     const reads=await page.evaluate(()=>[...document.querySelectorAll('.play-pack,.play-center,.play-enemy')].map(el=>el.getBoundingClientRect().x));
     assert.ok(reads[0]<reads[1]&&reads[1]<reads[2],`${name}: both combat inventories flank the scene`);
+    for(const view of ['Pack','Enemy build','Enemy & map','World']) { const tab=page.getByRole('button',{name:view,exact:true});const hit=await tab.evaluate(e=>{const r=e.getBoundingClientRect();return r.height>=44&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))});assert.ok(hit,`${view}: battle tab is reachable`);await tab.tap(); if(view==='Enemy & map') await page.locator('.play-map').waitFor({state:'visible'}); else if(view==='Pack'||view==='Enemy build'){const board=page.locator(view==='Pack'?'.play-pack .play-board':'.play-enemy .play-board');await board.waitFor({state:'visible'});const rect=await board.boundingBox();assert.ok(rect&&rect.width>=180&&rect.y+rect.height<=height,`${view} readable: ${JSON.stringify(rect)}`);} else {await page.locator('.play-pack .play-board').waitFor({state:'visible'});await page.locator('.play-enemy .play-board').waitFor({state:'visible'});} const state=await page.locator('.play04').evaluate(e=>({top:e.scrollTop,height:e.scrollHeight,client:e.clientHeight}));assert.equal(state.top,0);assert.ok(state.height<=state.client+1,`${view}: no overflow ${JSON.stringify(state)} ${JSON.stringify(await page.evaluate(()=>({phase:document.querySelector('.play04').dataset.floorPhase,boxes:[...document.querySelectorAll('.play04 *')].map(e=>({selector:e.tagName+'.'+(typeof e.className==='string'?e.className.replaceAll(' ','.'):''),rect:e.getBoundingClientRect().toJSON()})).filter(x=>x.rect.width>0&&x.rect.bottom>innerHeight).sort((a,b)=>b.rect.bottom-a.rect.bottom).slice(0,8)})))}`); }
+    await page.getByRole('button',{name:'Enemy build',exact:true}).tap();
+    const battleTime=Number(await page.locator('.play04').getAttribute('data-combat-time'));
+    await page.waitForFunction(t=>Number(document.querySelector('.play04')?.dataset.combatTime)>t,battleTime,{timeout:3000});
     await screenshot(page,`${name}-battle.png`);
   }
   await page.locator('.play04[data-floor-phase="loot"]').waitFor({timeout:20000});
   assert.equal(await page.locator('.play-scene .play-overlay').count(),0,`${name}: loot does not cover the scene with an overlay`);
+  assert.equal(await page.locator('.play-layout').getAttribute('data-compact-view'),'world','Battle settlement resets the exclusive view');
   const tray=page.locator('.play-loot-tray');
   assert.ok(await tray.isVisible(),`${name}: loot tray is accessible`);
   const choice=tray.locator('[data-loot-option="north-raider-reserve-1"]');
@@ -69,10 +75,10 @@ async function testPhone(width,height,name) {
   assert.ok(card.height>=44,`${name}: loot choice has a 44px tap target`);
   assert.ok(card.y>=0&&card.y+card.height<=height,`${name}: the first row of loot choices stays in reach when it opens (y=${card.y})`);
   await screenshot(page,`${name}-loot.png`);
-  // Portrait stays a normal scrollable one-column page with accessible movement and loot.
+  // Rotate while loot is pending and verify the current decision stays in view.
   await page.setViewportSize({width:390,height:844});
-  const portrait=await layout(page,`${name} portrait loot`,true);
-  assert.ok(portrait.pageHeight>844,`${name}: portrait panels remain reachable by vertical scrolling`);
+  const portrait=await page.locator('.play04').evaluate(e=>({pageHeight:e.scrollHeight,clientHeight:e.clientHeight,scrollTop:e.scrollTop}));
+  assert.ok(portrait.pageHeight<=portrait.clientHeight+1 && portrait.scrollTop===0,`${name}: portrait loot fits without scrolling`);
   assert.equal((await page.locator('.play04').getAttribute('data-floor-phase')),'loot');
   assert.ok(errors.length===0,`${name}: no runtime errors (${errors.join('; ')})`);
   await screenshot(page,`${name}-portrait-loot.png`);
@@ -89,6 +95,7 @@ let browser;
   await start();browser=await chromium.launch({headless:true,executablePath,args:['--no-sandbox']});
   const short=await testPhone(740,360,'phone-740x360');
   const larger=await testPhone(844,390,'phone-844x390');
+  const shorter=await testPhone(740,320,'phone-740x320');
   const desktopContext=await browser.newContext({viewport:{width:1440,height:900}});const desktop=await desktopContext.newPage();await enter(desktop);
   const desktopLayout=await layout(desktop,'desktop');
   const columns=await desktop.locator('.play-layout').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);

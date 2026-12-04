@@ -566,10 +566,13 @@ async function fightAndLoot(page,itemName,screenshotName) {
   assert.ok(pulses.hero.every(sample=>sample.itemId&&sample.activationCount>0),'Hero pulse samples retain actual item activation identities.');
   assert.ok(pulses.enemy.every(sample=>sample.itemId&&sample.activationCount>0),'Enemy pulse samples retain actual item activation identities.');
   await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button',{name:'Pack',exact:true}).click();
+  await heroTimer.waitFor({state:'visible'});
   const compactCue=await heroTimer.evaluate(node=>({width:node.getBoundingClientRect().width,height:node.getBoundingClientRect().height,label:getComputedStyle(node.querySelector('.ab-item-cooldown-label')).display,overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth}));
   assert.ok(compactCue.width>=35&&compactCue.height>=35,'Cooldown remains legible over its item at 390px.');
   assert.equal(compactCue.label,'block','The compact cue label stays visible at mobile size.');
   assert.equal(compactCue.overflow,false,'Combat feedback does not cause horizontal overflow on mobile.');
+  await page.getByRole('button',{name:'World',exact:true}).click();
   await page.setViewportSize({width:1560,height:980});
   await page.locator('.battle-overlay').getByText(/Hoplite ·/).first().waitFor({state:'visible',timeout:7_000});
   assert.equal(await page.locator('.play-enemy [data-opponent-id]').getAttribute('data-opponent-id'),expectedEnemy,'Battle resolution does not switch to another encounter.');
@@ -578,8 +581,8 @@ async function fightAndLoot(page,itemName,screenshotName) {
     const img=node.querySelector('img'),style=getComputedStyle(node),rect=node.getBoundingClientRect();
     return node.dataset.eventId&&node.dataset.vfxKind&&node.dataset.sourceId&&node.dataset.targetId&&Number.isFinite(Number(node.dataset.timeMs))&&img?.complete&&img.naturalWidth>0&&Number(style.opacity)>0&&rect.width>0&&rect.height>0;
   }),null,{timeout:7_000});
-  const liveWorldCue=await page.locator('.play-world-vfx-cue').last().evaluate(node=>({eventId:node.dataset.eventId,kind:node.dataset.vfxKind,sourceId:node.dataset.sourceId,targetId:node.dataset.targetId,timeMs:Number(node.dataset.timeMs),src:node.querySelector('img')?.currentSrc,loaded:(node.querySelector('img'))?.naturalWidth>0,scene:node.closest('.play-scene')!==null,opacity:Number(getComputedStyle(node).opacity),bounds:node.getBoundingClientRect().toJSON()}));
-  assert.ok(liveWorldCue.eventId&&liveWorldCue.sourceId&&liveWorldCue.targetId&&liveWorldCue.timeMs>=0,'A world effect preserves the actual combat event, source, target and simulation time.');
+  const liveWorldCue=await page.locator('.play-scene').evaluate(scene=>{const node=[...scene.querySelectorAll('.play-world-vfx-cue')].find(n=>{const i=n.querySelector('img'),r=n.getBoundingClientRect();return i?.complete&&i.naturalWidth>0&&Number(getComputedStyle(n).opacity)>0&&r.width>0&&r.height>0;}); if(!node)return null; return ({eventId:node.dataset.eventId,kind:node.dataset.vfxKind,sourceId:node.dataset.sourceId,targetId:node.dataset.targetId,timeMs:Number(node.dataset.timeMs),src:node.querySelector('img')?.currentSrc,loaded:(node.querySelector('img'))?.naturalWidth>0,scene:node.closest('.play-scene')!==null,opacity:Number(getComputedStyle(node).opacity),bounds:node.getBoundingClientRect().toJSON()});});
+  assert.ok(liveWorldCue?.eventId&&liveWorldCue.sourceId&&liveWorldCue.targetId&&liveWorldCue.timeMs>=0,'A world effect preserves the actual combat event, source, target and simulation time.');
   assert.ok(liveWorldCue.loaded&&liveWorldCue.scene,`The themed PNG is decoded and rendered over the world canvas: ${JSON.stringify(liveWorldCue)}.`);
   assert.ok(new URL(liveWorldCue.src).pathname.includes('/assets/maze/vfx/'),'VFX asset URL respects the hosted asset path.');
   assert.ok(liveWorldCue.opacity>0&&liveWorldCue.bounds.width>0&&liveWorldCue.bounds.height>0,'The decoded cue is visibly painted inside the rendered scene.');
@@ -853,6 +856,15 @@ async function makeSafeRoute(page,photos=true) {
   await move(page,'forward','→ East · 11,5');
   await fightAndFinishGuardian(page,photos);
 }
+async function checkCompactAction(page,name) {
+  for (const [width,height] of [[740,360],[390,844]]) {
+    await page.setViewportSize({width,height});
+    const action=page.getByRole('button',{name,exact:true});
+    const details=await action.evaluate(e=>{const r=e.getBoundingClientRect(),root=document.querySelector('.play04');return {rect:r.toJSON(),hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)),scrollHeight:root.scrollHeight,clientHeight:root.clientHeight,scrollTop:root.scrollTop}});
+    assert.ok(details.rect.width>0&&details.rect.height>0&&details.rect.x>=0&&details.rect.y>=0&&details.rect.right<=width&&details.rect.bottom<=height&&details.hit,`${name} is reachable at ${width}x${height}: ${JSON.stringify(details)}`);
+    assert.ok(details.scrollHeight<=details.clientHeight+1&&details.scrollTop===0,`${name} fits without scrolling: ${JSON.stringify(details)}`);
+  }
+}
 async function fightAndFinishGuardian(page,photos) {
   await page.getByRole('button',{name:'Fight',exact:true}).waitFor({state:'visible',timeout:5_000});
   await page.getByRole('button',{name:'Fight',exact:true}).click();
@@ -869,9 +881,12 @@ async function fightAndFinishGuardian(page,photos) {
   await move(page,'forward','→ East · 12,5');
   await move(page,'forward','→ East · 13,5');
   assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'explore');
+  await checkCompactAction(page,'Finish Floor');
   await page.getByRole('button',{name:'Finish Floor'}).click();
   await page.getByRole('heading',{name:'Floor 1 Complete'}).waitFor({state:'visible'});
   assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'complete');
+  await checkCompactAction(page,'Play Floor 1 again');
+  await page.setViewportSize({width:1560,height:980});
   if(photos)await capture(page,'07-floor-complete.png');
 }
 async function reachRiskEncounter(page) {
@@ -985,7 +1000,9 @@ async function riskThreadRun(page) {
       await capture(page,'10-zero-threads-run-ended.png');
     }
   }
+  await checkCompactAction(page,'Restart Floor 1');
   await page.getByRole('button',{name:'Restart Floor 1'}).click();
+  await page.setViewportSize({width:1560,height:980});
   await page.locator('.play04[data-floor-phase="start-kit"]').waitFor({state:'visible'});
   await page.locator('.play-start-kits button[data-start-kit="kopis"]').click();
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
@@ -1084,6 +1101,7 @@ async function run() {
   mobile.on('response',response=>{if(response.status()>=400)badResponses.push(`${response.status()} ${response.url()}`);});
   await mobile.goto(`${origin}${base}`,{waitUntil:'networkidle'});
   await enterDemo(mobile);
+  await mobile.getByRole('button',{name:'Pack',exact:true}).tap();
   const mobileKopis=mobile.locator('.play-pack .play-board button[data-item-id="bronze_kopis"]').first();
   await mobileKopis.tap();
   assert.equal(await mobile.locator('body > .play-item-info-portal').count(),0,'A normal touch tap selects hero gear but does not open item details.');
@@ -1117,6 +1135,7 @@ async function run() {
   assert.ok(landscapeInfoBounds&&landscapeInfoBounds.x>=0&&landscapeInfoBounds.y>=0&&landscapeInfoBounds.x+landscapeInfoBounds.width<=740&&landscapeInfoBounds.y+landscapeInfoBounds.height<=360,'740×360 touch item card fits within the viewport.');
   await landscapeInfo.getByRole('button',{name:/Close Bronze Kopis details/}).tap();
   await mobile.setViewportSize({width:390,height:844});
+  await mobile.getByRole('button',{name:'World',exact:true}).tap();
   const forwardButton=mobile.locator('.play-controls [data-motion="forward"]');
   const controlOffset=()=>forwardButton.evaluate(el=>el.getBoundingClientRect().top - document.querySelector('.play-scene').getBoundingClientRect().bottom);
   const beforeFork=await controlOffset();
@@ -1135,6 +1154,7 @@ async function run() {
   assert.equal((await mobile.locator('.play-compass').innerText()).trim(),'→ East · 4,3');
   await mobile.getByRole('button',{name:'Fight',exact:true}).tap();
   await mobile.locator('.play04[data-floor-phase="battle"]').waitFor({state:'visible',timeout:5_000});
+  await mobile.getByRole('button',{name:'Enemy & map',exact:true}).tap();
   const enemyInfoButtons=mobile.locator('.play-enemy .play-board-touch-info-list button');
   const enemyReserveInfoButtons=mobile.locator('.play-enemy-reserve-peek .play-item-info-trigger');
   await mobile.waitForFunction(()=>document.querySelectorAll('.play-enemy .play-board-touch-info-list button').length>=1&&document.querySelectorAll('.play-enemy-reserve-peek .play-item-info-trigger').length>=1,null,{timeout:3_000});
@@ -1181,14 +1201,16 @@ async function run() {
   await mobile.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible',timeout:5_000});
   assert.equal(await mobile.locator('.play-pack .play-board button[data-item-id="north-xiphos"]').count(),3,'Touch places the full Xiphos footprint from the external loot tray.');
   await capture(mobile,'27-mobile-loot-placed.png');
+  await mobile.getByRole('button',{name:'Pack',exact:true}).tap();
   const mobileLayout=await mobile.evaluate(()=>({width:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,cell:document.querySelector('.play-pack .play-board button')?.getBoundingClientRect().width,forward:document.querySelector('.play-controls [data-motion="forward"]')?.getBoundingClientRect().height}));
   assert.equal(mobileLayout.width,mobileLayout.client,'Mobile floor layout must not overflow horizontally.');
   assert.ok(mobileLayout.cell>=44,`Mobile inventory cell must remain tappable: ${mobileLayout.cell}px.`);
-  assert.ok(mobileLayout.forward>=44,'Mobile movement control must remain tappable.');
+  await mobile.getByRole('button',{name:'World',exact:true}).tap();
+  assert.ok(await mobile.locator('.play-controls [data-motion="forward"]').evaluate(e=>e.getBoundingClientRect().height>=44),'Mobile movement control must remain tappable.');
   const scrollState=await mobile.locator('.play04').evaluate(el=>({scrollHeight:el.scrollHeight,clientHeight:el.clientHeight}));
-  assert.ok(scrollState.scrollHeight>scrollState.clientHeight,'Mobile floor panels must remain reachable by vertical scrolling.');
+  assert.ok(scrollState.scrollHeight<=scrollState.clientHeight+1,'Mobile world fits without scrolling.');
   await capture(mobile,'12-mobile-floor-branch.png');
-  await mobile.locator('.play-enemy').scrollIntoViewIfNeeded();
+  await mobile.getByRole('button',{name:'Enemy & map',exact:true}).tap();
   assert.ok(await mobile.locator('.play-enemy').isVisible(),'Enemy pack and map must be reachable below the mobile scene.');
   await capture(mobile,'13-mobile-enemy-map.png');
   await mobileContext.close();

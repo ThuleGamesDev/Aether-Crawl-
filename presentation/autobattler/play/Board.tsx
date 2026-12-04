@@ -88,6 +88,8 @@ export function Board({state, selected, lootableInstanceIds, combatCues, preview
   const suppressSourceClick = useRef(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const pointerFocusRef=useRef(false);
+  const pointerFocusTimer=useRef<number>();
+  const clearPointerFocus=()=>{if(pointerFocusTimer.current!==undefined)window.clearTimeout(pointerFocusTimer.current);pointerFocusTimer.current=undefined;pointerFocusRef.current=false;};
   const focusReturnRef=useRef<HTMLElement|null>(null);
   const [hoverPeekId,setHoverPeekId] = useState<string>();
   const [openPeekId,setOpenPeekId] = useState<string>();
@@ -165,7 +167,7 @@ export function Board({state, selected, lootableInstanceIds, combatCues, preview
           className={`${item ? (selected===id?'selected':'filled') : ''}${item && art?' has-item-art':''}${lootable?' lootable-source':''}${previewed?` ${preview?.kind === 'drag' ? 'play-drag-preview-cell' : 'play-loot-preview-cell'} ${preview?.valid?'valid':'invalid'}`:''}`}
           style={tone ? {'--item-rarity':tone} as React.CSSProperties : undefined}
           aria-label={item ? `${item.definition.name}. ${tooltip}${combatLabel}${lootable ? ' Lootable from this enemy.' : ''}` : `Cell ${x+1},${y+1} empty`}
-          onClick={() => {if(suppressClick.current){suppressClick.current=false;return;}if(suppressSourceClick.current)return;onCell?.({x,y},id);}}
+          onClick={() => {clearPointerFocus();if(suppressClick.current){suppressClick.current=false;return;}if(suppressSourceClick.current)return;onCell?.({x,y},id);}}
           onDragStart={event=>{if(!id||!item||!onCell){event.preventDefault();return;}suppressSourceClick.current=true;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('application/x-motm-pack-item',id);setTransparentDragImage(event.dataTransfer);onDragItem?.(id);event.currentTarget.classList.add('drag-source');}}
           onDragEnd={event=>{event.currentTarget.classList.remove('drag-source');if(id)onDragItemEnd?.(id);window.setTimeout(()=>{suppressSourceClick.current=false;},0);}}
           onDragOver={event=>{
@@ -200,8 +202,9 @@ export function Board({state, selected, lootableInstanceIds, combatCues, preview
             if(lootItem)onDropLoot?.(lootItem,{x,y});
             else onDropPackItem?.(packItem,{x,y});
           }}
-          onPointerDown={()=>{pointerFocusRef.current=true;window.setTimeout(()=>{pointerFocusRef.current=false;},120);}}
-          onPointerUp={()=>{window.setTimeout(()=>{pointerFocusRef.current=false;},0);}}
+          onPointerDown={()=>{clearPointerFocus();pointerFocusRef.current=true;}}
+          onPointerUp={()=>{if(pointerFocusTimer.current!==undefined)window.clearTimeout(pointerFocusTimer.current);pointerFocusTimer.current=window.setTimeout(clearPointerFocus,500);}}
+          onPointerCancel={clearPointerFocus}
           onPointerEnter={event => {if(id&&event.pointerType==='mouse')previewItemInfo(id);else if(event.pointerType==='mouse')setHoverPeekId(undefined);onItemHover?.(id);onCellHover?.({x,y});}}
           onPointerLeave={() => {onItemHover?.(undefined);onCellHover?.(undefined);}}
           onFocus={() => {if(id&&!pointerFocusRef.current)previewItemInfo(id);else if(!id)setHoverPeekId(undefined);onCellHover?.({x,y});}}
