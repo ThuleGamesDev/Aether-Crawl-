@@ -54,14 +54,14 @@ async function assertHeroFullHp(page,label='Hero HP') {
   assert.match(state.text||'',new RegExp(`♥\\s*${expected}\\s*\\/\\s*${expected}\\s*HP`),`${label}: HP is visibly legible (${JSON.stringify(state)}).`);
   return state;
 }
-async function assertTooltipHitTargets(page,card,label,width,height) {
+async function assertTooltipHitTargets(page,card,label,width,height,interactive=true) {
   const box=await card.boundingBox();
   assert.ok(box&&box.x>=0&&box.y>=0&&box.x+box.width<=width&&box.y+box.height<=height,`${label} tooltip remains within ${width}×${height}.`);
   const hits=await card.evaluate((node,rect)=>{
     const points=[[rect.x+6,rect.y+6],[rect.x+rect.width/2,rect.y+rect.height/2],[rect.x+rect.width-6,rect.y+rect.height-6]];
     return points.map(([x,y])=>document.elementsFromPoint(x,y).some(element=>element.closest('.play-item-info-portal')===node));
   },box);
-  assert.ok(hits.every(Boolean),`${label} tooltip receives pointer hit tests at its visible corners and center: ${JSON.stringify(hits)}.`);
+  assert.ok(hits.every(hit=>hit===interactive),`${label} tooltip ${interactive?'receives':'does not intercept'} pointers at its visible corners and center: ${JSON.stringify(hits)}.`);
   return box;
 }
 async function canvasHash(page) {
@@ -530,7 +530,7 @@ async function fightAndLoot(page,itemName,screenshotName,terminalResolution='com
   await edgeGear.hover();
   const edgeGearCard=page.locator('body > .play-item-info-portal');
   await edgeGearCard.waitFor({state:'visible',timeout:3_000});
-  await assertTooltipHitTargets(page,edgeGearCard,'Pack item',1366,768);
+  await assertTooltipHitTargets(page,edgeGearCard,'Pack item hover',1366,768,false);
   await capture(page,'1366-pack-item-tooltip-hit-test.png');
   await page.locator('.play-pack .play-board button[data-cell="5,4"]').hover();
   await edgeGearCard.waitFor({state:'hidden'});
