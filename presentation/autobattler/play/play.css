@@ -407,3 +407,25 @@
 @media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
  .play04[data-floor-phase="battle"] .play-pack .play-board,.play04[data-floor-phase="battle"] .play-enemy .play-board{width:min(100%,calc((100dvh - 290px)*1.2))}
 }
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"]>.play-pack{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,2fr);grid-auto-rows:min-content;column-gap:8px;align-content:start}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-board-wrap{grid-column:2;grid-row:1 / span 8;justify-self:start}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-board{width:min(100%,calc((100dvh - 170px)*1.2));max-width:none}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-pack hr{display:none}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-pack h2,.play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-pack h3{display:block;margin:0;font-size:14px}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-portrait{width:32px;height:32px}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"]>.play-enemy{display:grid;grid-template-columns:minmax(0,1fr) minmax(160px,1fr);gap:4px;align-content:start}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-map{grid-column:2;grid-row:1 / span 5;width:min(100%,160px)}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-map-legend,.play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-route-note{display:block;font-size:10px;margin:0}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-board-wrap{width:min(100%,calc((100dvh - 170px)*1.2))}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="pack"] .play-board{width:100%}
+}
+@media (orientation:landscape) and (min-width:700px) and (max-width:1000px) and (max-height:520px){
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-enemy{padding:3px;gap:0}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-enemy>hr{display:none}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-enemy>h3{margin:0;font-size:12px}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-opponent-hint{margin:0}
+ .play04[data-floor-phase="explore"] .play-layout[data-compact-view="enemy"] .play-map{grid-row:1 / span 4}
+}
