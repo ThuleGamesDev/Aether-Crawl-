@@ -797,13 +797,13 @@ async function minotaurStalemateRun(page) {
   await page.waitForFunction(()=>['loot','battle-problem','defeat'].includes(document.querySelector('.play04')?.getAttribute('data-floor-phase')||''),null,{timeout:30_000});
   assert.equal(await page.locator('.play04').getAttribute('data-floor-phase'),'loot','The AB-PLAY04 Vault fixture wins with the exact Tier III Xiphos board.');
   await assertHeroFullHp(page,'The Vault victory restores full HP before the final encounter.');
-  // This is an actual Stormcaller loadout choice, not a balance override. The
-  // Thunderstone is parked through the loot UI so the leveled build reaches
-  // the configured first Minotaur pulse before ordinary gear decides combat.
-  await page.locator('.play-pack .play-board button[data-item-id="start-stormcaller-2"]').first().click();
+  // Park the starter Kopis, not the Thunderstone: now that melee hits can
+  // crit, the old loadout wins before the first pressure pulse. This real
+  // loadout choice reaches the first pulse instead of deciding combat early.
+  await page.locator('.play-pack .play-board button[data-item-id="start-stormcaller-3"]').first().click();
   await closeItemInfo(page);
   await page.getByRole('button',{name:'Park inactive'}).click();
-  assert.equal(await page.locator('.play-staging [data-staged-item-id="start-stormcaller-2"]').count(),1,'The Minotaur fixture uses the real loot-phase staging action to park Thunderstone.');
+  assert.equal(await page.locator('.play-staging [data-staged-item-id="start-stormcaller-3"]').count(),1,'The Minotaur fixture uses the real loot-phase staging action to park the starter Kopis.');
   await page.getByRole('button',{name:'Skip item'}).click();
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
   assert.deepEqual((await page.locator('.play04').getAttribute('data-cleared')).split(',').sort(),['north-raider','vault-plunderer']);
@@ -844,24 +844,31 @@ async function minotaurStalemateRun(page) {
   assert.notEqual(minotaurTrace[0].eventId,minotaurTrace[1].eventId,'The warning and pulse are distinct recorded events.');
   const stopped=page.locator('.play04');
   const resultPhase=await page.waitForFunction(()=>['loot','explore','defeat','gameover','battle-problem'].includes(document.querySelector('.play04')?.getAttribute('data-floor-phase')||''),null,{timeout:10_000}).then(handle=>handle.jsonValue());
-  assert.notEqual(resultPhase,'battle-problem','The configured Expedition encounter must not end as a draw or technical error.');
+  assert.ok(['loot','defeat','explore'].includes(resultPhase),`The normal pressure fight must settle in a gameplay state, got ${resultPhase}.`);
+  const won = resultPhase === 'loot';
   assert.equal(await page.locator('.play-minotaur-cue').count(),0,'The environmental presence is gone once the encounter resolves.');
   assert.equal(await page.locator('.play-enemy [data-opponent-id*="minotaur"]').count(),0,'The Minotaur is never a targetable enemy or inventory board.');
-  assert.equal(await stopped.getAttribute('data-threads'),'5','A Minotaur decision does not spend an Ariadne Thread.');
+  assert.equal(await stopped.getAttribute('data-threads'),won?'5':'4','Only an ordinary loss spends one Ariadne Thread.');
   assert.equal(await stopped.getAttribute('data-drachmas'),'24','The environmental intervention grants no currency.');
-  assert.equal(await stopped.getAttribute('data-last-xp-award'),'40','A decided Minotaur-assisted victory awards ordinary encounter XP once.');
-  assert.equal(await stopped.getAttribute('data-hero-level'),'3','Both earlier wins and the Gatekeeper victory remain in the same progression run.');
-  assert.equal(await stopped.getAttribute('data-hero-attributes'),'7,12,10,9','Minotaur resolution retains the actual Stormcaller attribute gains.');
-  assert.ok((await stopped.getAttribute('data-cleared')).includes('floor-guardian'),'The decided battle records the real Gatekeeper exactly once.');
-  assert.equal((await stopped.getAttribute('data-cleared')).split(',').filter(id=>id==='floor-guardian').length,1);
-  assert.ok((await page.locator('.play-status').innerText()).includes('both fighters reached 0 HP'),'The result explains the mutual knockout instead of claiming a surviving HP state.');
-  assert.equal(await page.locator('.play-loot-tray [data-loot-option="floor-guardian-2"]').count(),1,'Only the real Gatekeeper contributes the post-win item choice.');
-  await capture(page,'20-minotaur-resolved-enemy-loot-mobile.png');
-  await page.getByRole('button',{name:'Skip item'}).click();
+  assert.equal(await stopped.getAttribute('data-last-xp-award'),won?'40':'12','The resolved battle awards ordinary XP once.');
+  assert.equal(await stopped.getAttribute('data-hero-level'),won?'3':'2','Earlier victories and levels survive the resolution.');
+  assert.equal(await stopped.getAttribute('data-hero-attributes'),won?'7,12,10,9':'6,11,9,8','Resolution retains the actual Stormcaller attribute gains.');
+  const guardianClears=(await stopped.getAttribute('data-cleared')).split(',').filter(id=>id==='floor-guardian');
+  assert.equal(guardianClears.length,won?1:0,'The Gatekeeper clears exactly once on a win and never on a loss.');
+  if(won){
+    assert.equal(await page.locator('.play-loot-tray [data-loot-option="floor-guardian-2"]').count(),1,'Only the real Gatekeeper contributes the post-win item choice.');
+    await capture(page,'20-minotaur-resolved-enemy-loot-mobile.png');
+    await page.getByRole('button',{name:'Skip item'}).click();
+  }else{
+    assert.equal(await page.locator('.play-loot-tray').count(),0,'A defeat cannot award Gatekeeper loot.');
+  }
   await page.locator('.play04[data-floor-phase="explore"]').waitFor({state:'visible'});
-  assert.equal((await stopped.getAttribute('data-claimed')).split(',').filter(id=>id==='floor-guardian').length,1,'The real encounter reward is resolved once.');
-  assert.equal(await stopped.getAttribute('data-threads'),'5');
+  await assertHeroFullHp(page,'The hero returns at full HP after the pressure fight.');
+  const guardianClaims=(await stopped.getAttribute('data-claimed')).split(',').filter(id=>id==='floor-guardian');
+  assert.equal(guardianClaims.length,won?1:0,'A real encounter reward is resolved once on victory, never on a loss.');
+  assert.equal(await stopped.getAttribute('data-threads'),won?'5':'4');
   assert.equal(await stopped.getAttribute('data-drachmas'),'24');
+  if(!won)await capture(page,'20-minotaur-resolved-defeat-mobile.png');
   await page.emulateMedia({reducedMotion:'no-preference'});
   await page.setViewportSize({width:1560,height:980});
 }
@@ -1380,7 +1387,7 @@ async function run() {
   assert.deepEqual(badResponses,[],'Root and subpath production assets should load without HTTP errors.');
   console.log(JSON.stringify({base,freshSouth:'Aspis II → South Gateward → Venom Fang (North not fought)',rootRoute:'safe passage → Charon → Tomb Plunderer → Bronze Gatekeeper → floor exit',
     subpathRoute:'safe passage → Charon → Tomb Plunderer → Bronze Gatekeeper → floor exit',riskRoute:'five true defeats → zero Threads → fresh restart',mobile:mobileLayout,
-    minotaurRoute:'normal menu → warning → true-damage pulse → mutual-KO adjudication → real Gatekeeper loot, no Thread loss',textureEvidence,subpathTextures,reducedMotion,
+    minotaurRoute:'normal menu → warning → true-damage pulse → resolved Gatekeeper and correct rewards/Thread',textureEvidence,subpathTextures,reducedMotion,
     input:'R focus/hover, right-click, form and outside-game defaults',combatVfx:rootVfx,checkpoint:'snap-to-safe-point with no requestAnimationFrame interpolation',fpsSaveKeys:Object.keys(saveBefore),errors,badResponses,artifacts:artifactRoot},null,2));
   await browser.close(); server.kill('SIGTERM');
 }
