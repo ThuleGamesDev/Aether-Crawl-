@@ -181,7 +181,7 @@ async function run() {
   page.on('requestfailed', request => errors.push(`request failed: ${request.url()} · ${request.failure()?.errorText}`));
 
   await page.goto(`${origin}${base}`, { waitUntil: 'networkidle' });
-  await page.getByRole('heading', { name: /MAZE OF THE MINOTAUR/ }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: /Maze of the Minotaur/i }).waitFor({ state: 'visible' });
   await capture(page, '00-normal-main-menu.png');
   const saveBefore = await page.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter(key => /maze_of_the_minotaur|aether_save|aether_fps|aether_crawl_fps/i.test(key)).sort().map(key => [key, localStorage.getItem(key)])));
   assert.equal(await page.getByRole('button', { name: 'New Expedition' }).count(), 1, 'The demo must have a normal, visible main-menu entry.');

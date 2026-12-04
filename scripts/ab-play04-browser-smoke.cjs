@@ -1151,7 +1151,7 @@ async function run() {
   page.on('response',response=>{if(response.status()>=400)badResponses.push(`${response.status()} ${response.url()}`);});
   page.on('requestfailed',request=>errors.push(`request failed: ${request.url()} · ${request.failure()?.errorText}`));
   await page.goto(`${origin}${base}`,{waitUntil:'networkidle'});
-  await page.getByRole('heading',{name:/MAZE OF THE MINOTAUR/}).waitFor({state:'visible'});
+  await page.getByRole('heading',{name:/Maze of the Minotaur/i}).waitFor({state:'visible'});
   const saveBefore=await page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).filter(key=>/maze_of_the_minotaur|aether_save|aether_fps|aether_crawl_fps/i.test(key)).sort().map(key=>[key,localStorage.getItem(key)])));
   await southFirstRun(page);
   await page.getByRole('button',{name:'Main menu'}).click();
@@ -1330,7 +1330,7 @@ async function run() {
   subPage.on('console',message=>{if(message.type()==='error')errors.push(`subpath console: ${message.text()}`);});
   subPage.on('response',response=>{if(response.status()>=400)badResponses.push(`${response.status()} ${response.url()}`);});
   await subPage.goto(`${origin}${base}`,{waitUntil:'networkidle'});
-  await subPage.getByRole('heading',{name:/MAZE OF THE MINOTAUR/}).waitFor({state:'visible'});
+  await subPage.getByRole('heading',{name:/Maze of the Minotaur/i}).waitFor({state:'visible'});
   await enterDemo(subPage);
   await makeSafeRoute(subPage,false);
   const subpathTextures=await verifyWorldTexturesAndItem(subPage);
