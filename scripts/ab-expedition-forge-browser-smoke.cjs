@@ -15,8 +15,9 @@ async function ready() {
   throw new Error('Production preview failed to start.');
 }
 
-async function verify(browser,viewport,touch) {
+async function verify(browser,viewport,touch,blockRelief=false) {
   const page=await browser.newPage({viewport,hasTouch:touch,isMobile:touch,reducedMotion:'reduce'});
+  if(blockRelief) await page.route('**/amphora.normal.png',route=>route.abort());
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   const root=page.locator('.play04');
@@ -60,6 +61,12 @@ async function verify(browser,viewport,touch) {
   await move('forward','→ East · 5,3');
   const vase=button('Collect Drachmas');
   await vase.waitFor();
+  // Check that the prepared relief is used by the real north-cache draw, not only registered.
+  await page.waitForFunction(blocked=>{
+    const canvas=document.querySelector('canvas[aria-label="First-person labyrinth"]');
+    return canvas?.getAttribute('data-world-relief-active') === String(!blocked) &&
+      (blocked ? !canvas.hasAttribute('data-world-relief') : canvas.getAttribute('data-world-relief')==='amphora');
+  },blockRelief,{timeout:10000});
   await move('turn-left','↑ North · 5,3');
   assert.equal(await vase.count(),0,'An adjacent vase behind or beside the hero is not an active target.');
   await move('turn-right','→ East · 5,3');
@@ -110,5 +117,5 @@ let browser;
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),headless:true,args:['--no-sandbox']});
   await verify(browser,{width:1366,height:768},false);
   await verify(browser,{width:740,height:360},true);
-  await verify(browser,{width:740,height:320},true);
+  await verify(browser,{width:740,height:320},true,true);
 })().catch(err=>{console.error(err);process.exitCode=1;}).finally(async()=>{await browser?.close();server.kill('SIGTERM');});
