@@ -1,5 +1,6 @@
 import { TileType } from '../types';
 import { VIEW_DISTANCE } from '../constants';
+import { drawWallReliefColumn, wallLightAt, type SurfaceRelief } from './surfaceRelief';
 
 export function drawRaycastWalls(args: {
   context: CanvasRenderingContext2D;
@@ -17,6 +18,7 @@ export function drawRaycastWalls(args: {
   doorImage: HTMLImageElement;
   exitImage: HTMLImageElement;
   projectionScale?: number;
+  surfaceMaterials?: ReadonlyMap<HTMLImageElement,SurfaceRelief>;
   lockedGateInset?: number;
   warmLights?: readonly { x: number; y: number; radius: number; intensity: number }[];
 }): Float32Array {
@@ -136,6 +138,11 @@ export function drawRaycastWalls(args: {
         const d2 = (source.x-hitX)**2 + (source.y-hitY)**2;
         const falloff = Math.max(0,1 - d2 / (source.radius * source.radius));
         strength = Math.max(strength,falloff * falloff * source.intensity);
+      }
+      const material=args.surfaceMaterials?.get(texture);
+      if(material){
+        const local=wallLightAt(hitX,hitY,side,stepX,stepY,flipped,args.warmLights);
+        drawWallReliefColumn(context,material,(textureX+0.5)/texture.width,screenX,drawStart,2,lineHeight,local.tangent,local.strength);
       }
       if (strength > 0) {
         context.save();

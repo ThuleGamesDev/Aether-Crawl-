@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getWorldMaterial } from '../../../data/worldMaterials';
+import { prepareSurfaceRelief, type SurfaceRelief } from '../../../services/surfaceRelief';
 import { lightAtSprite, prepareWorldRelief, relitSprite } from '../../../services/worldRelief';
 import { biomeVisuals, getEnemyVisualPath, propVisuals } from '../../../data/assetRegistry';
 import { drawRaycastWalls } from '../../../services/raycastWalls';
@@ -22,6 +23,7 @@ const enemyPaths = floorEncounters.map(encounter => {
 });
 const cachePath = propVisuals.amphora;
 const cacheMaterialDefinition = getWorldMaterial(cachePath);
+const surfacePaths = [...palace.wallVariants,palace.floor,palace.ceiling];
 const paths = [...palace.wallVariants,palace.floor,palace.ceiling,palace.door,palace.exit,...enemyPaths,cachePath,'assets/maze/characters/charon/charon_front.png',
   palace.torch,'assets/maze/vfx/promethean_flame.png'].map(asset);
 const wallTorches = [
@@ -69,6 +71,35 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
   },[animatedActorId,hitEventId]);
   const [images,setImages] = useState<HTMLImageElement[]>([]);
   const [failed,setFailed] = useState(false);
+  const [surfaceMaps,setSurfaceMaps] = useState<ReadonlyMap<string,readonly [HTMLImageElement,HTMLImageElement]>>(new Map());
+  useEffect(() => {
+    let live=true;
+    const load=async(path:string)=>{const img=new Image();img.src=asset(path);await img.decode();return img;};
+    Promise.all(surfacePaths.map(async path=>{
+      const definition=getWorldMaterial(path);
+      if(!definition)return null;
+      try{
+        const maps=await Promise.all([load(definition.depth),load(definition.normal)]);
+        return [path,maps] as const;
+      }catch{return null;}
+    })).then(entries=>{
+      if(!live)return;
+      const loaded=new Map<string,readonly [HTMLImageElement,HTMLImageElement]>();
+      for(const entry of entries)if(entry)loaded.set(entry[0],entry[1]);
+      setSurfaceMaps(loaded);
+    });
+    return()=>{live=false;};
+  },[]);
+  const surfaceMaterials=useMemo(()=>{
+    const prepared=new Map<HTMLImageElement,SurfaceRelief>();
+    surfacePaths.forEach((path,index)=>{
+      const source=images[index],maps=surfaceMaps.get(path);
+      if(!source || !maps)return;
+      const material=prepareSurfaceRelief(source,maps[0],maps[1],index<palace.wallVariants.length);
+      if(material)prepared.set(source,material);
+    });
+    return prepared;
+  },[images,surfaceMaps]);
   const [cacheMaps,setCacheMaps] = useState<readonly [HTMLImageElement, HTMLImageElement] | null>(null);
   // Optional companions load independently of the required dungeon artwork.
   useEffect(() => {
@@ -165,13 +196,15 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
       const pose = `${view.x.toFixed(4)},${view.y.toFixed(4)},${view.angle.toFixed(4)}`;
       if (ctx.canvas.dataset.cameraPose !== pose) ctx.canvas.dataset.cameraPose = pose;
       ctx.imageSmoothingEnabled = false;
-      drawPerspectivePlanes(ctx,width,height,ceiling,floor,{x:view.x,y:view.y,angle:view.angle},fov,EXPEDITION_PROJECTION_SCALE);
       const lookX = Math.cos(view.angle),lookY = Math.sin(view.angle);
       const warmLights = wallTorches.filter(source => Math.hypot(source.x-view.x,source.y-view.y) < 4)
         .map(source=>({x:source.x,y:source.y,radius:1.75,
           intensity:0.40 + (Number.isFinite(now) ? 0.045*Math.sin(now/113+source.x*2) : 0)}));
+      const surfaceLights=warmLights.map(light=>({...light,radius:2.55,intensity:light.intensity*1.2}));
+      drawPerspectivePlanes(ctx,width,height,ceiling,floor,{x:view.x,y:view.y,angle:view.angle},fov,EXPEDITION_PROJECTION_SCALE,
+        {floor:surfaceMaterials.get(floor),ceiling:surfaceMaterials.get(ceiling),lights:surfaceLights});
       const wallDepth = drawRaycastWalls({context:ctx,width,height,map:visualMap,positionX:view.x,positionY:view.y,directionX:lookX,directionY:lookY,
-        planeX:-lookY * fov,planeY:lookX * fov,wallImage:wallImages[0],wallImages,doorImage:door,exitImage:exit,lockedGateInset:0.72,warmLights,
+        planeX:-lookY * fov,planeY:lookX * fov,wallImage:wallImages[0],wallImages,doorImage:door,exitImage:exit,lockedGateInset:0.72,warmLights,surfaceMaterials,
         projectionScale:EXPEDITION_PROJECTION_SCALE});
       const spriteDepth = new Float32Array(width).fill(Infinity);
       const sorted = [...actors].sort((first,second) => {
@@ -182,6 +215,8 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
       for (const actor of sorted) drawActor(view,actor,spriteDepth,wallDepth,now);
       if (ctx.canvas.dataset.worldReliefActive !== String(reliefDrawn)) ctx.canvas.dataset.worldReliefActive = String(reliefDrawn);
       drawDungeonAtmosphere(ctx,width,height,0);
+      const painted=String(surfaceMaterials.size);
+      if(ctx.canvas.dataset.surfaceMaterialsPainted!==painted)ctx.canvas.dataset.surfaceMaterialsPainted=painted;
     };
     const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
     const from = {...camera.current};
@@ -215,6 +250,6 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
     if (snap) { camera.current = target; draw(target); }
     if (!snap || (active && !motionPreference.matches)) frame = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(frame);
-  },[images,cacheMaterial,position,facing,cleared,bypassed,collected,teleportToken,animatedActorId,chosenRoute,canvasWidth]);
-  return <><canvas aria-label="First-person labyrinth" ref={canvas} data-world-relief={cacheMaterial ? "amphora" : undefined} data-sealed-tiles={sealedForkCells(chosenRoute).map(cell=>`${cell.x},${cell.y}`).join(';')} width={canvasWidth} height={BASE_HEIGHT}/>{failed && <p role="alert">Dungeon artwork failed to load.</p>}</>;
+  },[images,cacheMaterial,surfaceMaterials,position,facing,cleared,bypassed,collected,teleportToken,animatedActorId,chosenRoute,canvasWidth]);
+  return <><canvas aria-label="First-person labyrinth" ref={canvas} data-surface-materials={surfaceMaterials.size} data-world-relief={cacheMaterial ? "amphora" : undefined} data-sealed-tiles={sealedForkCells(chosenRoute).map(cell=>`${cell.x},${cell.y}`).join(';')} width={canvasWidth} height={BASE_HEIGHT}/>{failed && <p role="alert">Dungeon artwork failed to load.</p>}</>;
 }
