@@ -17,7 +17,10 @@ async function ready() {
 
 async function verify(browser,viewport,touch,blockRelief=false) {
   const page=await browser.newPage({viewport,hasTouch:touch,isMobile:touch,reducedMotion:'reduce'});
-  if(blockRelief) await page.route('**/amphora.normal.png',route=>route.abort());
+  if(blockRelief) {
+    await page.route('**/amphora.normal.png',route=>route.abort());
+    await page.route('**/minoan_floor.normal.png',route=>route.abort());
+  }
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   const root=page.locator('.play04');
@@ -43,6 +46,9 @@ async function verify(browser,viewport,touch,blockRelief=false) {
   await button('Choose Hoplite').waitFor();
   await action(button('Choose Hoplite'));
   await action(page.locator('[data-start-kit="kopis"]'));
+  // All four active surface materials decode, or only the missing optional floor
+  // companion falls back while the remaining three still prepare.
+  await page.waitForFunction(count=>document.querySelector('canvas[aria-label="First-person labyrinth"]')?.getAttribute('data-surface-materials')===String(count),blockRelief?3:4,{timeout:10000});
   if(touch) await action(button('Pack'));
   const tables=page.getByRole('region',{name:'Hero attributes'});
   await tables.getByRole('heading',{name:'Secondary Stats'}).waitFor();
@@ -111,10 +117,42 @@ async function verify(browser,viewport,touch,blockRelief=false) {
   await page.close();
 }
 
+// Compare the actual rendered scene at the same camera pose, not just decoded assets.
+async function surfaceFrame(browser,enabled){
+  const page=await browser.newPage({viewport:{width:1366,height:768},reducedMotion:'reduce'});
+  try{
+    if(!enabled) await page.route('**/materials/minoan_*.normal.png',route=>route.abort());
+    await page.goto(origin,{waitUntil:'networkidle'});
+    await page.getByRole('button',{name:'New Expedition',exact:true}).click();
+    await page.getByRole('button',{name:'Choose Hoplite',exact:true}).click();
+    await page.locator('[data-start-kit="kopis"]').click();
+    const scene=page.locator('canvas[aria-label="First-person labyrinth"]');
+    await page.waitForFunction(count=>{
+      const c=document.querySelector('canvas[aria-label="First-person labyrinth"]');
+      return c?.dataset.cameraPose && c.dataset.surfaceMaterials===String(count) && c.dataset.surfaceMaterialsPainted===String(count);
+    },enabled?4:0,{timeout:10000});
+    return await scene.evaluate(c=>{
+      const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+      let hash=2166136261;
+      for(let i=0;i<data.length;i++)hash=Math.imul(hash^data[i],16777619)>>>0;
+      return {pose:c.dataset.cameraPose,width:c.width,height:c.height,hash};
+    });
+  }finally{await page.close();}
+}
+async function verifySurfacePixels(browser){
+  const plain=await surfaceFrame(browser,false);
+  const relief=await surfaceFrame(browser,true);
+  assert.deepEqual([relief.pose,relief.width,relief.height],[plain.pose,plain.width,plain.height],
+    'Surface material fallback must not change camera pose or raster size.');
+  assert.notEqual(relief.hash,plain.hash,'Prepared surface materials must affect the real Expedition pixels.');
+  console.log('Dungeon surface maps affect actual pixels and preserve the camera pose.');
+}
+
 let browser;
 (async()=>{
   await ready();
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),headless:true,args:['--no-sandbox']});
+  await verifySurfacePixels(browser);
   await verify(browser,{width:1366,height:768},false);
   await verify(browser,{width:740,height:360},true);
   await verify(browser,{width:740,height:320},true,true);

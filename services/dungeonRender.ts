@@ -1,4 +1,5 @@
 import type { PlayerTransform } from '../types';
+import { planeLightAt, surfaceDelta, type PlaneRelief } from './surfaceRelief';
 
 interface TexturePixels { pixels: Uint8ClampedArray; size: number }
 interface PlaneSurface { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D; image: ImageData }
@@ -47,7 +48,7 @@ export function planeRow(width: number, height: number, row: number, transform: 
 }
 
 export function drawPerspectivePlanes(context: CanvasRenderingContext2D, width: number, height: number,
-  ceiling: HTMLImageElement, floor: HTMLImageElement, transform: PlayerTransform, fov = 0.6, projectionScale = 1): void {
+  ceiling: HTMLImageElement, floor: HTMLImageElement, transform: PlayerTransform, fov = 0.6, projectionScale = 1, relief?: PlaneRelief): void {
   const scale = Math.min(0.5, 480 / width, 360 / height);
   const w = Math.max(1, Math.round(width * scale)), h = Math.max(2, Math.round(height * scale));
   let surface = surfaces.get(context);
@@ -62,12 +63,32 @@ export function drawPerspectivePlanes(context: CanvasRenderingContext2D, width: 
     const ray = planeRow(w, h, row, transform, fov, projectionScale);
     const light = (ceilingRow ? 0.38 : 0.9) / (1 + ray.distance * 0.28);
     let x = ray.x, y = ray.y;
+    const material=ceilingRow?relief?.ceiling:relief?.floor;
+    // Keep the existing bounded raster size. Sample local light every eight pixels
+    // and interpolate the weighted vectors; distant samples fade to zero.
+    const useRelief=material && relief && relief.lights.length>0 && ray.distance<12 && material.size===texture.size;
+    let lx=0,ly=0,lz=0,dlx=0,dly=0,dlz=0;
     for (let column = 0; column < w; column++) {
+      if(useRelief && column%8===0){
+        const span=Math.min(8,w-column);
+        const a=planeLightAt(x,y,ceilingRow,relief.lights);
+        const b=planeLightAt(x+ray.stepX*span,y+ray.stepY*span,ceilingRow,relief.lights);
+        lx=a.x;ly=a.y;lz=a.z;
+        dlx=(b.x-a.x)/span;dly=(b.y-a.y)/span;dlz=(b.z-a.z)/span;
+      }
       const tx = Math.floor((x - Math.floor(x)) * texture.size), ty = Math.floor((y - Math.floor(y)) * texture.size);
       const source = (ty * texture.size + tx) * 4, target = (row * w + column) * 4;
-      pixels[target] = texture.pixels[source] * light;
-      pixels[target + 1] = texture.pixels[source + 1] * light * 0.94;
-      pixels[target + 2] = texture.pixels[source + 2] * light * 0.84;
+      let shadedLight=light;
+      if(useRelief){
+        const delta=surfaceDelta(material.coefficients,(ty*texture.size+tx)*3,lx,ly,lz);
+        // Existing distance/ambient lighting remains; the local contribution only
+        // changes its intensity in a bounded, normal-dependent way.
+        shadedLight=light*(1+delta);
+        lx+=dlx;ly+=dly;lz+=dlz;
+      }
+      pixels[target] = texture.pixels[source] * shadedLight;
+      pixels[target + 1] = texture.pixels[source + 1] * shadedLight * 0.94;
+      pixels[target + 2] = texture.pixels[source + 2] * shadedLight * 0.84;
       pixels[target + 3] = 255;
       x += ray.stepX; y += ray.stepY;
     }
