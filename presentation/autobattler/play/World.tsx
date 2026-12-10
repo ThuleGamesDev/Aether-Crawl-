@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getWorldMaterial } from '../../../data/worldMaterials';
 import { prepareSurfaceRelief, type SurfaceRelief } from '../../../services/surfaceRelief';
-import { lightAtSprite, prepareWorldRelief, relitSprite } from '../../../services/worldRelief';
+import { lightAtSprite, prepareWorldRelief, relitSprite, type PreparedWorldRelief } from '../../../services/worldRelief';
 import { biomeVisuals, getEnemyVisualPath, propVisuals } from '../../../data/assetRegistry';
 import { drawRaycastWalls } from '../../../services/raycastWalls';
 import { drawPerspectivePlanes, drawDungeonAtmosphere } from '../../../services/dungeonRender';
@@ -22,10 +22,19 @@ const enemyPaths = floorEncounters.map(encounter => {
   return path;
 });
 const cachePath = propVisuals.amphora;
-const cacheMaterialDefinition = getWorldMaterial(cachePath);
-const surfacePaths = [...palace.wallVariants,palace.floor,palace.ceiling];
-const paths = [...palace.wallVariants,palace.floor,palace.ceiling,palace.door,palace.exit,...enemyPaths,cachePath,'assets/maze/characters/charon/charon_front.png',
-  palace.torch,'assets/maze/vfx/promethean_flame.png'].map(asset);
+const flamePath = '/assets/maze/vfx/promethean_flame.png';
+const charonPath = '/assets/maze/characters/charon/charon_front.png';
+const surfacePaths = [...palace.wallVariants, palace.floor, palace.ceiling];
+const spritePaths = [...enemyPaths, cachePath, charonPath];
+const paths = [...surfacePaths, palace.door, palace.exit, ...spritePaths,
+  palace.torch, flamePath];
+const materialPaths = [...new Set([...surfacePaths, palace.door, ...spritePaths])];
+const loadImage = async (path: string) => {
+  const img = new Image();
+  img.src = asset(path);
+  await img.decode();
+  return img;
+};
 const wallTorches = [
   {id:'torch-approach',x:2.88,y:5.13}, {id:'torch-north',x:4.48,y:3.11},
   {id:'torch-south',x:4.48,y:7.89}, {id:'torch-vault',x:10.45,y:5.11},
@@ -69,71 +78,66 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
   useEffect(() => {
     if (hitEventId) impact.current = {actorId:animatedActorId,time:performance.now()};
   },[animatedActorId,hitEventId]);
-  const [images,setImages] = useState<HTMLImageElement[]>([]);
-  const [failed,setFailed] = useState(false);
-  const [surfaceMaps,setSurfaceMaps] = useState<ReadonlyMap<string,readonly [HTMLImageElement,HTMLImageElement]>>(new Map());
+  const [images, setImages] = useState<ReadonlyMap<string, HTMLImageElement>>(new Map());
+  const [failed, setFailed] = useState(false);
+  const [maps, setMaps] = useState<ReadonlyMap<string, readonly [HTMLImageElement, HTMLImageElement]>>(new Map());
   useEffect(() => {
-    let live=true;
-    const load=async(path:string)=>{const img=new Image();img.src=asset(path);await img.decode();return img;};
-    Promise.all(surfacePaths.map(async path=>{
-      const definition=getWorldMaterial(path);
-      if(!definition)return null;
-      try{
-        const maps=await Promise.all([load(definition.depth),load(definition.normal)]);
-        return [path,maps] as const;
-      }catch{return null;}
-    })).then(entries=>{
-      if(!live)return;
-      const loaded=new Map<string,readonly [HTMLImageElement,HTMLImageElement]>();
-      for(const entry of entries)if(entry)loaded.set(entry[0],entry[1]);
-      setSurfaceMaps(loaded);
+    let live = true;
+    Promise.all(materialPaths.map(async path => {
+      const definition = getWorldMaterial(path);
+      if (!definition) return;
+      try {
+        const pair = await Promise.all([loadImage(definition.depth), loadImage(definition.normal)] as const);
+        return [path, pair] as const;
+      } catch {
+        // A missing companion affects only its own material.
+      }
+    })).then(entries => {
+      if (live) setMaps(new Map(entries.filter(entry => entry !== undefined)));
     });
-    return()=>{live=false;};
-  },[]);
-  const surfaceMaterials=useMemo(()=>{
-    const prepared=new Map<HTMLImageElement,SurfaceRelief>();
-    surfacePaths.forEach((path,index)=>{
-      const source=images[index],maps=surfaceMaps.get(path);
-      if(!source || !maps)return;
-      const material=prepareSurfaceRelief(source,maps[0],maps[1],index<palace.wallVariants.length);
-      if(material)prepared.set(source,material);
-    });
+    Promise.all(paths.map(async path => [path, await loadImage(path)] as const)).then(
+      entries => { if (live) setImages(new Map(entries)); },
+      () => { if (live) setFailed(true); },
+    );
+    return () => { live = false; };
+  }, []);
+  const surfaceMaterials = useMemo(() => {
+    const prepared = new Map<HTMLImageElement, SurfaceRelief>();
+    for (const [index, path] of surfacePaths.entries()) {
+      const source = images.get(path);
+      const pair = maps.get(path);
+      if (!source || !pair) continue;
+      const material = prepareSurfaceRelief(source, ...pair, index < palace.wallVariants.length);
+      if (material) prepared.set(source, material);
+    }
     return prepared;
-  },[images,surfaceMaps]);
-  const [cacheMaps,setCacheMaps] = useState<readonly [HTMLImageElement, HTMLImageElement] | null>(null);
-  // Optional companions load independently of the required dungeon artwork.
-  useEffect(() => {
-    if (!cacheMaterialDefinition) return;
-    let live = true;
-    const load = async (path: string) => {
-      const img = new Image(); img.src = asset(path); await img.decode(); return img;
-    };
-    Promise.all([load(cacheMaterialDefinition.depth),load(cacheMaterialDefinition.normal)]).then(
-      maps => { if (live) setCacheMaps(maps); }, () => { /* Keep the original sprite on failure. */ });
-    return () => { live = false; };
-  },[]);
-  const cacheMaterial = useMemo(() => {
-    const source = images[palace.wallVariants.length + 4 + floorEncounters.length];
-    return source && cacheMaps ? prepareWorldRelief(source,cacheMaps[0],cacheMaps[1]) : null;
-  },[images,cacheMaps]);
-  useEffect(() => {
-    let live = true;
-    Promise.all(paths.map(async path => {
-      const img = new Image(); img.src = path; await img.decode(); return img;
-    })).then(loaded => { if (live) setImages(loaded); },() => { if (live) setFailed(true); });
-    return () => { live = false; };
-  },[]);
+  }, [images, maps]);
+  const gateMaterial = useMemo(() => {
+    const source = images.get(palace.door);
+    const pair = maps.get(palace.door);
+    return source && pair ? prepareSurfaceRelief(source, ...pair, true) : null;
+  }, [images, maps]);
+  const spriteMaterials = useMemo(() => {
+    const prepared = new Map<HTMLImageElement, PreparedWorldRelief>();
+    for (const path of spritePaths) {
+      const source = images.get(path);
+      const pair = maps.get(path);
+      if (!source || !pair || prepared.has(source)) continue;
+      const material = prepareWorldRelief(source, ...pair);
+      if (material) prepared.set(source, material);
+    }
+    return prepared;
+  }, [images, maps]);
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d');
-    if (!ctx || !images.length) return;
-    const wallImages = images.slice(0,palace.wallVariants.length);
-    const [floor,ceiling,door,exit] = images.slice(palace.wallVariants.length,palace.wallVariants.length + 4);
-    const enemyStart = palace.wallVariants.length + 4;
-    const enemyImages = images.slice(enemyStart,enemyStart + floorEncounters.length);
-    const cacheImage = images[enemyStart + floorEncounters.length];
-    const charonImage = images[enemyStart + floorEncounters.length + 1];
-    const torchImage = images[enemyStart + floorEncounters.length + 2];
-    const flameImage = images[enemyStart + floorEncounters.length + 3];
+    if (!ctx || !images.size) return;
+    const wallImages = palace.wallVariants.map(path => images.get(path)!);
+    const [floor, ceiling, door, exit] = [palace.floor, palace.ceiling, palace.door, palace.exit].map(path => images.get(path)!);
+    const enemyImages = new Map(floorEncounters.map((enemy, index) => [enemy.id, images.get(enemyPaths[index])!]));
+    const cacheImage = images.get(cachePath)!;
+    const charonImage = images.get(charonPath)!;
+    const torchImage = images.get(palace.torch)!;
+    const flameImage = images.get(flamePath)!;
     // This copy is only the renderer's wall grid; movement continues to use firstRouteStep.
     const visualMap: number[][] = floorMap.map(row=>[...row]);
     for (const cell of sealedForkCells(chosenRoute)) visualMap[cell.y][cell.x] = TileType.LOCKED;
@@ -161,11 +165,9 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
       const size = tileHeight * actor.scale;
       const left = width * 0.5 * (1 + (-ex * lookY + ey * lookX) / (fov * depth)) - size / 2;
       const baseImage = actor.kind === 'torch' ? torchImage : actor.kind === 'charon' ? charonImage : actor.kind === 'cache' ? cacheImage
-        : enemyImages[floorEncounters.findIndex(enemy => enemy.id === actor.id)];
+        : enemyImages.get(actor.id);
       if (!baseImage) return;
-      const image = actor.kind === 'cache' && cacheMaterial
-        ? relitSprite(cacheMaterial,lightAtSprite(actor.x + 0.5,actor.y + 0.5,view.angle,reliefLights))
-        : baseImage;
+      let image: HTMLImageElement | HTMLCanvasElement | undefined;
       const pulse = Number.isFinite(now) && actor.id === animatedActorId;
       const hitAge = now - impact.current.time;
       const recoil = pulse && actor.id === impact.current.actorId && hitAge >= 0 && hitAge < 220
@@ -180,6 +182,12 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
       const top = isTorch ? height/2 - spriteHeight*0.3 : bottom - spriteHeight;
       for (let x = Math.max(0,Math.ceil(left)); x < Math.min(width,left + size); x++) {
         if (depth >= wallDepth[x] || depth >= spriteDepth[x]) continue;
+        if (!image) {
+          const material = spriteMaterials.get(baseImage);
+          image = material
+            ? relitSprite(material, lightAtSprite(actor.x + 0.5, actor.y + 0.5, view.angle, reliefLights))
+            : baseImage;
+        }
         const sourceX = Math.max(0,Math.min(image.width - 1,Math.floor((x - left) / size * image.width)));
         ctx.drawImage(image,sourceX,0,1,image.height,x,top,1,spriteHeight);
         if (image !== baseImage) reliefDrawn = true;
@@ -205,7 +213,7 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
         {floor:surfaceMaterials.get(floor),ceiling:surfaceMaterials.get(ceiling),lights:surfaceLights});
       const wallDepth = drawRaycastWalls({context:ctx,width,height,map:visualMap,positionX:view.x,positionY:view.y,directionX:lookX,directionY:lookY,
         planeX:-lookY * fov,planeY:lookX * fov,wallImage:wallImages[0],wallImages,doorImage:door,exitImage:exit,lockedGateInset:0.72,warmLights,surfaceMaterials,
-        projectionScale:EXPEDITION_PROJECTION_SCALE});
+        lockedGateRelief: gateMaterial ? {material: gateMaterial, lights: surfaceLights} : undefined, projectionScale:EXPEDITION_PROJECTION_SCALE});
       const spriteDepth = new Float32Array(width).fill(Infinity);
       const sorted = [...actors].sort((first,second) => {
         const distance = (actor: Actor) => Math.hypot(actor.x + 0.5 - view.x,actor.y + 0.5 - view.y);
@@ -250,6 +258,8 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
     if (snap) { camera.current = target; draw(target); }
     if (!snap || (active && !motionPreference.matches)) frame = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(frame);
-  },[images,cacheMaterial,surfaceMaterials,position,facing,cleared,bypassed,collected,teleportToken,animatedActorId,chosenRoute,canvasWidth]);
-  return <><canvas aria-label="First-person labyrinth" ref={canvas} data-surface-materials={surfaceMaterials.size} data-world-relief={cacheMaterial ? "amphora" : undefined} data-sealed-tiles={sealedForkCells(chosenRoute).map(cell=>`${cell.x},${cell.y}`).join(';')} width={canvasWidth} height={BASE_HEIGHT}/>{failed && <p role="alert">Dungeon artwork failed to load.</p>}</>;
+  },[images,spriteMaterials,gateMaterial,surfaceMaterials,position,facing,cleared,bypassed,collected,teleportToken,animatedActorId,chosenRoute,canvasWidth]);
+  const cacheImage = images.get(cachePath);
+  const hasCacheRelief = cacheImage && spriteMaterials.has(cacheImage);
+  return <><canvas aria-label="First-person labyrinth" ref={canvas} data-surface-materials={surfaceMaterials.size} data-world-relief={hasCacheRelief ? "amphora" : undefined} data-sprite-materials={spriteMaterials.size} data-gate-material={Boolean(gateMaterial)} data-sealed-tiles={sealedForkCells(chosenRoute).map(cell=>`${cell.x},${cell.y}`).join(';')} width={canvasWidth} height={BASE_HEIGHT}/>{failed && <p role="alert">Dungeon artwork failed to load.</p>}</>;
 }

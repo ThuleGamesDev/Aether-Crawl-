@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Offline, deterministic geometric relief bake. No runtime AI or external dependencies.
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
+import { charonHeight, raiderHeight, sealedGateHeight } from './world-relief-shapes.mjs';
 function amphoraHeight(x,y) {
   // Authored silhouette profile (UV coordinates), separate from painted color.
   const profile=[[.035,.13],[.052,.195],[.085,.206],[.115,.185],[.15,.151],[.23,.155],[.27,.179],[.32,.225],[.38,.272],[.45,.306],[.53,.309],[.61,.288],[.69,.251],[.77,.198],[.84,.151],[.885,.119],[.915,.135],[.94,.174],[.965,.167],[.983,.12]];
@@ -36,25 +38,32 @@ function amphoraHeight(x,y) {
   return Math.max(0,Math.min(1,h));
 }
 
-function makeMaps(size) {
-  const values=new Float64Array(size*size),depth=new Uint8Array(size*size),normal=new Uint8Array(size*size*3);
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-    const i=y*size+x;
-    values[i]=amphoraHeight((x+.5)/size,(y+.5)/size);
-    depth[i]=Math.round(values[i]*255);
+function makeMaps(width, height, shape, strength) {
+  const values = new Float64Array(width * height);
+  const depth = new Uint8Array(values.length);
+  const normal = new Uint8Array(values.length * 3);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      values[i] = Math.max(0, Math.min(1, shape((x + .5) / width, (y + .5) / height)));
+      depth[i] = Math.round(values[i] * 255);
+    }
   }
-  const at=(x,y)=>values[Math.max(0,Math.min(size-1,y))*size+Math.max(0,Math.min(size-1,x))];
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-    const i=y*size+x,h=values[i];
-    const sample=(a,b)=>{const v=at(a,b);return v===0?h:v;};
-    const nx=h?-(sample(x+1,y)-sample(x-1,y))*size*.10:0;
-    const ny=h?(sample(x,y+1)-sample(x,y-1))*size*.10:0;
-    const len=Math.hypot(nx,ny,1);
-    normal[i*3]=Math.round((nx/len*.5+.5)*255);
-    normal[i*3+1]=Math.round((ny/len*.5+.5)*255);
-    normal[i*3+2]=Math.round((1/len*.5+.5)*255);
+  const at = (x, y) => values[Math.max(0, Math.min(height - 1, y)) * width + Math.max(0, Math.min(width - 1, x))];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const h = values[i];
+      const sample = (a, b) => at(a, b) || h;
+      const nx = h ? -(sample(x + 1, y) - sample(x - 1, y)) * width * strength : 0;
+      const ny = h ? (sample(x, y + 1) - sample(x, y - 1)) * height * strength : 0;
+      const len = Math.hypot(nx, ny, 1);
+      normal[i * 3] = Math.round((nx / len * .5 + .5) * 255);
+      normal[i * 3 + 1] = Math.round((ny / len * .5 + .5) * 255);
+      normal[i * 3 + 2] = Math.round((1 / len * .5 + .5) * 255);
+    }
   }
-  return {depth,normal};
+  return { depth, normal };
 }
 
 function concat(parts){const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let o=0;for(const p of parts){out.set(p,o);o+=p.length;}return out;}
@@ -72,15 +81,28 @@ function zlibStore(bytes){
   for(const v of bytes){a=(a+v)%65521;b=(b+a)%65521;}blocks.push(be32((b<<16)|a));return concat(blocks);
 }
 
-function encodePng(size,pixels,channels){
-  const stride=size*channels,scan=new Uint8Array((stride+1)*size);
-  for(let y=0;y<size;y++)scan.set(pixels.subarray(y*stride,(y+1)*stride),y*(stride+1)+1);
-  return concat([Uint8Array.of(137,80,78,71,13,10,26,10),pngChunk("IHDR",concat([be32(size),be32(size),Uint8Array.of(8,channels===1?0:2,0,0,0)])),pngChunk("IDAT",zlibStore(scan)),pngChunk("IEND",new Uint8Array())]);
+function encodePng(width, height, pixels, channels, compress) {
+  const stride = width * channels;
+  const scan = new Uint8Array((stride + 1) * height);
+  for (let y = 0; y < height; y++) scan.set(pixels.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
+  const header = concat([be32(width), be32(height), Uint8Array.of(8, channels === 1 ? 0 : 2, 0, 0, 0)]);
+  return concat([
+    Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10),
+    pngChunk("IHDR", header), pngChunk("IDAT", compress(scan)), pngChunk("IEND", new Uint8Array()),
+  ]);
 }
 
-const size = 181; // Half-resolution maps for the 362 x 362 source sprite.
-const maps = makeMaps(size);
+const materials = [
+  { name: 'amphora', width: 181, height: 181, shape: amphoraHeight, strength: .10 },
+  { name: 'charon_front', width: 192, height: 288, shape: charonHeight, strength: .036 },
+  { name: 'labyrinth_raider', width: 209, height: 209, shape: raiderHeight, strength: .038 },
+  { name: 'sealed_gate', width: 256, height: 256, shape: sealedGateHeight, strength: .026 },
+];
 const dir = new URL('../public/assets/maze/materials/', import.meta.url);
 mkdirSync(dir, { recursive: true });
-writeFileSync(new URL('amphora.depth.png', dir), encodePng(size, maps.depth, 1));
-writeFileSync(new URL('amphora.normal.png', dir), encodePng(size, maps.normal, 3));
+for (const { name, width, height, shape, strength } of materials) {
+  const { depth, normal } = makeMaps(width, height, shape, strength);
+  const compress = name === 'amphora' ? zlibStore : deflateSync;
+  writeFileSync(new URL(name + '.depth.png', dir), encodePng(width, height, depth, 1, compress));
+  writeFileSync(new URL(name + '.normal.png', dir), encodePng(width, height, normal, 3, compress));
+}

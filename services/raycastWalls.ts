@@ -1,4 +1,5 @@
 import { TileType } from '../types';
+import type { WorldLight } from './worldRelief';
 import { VIEW_DISTANCE } from '../constants';
 import { drawWallReliefColumn, wallLightAt, type SurfaceRelief } from './surfaceRelief';
 
@@ -20,7 +21,8 @@ export function drawRaycastWalls(args: {
   projectionScale?: number;
   surfaceMaterials?: ReadonlyMap<HTMLImageElement,SurfaceRelief>;
   lockedGateInset?: number;
-  warmLights?: readonly { x: number; y: number; radius: number; intensity: number }[];
+  warmLights?: readonly WorldLight[];
+  lockedGateRelief?: { material: SurfaceRelief; lights: readonly WorldLight[] };
 }): Float32Array {
   const { context, width, height, map, positionX, positionY, directionX, directionY, planeX, planeY, wallImage, doorImage, exitImage } = args;
   const wallImages = args.wallImages?.length ? args.wallImages : [wallImage];
@@ -139,9 +141,10 @@ export function drawRaycastWalls(args: {
         const falloff = Math.max(0,1 - d2 / (source.radius * source.radius));
         strength = Math.max(strength,falloff * falloff * source.intensity);
       }
-      const material=args.surfaceMaterials?.get(texture);
-      if(material){
-        const local=wallLightAt(hitX,hitY,side,stepX,stepY,flipped,args.warmLights);
+      const gateRelief = tileType === TileType.LOCKED ? args.lockedGateRelief : undefined;
+      const material = gateRelief?.material ?? args.surfaceMaterials?.get(texture);
+      if (material) {
+        const local = wallLightAt(hitX, hitY, side, stepX, stepY, flipped, gateRelief?.lights ?? args.warmLights);
         drawWallReliefColumn(context,material,(textureX+0.5)/texture.width,screenX,drawStart,2,lineHeight,local.tangent,local.strength);
       }
       if (strength > 0) {
