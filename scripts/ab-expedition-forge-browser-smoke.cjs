@@ -15,12 +15,31 @@ async function ready() {
   throw new Error('Production preview failed to start.');
 }
 
-async function verify(browser,viewport,touch,blockRelief=false) {
+const sceneSelector = 'canvas[aria-label="First-person labyrinth"]';
+
+function frameFingerprint(canvas) {
+  const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+  let hash = 2166136261;
+  for (const byte of data) hash = Math.imul(hash ^ byte, 16777619) >>> 0;
+  return { pose: canvas.dataset.cameraPose, width: canvas.width, height: canvas.height, hash };
+}
+
+async function verify(browser,viewport,touch,{blockRelief=false, blockActorAndGateRelief=false, captureMaterials=false} = {}) {
   const page=await browser.newPage({viewport,hasTouch:touch,isMobile:touch,reducedMotion:'reduce'});
   if(blockRelief) {
     await page.route('**/amphora.normal.png',route=>route.abort());
     await page.route('**/minoan_floor.normal.png',route=>route.abort());
   }
+  if (blockActorAndGateRelief) {
+    await page.route(/\/(charon_front|labyrinth_raider|sealed_gate)\.normal\.png$/, route => route.abort());
+  }
+  const frames = {};
+  const scene = page.locator(sceneSelector);
+  const capture = async (label, pose) => {
+    await page.waitForFunction(({ selector, pose }) =>
+      document.querySelector(selector)?.dataset.cameraPose === pose, { selector: sceneSelector, pose });
+    frames[label] = await scene.evaluate(frameFingerprint);
+  };
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   const root=page.locator('.play04');
@@ -49,6 +68,10 @@ async function verify(browser,viewport,touch,blockRelief=false) {
   // All four active surface materials decode, or only the missing optional floor
   // companion falls back while the remaining three still prepare.
   await page.waitForFunction(count=>document.querySelector('canvas[aria-label="First-person labyrinth"]')?.getAttribute('data-surface-materials')===String(count),blockRelief?3:4,{timeout:10000});
+  await page.waitForFunction(({ selector, sprites, gate }) => {
+    const scene = document.querySelector(selector);
+    return scene?.dataset.spriteMaterials === String(sprites) && scene.dataset.gateMaterial === String(gate);
+  }, { selector: sceneSelector, sprites: 3 - Number(blockRelief) - 2 * Number(blockActorAndGateRelief), gate: !blockActorAndGateRelief });
   if(touch) await action(button('Pack'));
   const tables=page.getByRole('region',{name:'Hero attributes'});
   await tables.getByRole('heading',{name:'Secondary Stats'}).waitFor();
@@ -58,7 +81,13 @@ async function verify(browser,viewport,touch,blockRelief=false) {
   if(touch) await action(button('World'));
   await move('forward','→ East · 2,5');await move('forward','→ East · 3,5');
   await action(button('North · safer'));
+  if (captureMaterials) {
+    await move('turn-right', '↓ South · 3,5');
+    await capture('sealed gate', '3.5000,5.5000,1.5708');
+    await move('turn-left', '→ East · 3,5');
+  }
   for(const [id,to] of [['turn-left','↑ North · 3,5'],['forward','↑ North · 3,4'],['forward','↑ North · 3,3'],['turn-right','→ East · 3,3'],['forward','→ East · 4,3']])await move(id,to);
+  if (captureMaterials) await capture('Labyrinth Raider', '4.5000,3.5000,0.0000');
   await action(button('Fight'));
   const reward=page.locator('[data-loot-option="north-raider-1"]');
   await reward.waitFor({timeout:25_000});
@@ -92,6 +121,11 @@ async function verify(browser,viewport,touch,blockRelief=false) {
   await move('forward','→ East · 9,5');
   await action(button('Talk to Charon'));
   await action(button('Leave Charon'));
+  if (captureMaterials) {
+    await move('turn-left', '↑ North · 9,5');
+    await capture('Charon', '9.5000,5.5000,-1.5708');
+    await move('turn-right', '→ East · 9,5');
+  }
   await action(button('Open forge'));
   await forge.waitFor();
   assert.equal(await page.locator('.play-compass').innerText(),'→ East · 9,5','Reopening the Forge does not backtrack or teleport the player.');
@@ -115,6 +149,7 @@ async function verify(browser,viewport,touch,blockRelief=false) {
   assert.deepEqual(errors,[]);
   console.log(`Forge: ${viewport.width}×${viewport.height}, stats, return from Charon and real North loot fusion verified`);
   await page.close();
+  return frames;
 }
 
 // Compare the actual rendered scene at the same camera pose, not just decoded assets.
@@ -131,12 +166,7 @@ async function surfaceFrame(browser,enabled){
       const c=document.querySelector('canvas[aria-label="First-person labyrinth"]');
       return c?.dataset.cameraPose && c.dataset.surfaceMaterials===String(count) && c.dataset.surfaceMaterialsPainted===String(count);
     },enabled?4:0,{timeout:10000});
-    return await scene.evaluate(c=>{
-      const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
-      let hash=2166136261;
-      for(let i=0;i<data.length;i++)hash=Math.imul(hash^data[i],16777619)>>>0;
-      return {pose:c.dataset.cameraPose,width:c.width,height:c.height,hash};
-    });
+    return await scene.evaluate(frameFingerprint);
   }finally{await page.close();}
 }
 async function verifySurfacePixels(browser){
@@ -153,7 +183,14 @@ let browser;
   await ready();
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),headless:true,args:['--no-sandbox']});
   await verifySurfacePixels(browser);
-  await verify(browser,{width:1366,height:768},false);
+  const lit = await verify(browser, {width:1366,height:768}, false, {captureMaterials:true});
+  const plain = await verify(browser, {width:1366,height:768}, false, {captureMaterials:true, blockActorAndGateRelief:true});
+  for (const [label, {hash, ...frame}] of Object.entries(lit)) {
+    const {hash: plainHash, ...plainFrame} = plain[label];
+    assert.deepEqual(frame, plainFrame, label + ' fallback preserves pose and raster size');
+    assert.notEqual(hash, plainHash, label + ' relief changes visible pixels');
+  }
+  console.log('Charon, Labyrinth Raider and sealed gate maps affect actual pixels and fall back independently of surface maps.');
   await verify(browser,{width:740,height:360},true);
-  await verify(browser,{width:740,height:320},true,true);
+  await verify(browser,{width:740,height:320},true,{blockRelief:true});
 })().catch(err=>{console.error(err);process.exitCode=1;}).finally(async()=>{await browser?.close();server.kill('SIGTERM');});

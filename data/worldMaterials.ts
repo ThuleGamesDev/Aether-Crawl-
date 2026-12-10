@@ -31,6 +31,18 @@ export const worldMaterials: Readonly<Record<string, WorldMaterialDefinition>> =
     depth: '/assets/maze/materials/minoan_ceiling.depth.png',
     normal: '/assets/maze/materials/minoan_ceiling.normal.png',
   },
+  '/assets/maze/characters/charon/charon_front.png': {
+    depth: '/assets/maze/materials/charon_front.depth.png',
+    normal: '/assets/maze/materials/charon_front.normal.png',
+  },
+  '/assets/maze/enemies/labyrinth_raider.png': {
+    depth: '/assets/maze/materials/labyrinth_raider.depth.png',
+    normal: '/assets/maze/materials/labyrinth_raider.normal.png',
+  },
+  '/assets/maze/tiles/palace_foundations_door.png': {
+    depth: '/assets/maze/materials/sealed_gate.depth.png',
+    normal: '/assets/maze/materials/sealed_gate.normal.png',
+  },
   '/assets/maze/props/amphora.png': {
     depth: '/assets/maze/materials/amphora.depth.png',
     normal: '/assets/maze/materials/amphora.normal.png',
