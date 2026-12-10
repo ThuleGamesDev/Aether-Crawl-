@@ -1,3 +1,0 @@
-b1be6ca564e25bc5fcfb96ca07627b6917ab94a10db0fe10d630b39c5e0e965d  docs/evidence/AB_R1B_HF1/art-audit/generated-static-enemies/source-atlas-01.png
-11e099642e6074c6079f05310f66335859ea69690acb27ac0838de5a0d2a7b50  docs/evidence/AB_R1B_HF1/art-audit/generated-static-enemies/source-atlas-02.png
-334b8608bebb9852d7761d6a288988b255736ac2eba2faa29a7138e9f973bf5f  docs/evidence/AB_R1B_HF1/art-audit/generated-static-enemies/source-atlas-03.png
