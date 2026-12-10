@@ -1,4 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { getWorldMaterial } from '../../../data/worldMaterials';
+import { lightAtSprite, prepareWorldRelief, relitSprite } from '../../../services/worldRelief';
 import { biomeVisuals, getEnemyVisualPath, propVisuals } from '../../../data/assetRegistry';
 import { drawRaycastWalls } from '../../../services/raycastWalls';
 import { drawPerspectivePlanes, drawDungeonAtmosphere } from '../../../services/dungeonRender';
@@ -19,6 +21,7 @@ const enemyPaths = floorEncounters.map(encounter => {
   return path;
 });
 const cachePath = propVisuals.amphora;
+const cacheMaterialDefinition = getWorldMaterial(cachePath);
 const paths = [...palace.wallVariants,palace.floor,palace.ceiling,palace.door,palace.exit,...enemyPaths,cachePath,'assets/maze/characters/charon/charon_front.png',
   palace.torch,'assets/maze/vfx/promethean_flame.png'].map(asset);
 const wallTorches = [
@@ -26,6 +29,8 @@ const wallTorches = [
   {id:'torch-south',x:4.48,y:7.89}, {id:'torch-vault',x:10.45,y:5.11},
   {id:'torch-guardian',x:11.5,y:5.88},
 ];
+// Slightly broader falloff for raised torch light reaching floor props.
+const reliefLights = wallTorches.map(source=>({x:source.x,y:source.y,radius:3.2,intensity:0.95}));
 
 type Camera = { x: number; y: number; angle: number };
 type Actor = { id: string; x: number; y: number; kind: 'enemy' | 'charon' | 'cache' | 'torch'; sprite?: string; scale: number };
@@ -64,6 +69,22 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
   },[animatedActorId,hitEventId]);
   const [images,setImages] = useState<HTMLImageElement[]>([]);
   const [failed,setFailed] = useState(false);
+  const [cacheMaps,setCacheMaps] = useState<readonly [HTMLImageElement, HTMLImageElement] | null>(null);
+  // Optional companions load independently of the required dungeon artwork.
+  useEffect(() => {
+    if (!cacheMaterialDefinition) return;
+    let live = true;
+    const load = async (path: string) => {
+      const img = new Image(); img.src = asset(path); await img.decode(); return img;
+    };
+    Promise.all([load(cacheMaterialDefinition.depth),load(cacheMaterialDefinition.normal)]).then(
+      maps => { if (live) setCacheMaps(maps); }, () => { /* Keep the original sprite on failure. */ });
+    return () => { live = false; };
+  },[]);
+  const cacheMaterial = useMemo(() => {
+    const source = images[palace.wallVariants.length + 4 + floorEncounters.length];
+    return source && cacheMaps ? prepareWorldRelief(source,cacheMaps[0],cacheMaps[1]) : null;
+  },[images,cacheMaps]);
   useEffect(() => {
     let live = true;
     Promise.all(paths.map(async path => {
@@ -99,6 +120,7 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
         (actor.kind === 'cache' && 'requiresClear' in actor && cleared.includes(actor.requiresClear) && !collected.includes(actor.id)))
         .map(actor => ({id:actor.id,x:actor.x,y:actor.y,kind:actor.kind,scale:actor.kind === 'charon' ? 0.82 : 0.5})),
     ];
+    let reliefDrawn = false;
     const drawActor = (view: Camera,actor: Actor,spriteDepth: Float32Array,wallDepth: Float32Array,now: number) => {
       const lookX = Math.cos(view.angle),lookY = Math.sin(view.angle);
       const ex = actor.x + 0.5 - view.x,ey = actor.y + 0.5 - view.y;
@@ -107,9 +129,12 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
       const tileHeight = projectionHeight / depth;
       const size = tileHeight * actor.scale;
       const left = width * 0.5 * (1 + (-ex * lookY + ey * lookX) / (fov * depth)) - size / 2;
-      const image = actor.kind === 'torch' ? torchImage : actor.kind === 'charon' ? charonImage : actor.kind === 'cache' ? cacheImage
+      const baseImage = actor.kind === 'torch' ? torchImage : actor.kind === 'charon' ? charonImage : actor.kind === 'cache' ? cacheImage
         : enemyImages[floorEncounters.findIndex(enemy => enemy.id === actor.id)];
-      if (!image) return;
+      if (!baseImage) return;
+      const image = actor.kind === 'cache' && cacheMaterial
+        ? relitSprite(cacheMaterial,lightAtSprite(actor.x + 0.5,actor.y + 0.5,view.angle,reliefLights))
+        : baseImage;
       const pulse = Number.isFinite(now) && actor.id === animatedActorId;
       const hitAge = now - impact.current.time;
       const recoil = pulse && actor.id === impact.current.actorId && hitAge >= 0 && hitAge < 220
@@ -126,6 +151,7 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
         if (depth >= wallDepth[x] || depth >= spriteDepth[x]) continue;
         const sourceX = Math.max(0,Math.min(image.width - 1,Math.floor((x - left) / size * image.width)));
         ctx.drawImage(image,sourceX,0,1,image.height,x,top,1,spriteHeight);
+        if (image !== baseImage) reliefDrawn = true;
         if (isTorch && x >= flameLeft && x < flameLeft + flameSize) {
           const flameX = Math.min(flameImage.width-1,Math.floor((x-flameLeft)/flameSize * flameImage.width));
           ctx.drawImage(flameImage,flameX,0,1,flameImage.height,x,top+spriteHeight*0.025-flicker*size*0.025,1,flameSize);
@@ -152,7 +178,9 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
         const distance = (actor: Actor) => Math.hypot(actor.x + 0.5 - view.x,actor.y + 0.5 - view.y);
         return distance(second) - distance(first);
       });
+      reliefDrawn = false;
       for (const actor of sorted) drawActor(view,actor,spriteDepth,wallDepth,now);
+      if (ctx.canvas.dataset.worldReliefActive !== String(reliefDrawn)) ctx.canvas.dataset.worldReliefActive = String(reliefDrawn);
       drawDungeonAtmosphere(ctx,width,height,0);
     };
     const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -187,6 +215,6 @@ export function World({position,facing,cleared,bypassed,collected,teleportToken,
     if (snap) { camera.current = target; draw(target); }
     if (!snap || (active && !motionPreference.matches)) frame = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(frame);
-  },[images,position,facing,cleared,bypassed,collected,teleportToken,animatedActorId,chosenRoute,canvasWidth]);
-  return <><canvas aria-label="First-person labyrinth" ref={canvas} data-sealed-tiles={sealedForkCells(chosenRoute).map(cell=>`${cell.x},${cell.y}`).join(';')} width={canvasWidth} height={BASE_HEIGHT}/>{failed && <p role="alert">Dungeon artwork failed to load.</p>}</>;
+  },[images,cacheMaterial,position,facing,cleared,bypassed,collected,teleportToken,animatedActorId,chosenRoute,canvasWidth]);
+  return <><canvas aria-label="First-person labyrinth" ref={canvas} data-world-relief={cacheMaterial ? "amphora" : undefined} data-sealed-tiles={sealedForkCells(chosenRoute).map(cell=>`${cell.x},${cell.y}`).join(';')} width={canvasWidth} height={BASE_HEIGHT}/>{failed && <p role="alert">Dungeon artwork failed to load.</p>}</>;
 }
